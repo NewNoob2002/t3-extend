@@ -1,4 +1,6 @@
 import { useGT } from "gt-react";
+
+import "./chatTiles.css";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import {
   useEffect,

@@ -7,8 +7,8 @@ import { useQuietThreadShell } from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 
 /**
- * The sidebar's status dot for a conversation, in a pane's header: the same decision
- * (`resolveThreadStatusPill`) and the same dot, with the words in its tooltip. Nothing when idle.
+ * The sidebar's status for a conversation, in a pane's header: the same decision
+ * (`resolveThreadStatusPill`) and the same dot and words. Nothing when idle.
  */
 export function ChatTileStatus(props: { readonly threadRef: ScopedThreadRef }) {
   const { threadRef } = props;
@@ -23,5 +23,5 @@ export function ChatTileStatus(props: { readonly threadRef: ScopedThreadRef }) {
       lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
     },
   });
-  return status === null ? null : <ThreadStatusLabel status={status} compact />;
+  return status === null ? null : <ThreadStatusLabel status={status} />;
 }

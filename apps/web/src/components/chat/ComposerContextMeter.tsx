@@ -181,10 +181,12 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
   threadId: ThreadId | null;
   /** Narrow footer: the ring alone, without its percentage or the speed label. */
   compact: boolean;
+  /** In a tiled pane: the speed label has no room, the ring and percentage do. */
+  hideSpeed?: boolean;
   compactBlocker: CompactNowBlocker | null;
   onCompact: () => void;
 }) {
-  const { environmentId, threadId, compact, compactBlocker, onCompact } = props;
+  const { environmentId, threadId, compact, hideSpeed = false, compactBlocker, onCompact } = props;
   const t = useT();
   const threadRef = threadId === null ? null : scopeThreadRef(environmentId, threadId);
   const ring = useThreadContextRing(threadRef);
@@ -238,7 +240,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
           </PopoverPopup>
         </Popover>
       ) : null}
-      {speed !== null && !compact ? (
+      {speed !== null && !compact && !hideSpeed ? (
         <Popover>
           <PopoverTrigger
             openOnHover

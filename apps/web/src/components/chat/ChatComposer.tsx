@@ -195,6 +195,8 @@ import {
 } from "../composerFooterLayout";
 import type { CompactNowBlocker } from "@t3tools/client-runtime/state/context-window"; // fork: composer context meter
 import { ComposerContextMeter } from "./ComposerContextMeter"; // fork: composer context meter
+import { ChatTabsPaneContext } from "../../fork/chatTabsPane"; // fork: chat tabs
+import { createPortal } from "react-dom"; // fork: chat tabs
 import {
   type ComposerCitationCommentRequest,
   type ComposerPromptEditorHandle,
@@ -472,6 +474,8 @@ export interface ChatComposerProps {
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
   resumeCompactionTokens: number | null;
+  /** fork: chat tabs. In a tiled pane the context meter lives in the row under the card. */
+  meterSlot?: HTMLElement | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
   onUsageLimitsCommand?: (() => void) | undefined;
@@ -1223,6 +1227,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
+  const tilePane = use(ChatTabsPaneContext); // fork: chat tabs
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
@@ -4268,6 +4273,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  // fork: chat tabs. In a tiled pane the strip under the card hosts the meter, so the footer keeps room for the model.
+  const contextMeter = (
+    <ComposerContextMeter // fork: composer context meter
+      environmentId={environmentId}
+      threadId={activeThreadId}
+      // Dictation takes the footer too, and then only the ring fits.
+      // fork: chat tabs. A pane keeps the percentage and drops the speed label.
+      compact={(isComposerFooterCompact && tilePane === null) || dictationTakesFooter}
+      hideSpeed={tilePane !== null}
+      compactBlocker={meterCompactBlocker}
+      onCompact={compactFromMeterStable}
+    />
+  );
+
   return (
     <form
       ref={composerFormRef}
@@ -4619,7 +4638,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                // fork: chat tabs. A pane's one-line editor has no room for the long hint.
+                                (tilePane === null
+                                  ? m(DEFAULT_COMPOSER_PLACEHOLDER)
+                                  : gt`Message...`))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -4736,14 +4759,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
-                  <ComposerContextMeter // fork: composer context meter
-                    environmentId={environmentId}
-                    threadId={activeThreadId}
-                    // Dictation takes the footer too, and then only the ring fits.
-                    compact={isComposerFooterCompact || dictationTakesFooter}
-                    compactBlocker={meterCompactBlocker}
-                    onCompact={compactFromMeterStable}
-                  />
+                  {tilePane !== null && props.meterSlot
+                    ? createPortal(contextMeter, props.meterSlot)
+                    : contextMeter}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}

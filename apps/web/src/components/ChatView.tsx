@@ -582,6 +582,7 @@ export default function ChatView(props: ChatViewProps) {
   } = props;
   const embedded = parentPanel !== undefined;
   const tilePane = use(ChatTabsPaneContext); // fork: chat tabs
+  const [meterSlot, setMeterSlot] = useState<HTMLElement | null>(null); // fork: chat tabs
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -2106,7 +2107,8 @@ export default function ChatView(props: ChatViewProps) {
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
-      persistInActiveThreads: settings.persistComposerContextStrip,
+      // fork: chat tabs. A pane always shows the project and branch row.
+      persistInActiveThreads: settings.persistComposerContextStrip || tilePane !== null,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       isGitRepo,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
@@ -4323,6 +4325,7 @@ export default function ChatView(props: ChatViewProps) {
                                     : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
+                                meterSlot={meterSlot} // fork: chat tabs
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
@@ -4478,7 +4481,17 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
                                   {...(isServerThread
-                                    ? {}
+                                    ? tilePane === null
+                                      ? {}
+                                      : {
+                                          // fork: chat tabs. The composer puts its context meter here.
+                                          trailing: (
+                                            <span
+                                              ref={setMeterSlot}
+                                              className="ms-auto flex shrink-0 items-center"
+                                            />
+                                          ),
+                                        }
                                     : {
                                         trailing: (
                                           <ComposerContextPermissions
@@ -4514,6 +4527,7 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     <div
                       aria-hidden
+                      data-chat-composer-bottom-spacer="" // fork: chat tabs
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>
