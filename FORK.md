@@ -547,6 +547,16 @@ mobile（Android 和 iOS 的对话列表，Home 和平板侧栏共用）：
 
 上游文件里的接线（都带 `// fork:`）：`TimelineAssistantRows.tsx`、`ChatHeader.tsx`、`ChatView.tsx`（传 `workspaceRoot`）、`threadDetail.ts`（两个 atom）、`ThreadFeed.tsx`、`ThreadHeader.tsx`、`ThreadRouteScreen.tsx`、`Stack.tsx`、`catalogs/zh-Hans/index.ts`、`packages/client-runtime/package.json`（`./outputs/*` 导出）。
 
+### 上下文组成与缓存命中率
+
+弹层自上而下：立即压缩、用量、缓存命中率（读取/写入/未缓存，用最近一次请求的提示词算）、上一轮速度、"查看组成"。组成不随事件推送：点了"查看组成"才发一次 `threads.getContextBreakdown`（`packages/contracts/src/forkContextBreakdown.ts`，要 operate 权限），"刷新"再发一次。展开状态按设备记（web 是 `t3code:context-breakdown-open`，mobile 在偏好里 `contextBreakdownOpen`），记住后下次打开弹层自动取。
+
+- 服务端：`apps/server/src/fork/contextBreakdown/ContextBreakdown.ts` 是一个 Effect 服务，先问线程的活会话（`ProviderAdapterV2SessionRuntime.contextBreakdown`），没有进程再问 adapter（`ProviderAdapterV2.contextBreakdown`）。没有这两个方法的 provider 返回 `unsupported`，客户端也只对 `claudeAgent` 和 `codex` 显示入口（`supportsContextBreakdown`）。
+- Claude：`ClaudeAgentSdkQuerySession.getContextUsage`（`detail: "full"`）。有活进程时用它，`source: "live"`；没有时起一个 `persistSession: false` 的临时查询 resume 同一会话再关掉，`source: "resumed"`。临时查询没有 T3 注入的 MCP 服务，所以界面写明"这次没算上 MCP 工具"。行按 SDK 的 `id` 和 `kind` 分类，不看英文名；`isLoaded: false` 的 MCP 工具不计 token、不计百分比。
+- Codex：`codexContextBreakdown.ts` 读本机 Codex home 的 rollout（`sessions` 和 `archived_sessions`，纯文本或 zstd），按内容长度估算各项（CJK 一字一个 token，其余约 3.6 字符一个，图片 765），再把各项按比例缩放到 Codex 最近一次报的总量，扣掉它自己报的推理；工具定义由第一次请求的输入减去已知文本推算。界面标"约"，来源说明写明是估算。Codex home 取实例设置，其次 `CODEX_HOME`，其次 `~/.codex`。
+- 缓存写入来自 `OrchestrationV2ProviderTurnTokenUsage.cacheCreationInputTokens`（只有 Claude 报）；Codex 只显示读取和未缓存。命中率向下取整到一位小数，有未缓存的请求不会显示 100%。
+- 共享逻辑在 `packages/client-runtime/src/fork/contextBreakdown/`，web 的界面在 `apps/web/src/fork/contextBreakdown/`，mobile 在 `apps/mobile/src/fork/contextBreakdown/`。`apps/mobile-nitro` 原本就没有上下文圆环，这一块没有做。
+
 ## Codex 自定义端点下读订阅额度
 
 上游 #18622 之后，Codex 配置里 `openai_base_url` 或自定义 `model_provider` 指向非 OpenAI 原生地址（`api.openai.com` / `chatgpt.com`）时不再调用 `account/rateLimits/read`，用量显示 `unsupported`。本机 magpie 把 `~/.codex/config.toml` 的 `openai_base_url` 指向 `http://127.0.0.1:3425/backend-api/codex`，网关最终仍走 ChatGPT 订阅，于是 Codex 额度整个消失。
