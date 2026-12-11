@@ -59,6 +59,8 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { codexContextBreakdown } from "../../fork/contextBreakdown/codexContextBreakdown.ts"; // fork: context breakdown
+import { readCodexRollout, resolveCodexHome } from "../../fork/contextBreakdown/codexRollout.ts"; // fork: context breakdown
 import {
   COMPUTER_USE_TOOL_SOURCE,
   dynamicToolSurface,
@@ -2309,6 +2311,33 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
+    // fork: context breakdown. Codex has no `/context`, so the parts are estimated from its rollout.
+    contextBreakdown: Effect.fn("CodexAdapterV2.contextBreakdown")(function* ({ providerThread }) {
+      const nativeId = providerThread.nativeThreadRef?.nativeId;
+      const fail = (detail: string, cause?: unknown) =>
+        new ProviderAdapter.ProviderAdapterProtocolError({
+          driver: CODEX_PROVIDER,
+          detail,
+          ...(cause === undefined ? {} : { cause }),
+        });
+      if (nativeId === undefined)
+        return yield* fail("This thread has no Codex conversation to read");
+      const rollout = yield* readCodexRollout({
+        fileSystem,
+        home: resolveCodexHome({
+          homePath: adapterOptions.settings.homePath,
+          environment: adapterOptions.environment,
+        }),
+        nativeId,
+      }).pipe(Effect.mapError((cause) => fail("Failed to read Codex's session file", cause)));
+      const breakdown = codexContextBreakdown({
+        rollout,
+        maxTokens: providerThread.contextUsage?.maxTokens,
+        generatedAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      if (breakdown === undefined) return yield* fail("Codex's session file holds no context yet");
+      return breakdown;
+    }),
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {
       return Effect.succeed(CodexProviderCapabilitiesV2);
     }),

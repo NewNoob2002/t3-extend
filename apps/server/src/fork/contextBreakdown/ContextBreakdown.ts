@@ -34,47 +34,46 @@ const make = Effect.gen(function* () {
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
 
-  const get = Effect.fn("ContextBreakdown.get")(function* (input: ThreadContextBreakdownInput) {
-    const fail = (reason: ThreadContextBreakdownError["reason"]) => (cause?: unknown) =>
-      new ThreadContextBreakdownError({
+  const get = Effect.fn("ContextBreakdown.get")(
+    function* (input: ThreadContextBreakdownInput) {
+      const fail = (reason: ThreadContextBreakdownError["reason"]) => (cause?: unknown) =>
+        new ThreadContextBreakdownError({
+          threadId: input.threadId,
+          reason,
+          ...(cause === undefined ? {} : { cause }),
+        });
+      const records = yield* threads
+        .getThreadRecords(input.threadId, ["providerThreads", "providerSessions"])
+        .pipe(Effect.mapError(fail("not_found")));
+      const providerThread =
+        records.providerThreads.find(
+          (candidate) => candidate.id === records.thread.activeProviderThreadId,
+        ) ?? records.providerThreads.at(-1);
+      if (providerThread === undefined || providerThread.nativeThreadRef == null) {
+        return yield* fail("no_session")();
+      }
+      const providerSession = records.providerSessions.find(
+        (candidate) => candidate.id === providerThread.providerSessionId,
+      );
+      const live =
+        providerThread.providerSessionId === null
+          ? Option.none()
+          : yield* sessions.get(providerThread.providerSessionId);
+      if (Option.isSome(live) && live.value.contextBreakdown !== undefined) {
+        const answered = yield* live.value.contextBreakdown({ providerThread });
+        if (answered !== undefined) return answered;
+      }
+      const adapter = yield* adapters.get(providerThread.providerInstanceId);
+      if (adapter.contextBreakdown === undefined) return yield* fail("unsupported")();
+      return yield* adapter.contextBreakdown({
         threadId: input.threadId,
-        reason,
-        ...(cause === undefined ? {} : { cause }),
+        providerThread,
+        modelSelection: records.thread.modelSelection,
+        cwd: providerSession?.cwd ?? records.thread.worktreePath ?? null,
       });
-    const records = yield* threads
-      .getThreadRecords(input.threadId, ["providerThreads", "providerSessions"])
-      .pipe(Effect.mapError(fail("not_found")));
-    const providerThread =
-      records.providerThreads.find(
-        (candidate) => candidate.id === records.thread.activeProviderThreadId,
-      ) ?? records.providerThreads.at(-1);
-    if (providerThread === undefined || providerThread.nativeThreadRef == null) {
-      return yield* fail("no_session")();
-    }
-    const providerSession = records.providerSessions.find(
-      (candidate) => candidate.id === providerThread.providerSessionId,
-    );
-    const live =
-      providerThread.providerSessionId === null
-        ? Option.none()
-        : yield* sessions.get(providerThread.providerSessionId);
-    if (Option.isSome(live) && live.value.contextBreakdown !== undefined) {
-      const answered = yield* live.value.contextBreakdown({ providerThread });
-      if (answered !== undefined) return answered;
-    }
-    const adapter = yield* adapters.get(providerThread.providerInstanceId);
-    if (adapter.contextBreakdown === undefined) return yield* fail("unsupported")();
-    return yield* adapter.contextBreakdown({
-      threadId: input.threadId,
-      providerThread,
-      modelSelection: records.thread.modelSelection,
-      cwd: providerSession?.cwd ?? records.thread.worktreePath ?? null,
-    });
-  });
-
-  return ContextBreakdown.of({
-    get: (input) =>
-      get(input).pipe(
+    },
+    (effect, input) =>
+      effect.pipe(
         Effect.mapError((cause) =>
           isBreakdownError(cause)
             ? cause
@@ -85,7 +84,9 @@ const make = Effect.gen(function* () {
               }),
         ),
       ),
-  });
+  );
+
+  return ContextBreakdown.of({ get });
 });
 
 export const layer = Layer.effect(ContextBreakdown, make);
