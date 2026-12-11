@@ -836,6 +836,10 @@
       "types": "./src/fork/antigravityAccounts/*.ts",
       "default": "./src/fork/antigravityAccounts/*.ts"
     },
+    "./fork/contextBreakdown/*": {
+      "types": "./src/fork/contextBreakdown/*.ts",
+      "default": "./src/fork/contextBreakdown/*.ts"
+    },
     "./fork/usageCollapse/*": {
       "types": "./src/fork/usageCollapse/*.ts",
       "default": "./src/fork/usageCollapse/*.ts"

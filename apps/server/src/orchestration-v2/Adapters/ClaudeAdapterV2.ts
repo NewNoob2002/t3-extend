@@ -347,6 +347,8 @@ function claudeProviderTurnTokenUsage(
   const inputTokens = claudeMessageInputTokens(sample);
   const outputTokens = optionalClaudeUsageTokenCount(sample.output_tokens) ?? 0;
   const cachedInputTokens = optionalClaudeUsageTokenCount(sample.cache_read_input_tokens) ?? 0;
+  const cacheCreationInputTokens =
+    optionalClaudeUsageTokenCount(sample.cache_creation_input_tokens) ?? 0; // fork: context breakdown
   const promptCacheTtlMs = claudePromptCacheTtlMs(usage.cache_creation);
   // The cache lifetime starts with the request, not when its response ends.
   const promptCacheExpiresAt =
@@ -358,6 +360,7 @@ function claudeProviderTurnTokenUsage(
     maxTokens,
     inputTokens,
     cachedInputTokens,
+    cacheCreationInputTokens, // fork: context breakdown
     outputTokens,
     reasoningOutputTokens: 0,
     ...(promptCacheTtlMs === undefined ? {} : { promptCacheTtlMs }),

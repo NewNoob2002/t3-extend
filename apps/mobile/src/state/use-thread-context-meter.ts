@@ -1,6 +1,7 @@
 // fork: composer context meter
 import { useAtomValue } from "@effect/atom-react";
 import type { ContextMeter } from "@t3tools/client-runtime/state/context-window";
+import type { ContextDetails } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
 import type { TurnSpeed } from "@t3tools/client-runtime/state/turn-speed";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -16,6 +17,16 @@ const EMPTY_CONTEXT_METER_ATOM = Atom.make<ContextMeter | null>(null).pipe(
 const EMPTY_LAST_TURN_SPEED_ATOM = Atom.make<TurnSpeed | null>(null).pipe(
   Atom.withLabel("mobile-thread-last-turn-speed:empty"),
 );
+
+const EMPTY_CONTEXT_DETAILS_ATOM = Atom.make<ContextDetails | null>(null).pipe(
+  Atom.withLabel("mobile-thread-context-details:empty"),
+);
+
+export function useThreadContextDetails(ref: ScopedThreadRef | null) {
+  return useAtomValue(
+    ref === null ? EMPTY_CONTEXT_DETAILS_ATOM : environmentThreadDetails.contextDetailsAtom(ref),
+  );
+}
 
 /** The rounded percentage and tone only; it holds still while the token counts move. */
 export function useThreadContextRing(ref: ScopedThreadRef | null) {

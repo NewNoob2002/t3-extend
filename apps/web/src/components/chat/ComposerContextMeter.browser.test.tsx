@@ -1,7 +1,9 @@
 import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ContextMeter } from "@t3tools/client-runtime/state/context-window";
+import type { ContextDetails } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
 import type { TurnSpeed } from "@t3tools/client-runtime/state/turn-speed";
+import type { ContextBreakdownState } from "~/fork/contextBreakdown/useContextBreakdown";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -9,12 +11,23 @@ const state = vi.hoisted(() => ({
   ring: null as { percent: number; tone: "warning" | "error" | null } | null,
   meter: null as ContextMeter | null,
   speed: null as TurnSpeed | null,
+  details: null as ContextDetails | null,
+  breakdown: { status: "loading" } as ContextBreakdownState,
 }));
 
 vi.mock(import("~/state/entities"), () => ({
   useThreadContextRing: () => state.ring,
   useThreadContextMeter: () => state.meter,
   useThreadLastTurnSpeed: () => state.speed,
+  useThreadContextDetails: () => state.details,
+}));
+
+vi.mock(import("~/fork/contextBreakdown/contextBreakdownCommand"), async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { contextBreakdownCommand: { permissionAtom: () => Atom.make(true) } as never };
+});
+vi.mock(import("~/fork/contextBreakdown/useContextBreakdown"), () => ({
+  useContextBreakdown: () => ({ state: state.breakdown, refresh: vi.fn() }),
 }));
 
 import { render } from "../../../test/render";
@@ -123,4 +136,88 @@ it("renders nothing without data", async () => {
     { router: false }, // no navigation; the meter only renders popovers
   );
   expect(screen.container.querySelector("[data-chat-composer-context-meter]")).toBeNull();
+});
+
+it("shows the cache and, once asked, what the context is made of", async () => {
+  setup(44);
+  state.details = {
+    driver: "claudeAgent",
+    promptTokens: 447_134,
+    cacheReadTokens: 447_100,
+    cacheWriteTokens: 33,
+    uncachedTokens: 1,
+    hitPercent: 99.9,
+  };
+  state.breakdown = {
+    status: "ready",
+    breakdown: {
+      basis: "exact",
+      source: "resumed",
+      model: null,
+      totalTokens: 447_200,
+      maxTokens: 1_000_000,
+      categories: [
+        { id: "system_prompt", kind: "used", tokens: 1_800 },
+        { id: "memory_files", kind: "used", tokens: 8_400, count: 1 },
+        { id: "messages", kind: "used", tokens: 427_000 },
+        { id: "free_space", kind: "free", tokens: 189_800 },
+      ],
+      memoryFiles: [{ name: "/work/CLAUDE.md", detail: "Project", tokens: 8_400 }],
+      skills: [],
+      agents: [],
+      mcpTools: [],
+      generatedAt: "2026-12-11T10:00:00.000Z",
+    },
+  };
+  await using screen = await render(
+    <ComposerContextMeter
+      environmentId={environmentId}
+      threadId={threadId}
+      compact={false}
+      compactBlocker={null}
+      onCompact={vi.fn()}
+    />,
+    { router: false }, // no navigation; the meter only renders popovers
+  );
+  await screen.getByRole("button", { name: "Context usage 44%" }).click();
+  await expect.element(page.getByText("99.9%")).toBeVisible();
+  await expect.element(page.getByText("Read 447K · Written 33 · Uncached 1")).toBeVisible();
+  expect(page.getByText("System prompt").query()).toBeNull();
+
+  await page.getByRole("button", { name: "View breakdown" }).click();
+  await expect.element(page.getByText("System prompt")).toBeVisible();
+  await expect.element(page.getByText("42.7%")).toBeVisible();
+  await expect.element(page.getByText("MCP tools weren't counted", { exact: false })).toBeVisible();
+
+  await page.getByRole("button", { name: "Memory files" }).click();
+  await expect.element(page.getByText("/work/CLAUDE.md")).toBeVisible();
+
+  await page.getByRole("button", { name: "Hide breakdown" }).click();
+  await expect.element(page.getByRole("button", { name: "View breakdown" })).toBeVisible();
+});
+
+it("offers no breakdown for a provider that cannot give one", async () => {
+  setup(44);
+  state.details = {
+    driver: "antigravity",
+    promptTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    uncachedTokens: null,
+    hitPercent: null,
+  };
+  await using screen = await render(
+    <ComposerContextMeter
+      environmentId={environmentId}
+      threadId={threadId}
+      compact={false}
+      compactBlocker={null}
+      onCompact={vi.fn()}
+    />,
+    { router: false }, // no navigation; the meter only renders popovers
+  );
+  await screen.getByRole("button", { name: "Context usage 44%" }).click();
+  await expect.element(page.getByText("97,807 / 272,000 tokens")).toBeVisible();
+  expect(page.getByRole("button", { name: "View breakdown" }).query()).toBeNull();
+  expect(page.getByText("Cache hit rate").query()).toBeNull();
 });

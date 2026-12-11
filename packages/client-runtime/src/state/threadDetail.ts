@@ -16,6 +16,10 @@ import {
   type ContextMeter, // fork: composer context meter
 } from "./contextWindow.ts";
 import { createLastTurnSpeedSelector, type TurnSpeed } from "./turnSpeed.ts"; // fork: composer context meter
+import {
+  deriveThreadContextDetails,
+  type ContextDetails,
+} from "../fork/contextBreakdown/contextBreakdown.ts"; // fork: context breakdown
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
 
@@ -442,6 +446,17 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-context-ring:${key}`));
   });
 
+  // fork: context breakdown. The last request's prompt cache and which provider answered it.
+  const contextDetailsAtomFamily = Atom.family((key: string) => {
+    let value: ContextDetails | null = null;
+    return Atom.make((get) => {
+      const thread = get(quietThreadAtomFamily(key));
+      const next = thread === null ? null : deriveThreadContextDetails(thread.projection);
+      if (!sameFields(value, next)) value = next;
+      return value;
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-context-details:${key}`));
+  });
+
   const lastTurnSpeedAtomFamily = Atom.family((key: string) => {
     const select = createLastTurnSpeedSelector();
     let value: TurnSpeed | null = null;
@@ -767,6 +782,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
     contextMeterAtom: (ref: ScopedThreadRef) => contextMeterAtomFamily(threadKey(ref)), // fork: composer context meter
     contextRingAtom: (ref: ScopedThreadRef) => contextRingAtomFamily(threadKey(ref)), // fork: composer context meter
     lastTurnSpeedAtom: (ref: ScopedThreadRef) => lastTurnSpeedAtomFamily(threadKey(ref)), // fork: composer context meter
+    contextDetailsAtom: (ref: ScopedThreadRef) => contextDetailsAtomFamily(threadKey(ref)), // fork: context breakdown
     timelineVisibleTurnItemsAtom: (ref: ScopedThreadRef) =>
       timelineVisibleTurnItemsAtomFamily(threadKey(ref)),
     assistantMessageTextAtom: (ref: ScopedThreadRef, itemId: string) =>
