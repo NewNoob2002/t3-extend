@@ -1,0 +1,100 @@
+import { create } from "zustand";
+
+import type { ThreadRouteTarget } from "../threadRoutes";
+import {
+  EMPTY_TABS,
+  cycleTarget,
+  followRoute,
+  removeTabs,
+  retarget,
+  sanitizeChatTabs,
+  takeClosed,
+  type ChatTabsData,
+  type TileEdges,
+} from "./chatTabs.logic";
+
+// fork: chat tabs are per device, so they live in localStorage and never sync.
+const STORAGE_KEY = "t3extend:chat-tabs:v1";
+
+function readPersisted(): ChatTabsData {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw === null ? EMPTY_TABS : sanitizeChatTabs(JSON.parse(raw));
+  } catch {
+    return EMPTY_TABS;
+  }
+}
+
+function persist(data: ChatTabsData) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {}
+}
+
+interface ChatTabsState extends ChatTabsData {
+  /** The route moved to `target`; `newTab` asks for a new tab instead of replacing the current one. */
+  readonly follow: (target: ThreadRouteTarget, newTab: boolean) => void;
+  readonly retargetTab: (id: string, target: ThreadRouteTarget) => void;
+  /** Closes tabs and returns where the route should go, or null when it stays. */
+  readonly close: (ids: readonly string[], remember?: boolean) => ThreadRouteTarget | null;
+  readonly select: (id: string) => ThreadRouteTarget | null;
+  readonly cycle: (step: 1 | -1) => ThreadRouteTarget | null;
+  readonly reopen: () => ThreadRouteTarget | null;
+  readonly setTiled: (tiled: boolean) => void;
+  readonly setEdges: (edges: TileEdges) => void;
+}
+
+const dataOf = (state: ChatTabsState): ChatTabsData => ({
+  tabs: state.tabs,
+  activeId: state.activeId,
+  tiled: state.tiled,
+  edges: state.edges,
+  closed: state.closed,
+  seq: state.seq,
+});
+
+export const useChatTabsStore = create<ChatTabsState>((set, get) => {
+  const commit = (data: ChatTabsData) => {
+    const current = get();
+    if (
+      data.tabs === current.tabs &&
+      data.activeId === current.activeId &&
+      data.tiled === current.tiled &&
+      data.edges === current.edges &&
+      data.closed === current.closed
+    ) {
+      return;
+    }
+    set(data);
+    persist(data);
+  };
+  return {
+    ...(typeof window === "undefined" ? EMPTY_TABS : readPersisted()),
+    follow: (target, newTab) => commit(followRoute(dataOf(get()), target, newTab)),
+    retargetTab: (id, target) => commit(retarget(dataOf(get()), id, target)),
+    close: (ids, remember = true) => {
+      const result = removeTabs(dataOf(get()), ids, remember);
+      commit(result.data);
+      return result.next;
+    },
+    select: (id) => {
+      const data = dataOf(get());
+      const tab = data.tabs.find((candidate) => candidate.id === id);
+      if (!tab) return null;
+      commit({ ...data, activeId: id });
+      return tab.target;
+    },
+    cycle: (step) => cycleTarget(dataOf(get()), step),
+    reopen: () => {
+      const { data, target } = takeClosed(dataOf(get()));
+      commit(data);
+      return target;
+    },
+    setTiled: (tiled) => {
+      const data = dataOf(get());
+      if (data.tiled === tiled || (tiled && data.tabs.length < 2)) return;
+      commit({ ...data, tiled });
+    },
+    setEdges: (edges) => commit({ ...dataOf(get()), edges }),
+  };
+});
