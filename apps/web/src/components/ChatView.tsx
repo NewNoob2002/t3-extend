@@ -243,7 +243,7 @@ import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybin
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { ChatTabStrip } from "../fork/ChatTabStrip"; // fork: chat tabs
-import { ChatTabsPaneContext } from "../fork/chatTabsPane"; // fork: chat tabs
+import { ChatTabsPaneContext, panePointerActivationRecent } from "../fork/chatTabsPane"; // fork: chat tabs
 import { ChatTilePaneControls } from "../fork/ChatTilePaneControls"; // fork: chat tabs
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
@@ -2191,8 +2191,11 @@ export default function ChatView(props: ChatViewProps) {
   const onInterruptStable = useStableCallback(onInterrupt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
-    () => (embedded ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
-    [embedded, focusComposerStable],
+    () =>
+      embedded || tilePane?.active === false // fork: chat tabs
+        ? undefined
+        : subscribeSnapShotComposerFocus(focusComposerStable),
+    [embedded, tilePane?.active, focusComposerStable],
   );
   const insertArtifactTemplate = (template: CodexArtifactTemplate) => {
     const composer = composerRef.current;
@@ -2480,18 +2483,25 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  // fork: chat tabs. Only the current pane takes focus, and a click that made it current keeps
+  // the focus where the user put it.
+  const focusComposerInPane = useStableCallback(() => {
+    if (tilePane !== null && panePointerActivationRecent()) return;
+    focusComposerStable();
+  });
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    !embedded && tilePane?.active !== false, // fork: chat tabs
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    isCoarsePointer ? ignoreComposerFocus : focusComposerInPane,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
   useEffect(() => {
     if (
       embedded ||
+      tilePane?.active === false || // fork: chat tabs
       !activeThread?.id ||
       terminalUiState.terminalOpen ||
       isMobileViewport ||
@@ -2524,6 +2534,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [
     activeThread?.id,
     embedded,
+    tilePane?.active, // fork: chat tabs
     focusComposerStable,
     isCoarsePointer,
     isMobileViewport,
@@ -3915,7 +3926,9 @@ export default function ChatView(props: ChatViewProps) {
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
                 ? cn(
-                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+                    "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3",
+                    // fork: chat tabs. A pane's header is not the window's title bar.
+                    tilePane === null && "drag-region sm:px-5",
                     reserveTitleBarControlInset &&
                       tilePane === null && // fork: chat tabs
                       !inlineRightPanelOwnsTitleBar &&
@@ -3931,6 +3944,7 @@ export default function ChatView(props: ChatViewProps) {
                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
+            {/* fork: chat tabs. A pane's controls live in its own menu. */}
             {!tilePane && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
               ? panelLayoutControls
               : null}
@@ -3949,6 +3963,7 @@ export default function ChatView(props: ChatViewProps) {
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              compact={tilePane !== null} // fork: chat tabs
               workspaceRoot={activeWorkspaceRoot} // fork: outputs
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
               {...(activeDraftLogicalProjectKey
@@ -3957,7 +3972,16 @@ export default function ChatView(props: ChatViewProps) {
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
             {/* fork: chat tabs */}
-            <ChatTilePaneControls>{panelToggleControls}</ChatTilePaneControls>
+            <ChatTilePaneControls
+              toggles={panelToggleControlProps}
+              threadDetails={
+                <PanelLayoutControls
+                  {...panelToggleControlProps}
+                  showTerminalControl={false}
+                  showRightPanelControl={false}
+                />
+              }
+            />
           </header>
         )}
         {embedded ? null : <ChatTabStrip />} {/* fork: chat tabs */}
@@ -4606,6 +4630,7 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
 
+      {/* fork: chat tabs. Only the current pane draws the panel sheet. */}
       {rightPanelPresent && activeThreadRef && !embedded && tilePane?.active !== false ? (
         <ChatRightPanel
           split={{

@@ -9,3 +9,15 @@ export interface ChatTabsPane {
 
 /** Set inside a tiled pane, whose tabs are drawn once above all panes instead of in each chat. */
 export const ChatTabsPaneContext = createContext<ChatTabsPane | null>(null);
+
+const POINTER_ACTIVATION_MS = 400;
+let pointerActivatedAt = Number.NEGATIVE_INFINITY;
+
+/** A click made a pane current. The click already placed focus, so the pane must not move it. */
+export function markPanePointerActivation() {
+  pointerActivatedAt = performance.now();
+}
+
+export function panePointerActivationRecent(): boolean {
+  return performance.now() - pointerActivatedAt < POINTER_ACTIVATION_MS;
+}

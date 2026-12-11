@@ -113,8 +113,10 @@ function ThreadOutputsList(props: {
 export const ThreadOutputsButton = memo(function ThreadOutputsButton(props: {
   threadRef: ScopedThreadRef;
   workspaceRoot: string | undefined;
+  /** In a narrow chat pane: the icon and the count only, so the title keeps the room. */
+  iconOnly?: boolean;
 }) {
-  const { threadRef, workspaceRoot } = props;
+  const { threadRef, workspaceRoot, iconOnly = false } = props;
   const t = useT();
   const outputs = useThreadOutputs(threadRef, workspaceRoot);
   const count = outputs.filesTotal + outputs.linksTotal;
@@ -134,7 +136,7 @@ export const ThreadOutputsButton = memo(function ThreadOutputsButton(props: {
         }
       >
         <PackageIcon />
-        <span className="hidden sm:inline">{t("Outputs")}</span>
+        {iconOnly ? null : <span className="hidden sm:inline">{t("Outputs")}</span>}
         <Badge size="sm" variant="secondary">
           {count}
         </Badge>

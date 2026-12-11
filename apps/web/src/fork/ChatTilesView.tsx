@@ -1,6 +1,13 @@
 import { useGT } from "gt-react";
-import { useRouter } from "@tanstack/react-router";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useRouter, type AnyRouter } from "@tanstack/react-router";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { SidebarInset } from "../components/ui/sidebar";
@@ -18,11 +25,19 @@ import {
   tileGridRows,
   visibleTileIds,
   type ChatTab,
-  type TileSize,
 } from "./chatTabs.logic";
 import { navigateToTabTarget } from "./chatTabsNavigation";
-import { ChatTabsPaneContext } from "./chatTabsPane";
+import type { ChatComposerHandle } from "../components/chat/ChatComposer";
+import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
+import { ChatTabsPaneContext, markPanePointerActivation } from "./chatTabsPane";
 import { useChatTabsStore } from "./chatTabsStore";
+
+/** Makes a pane the current conversation, as a click on it does. */
+function activatePane(router: AnyRouter, tabId: string) {
+  markPanePointerActivation();
+  const target = useChatTabsStore.getState().select(tabId);
+  if (target !== null) void navigateToTabTarget(router, target);
+}
 
 function TilePane(props: {
   readonly tab: ChatTab;
@@ -33,11 +48,18 @@ function TilePane(props: {
 }) {
   const { tab, active } = props;
   const router = useRouter();
+  // The command palette hands every chat one shared composer handle, which the last composer to
+  // mount would own. Only the current pane uses it; the others keep a handle of their own.
+  const sharedComposer = useComposerHandleContext();
+  const ownComposer = useRef<ChatComposerHandle | null>(null);
 
-  const activate = () => {
+  // Only a click makes a pane current. Focus moves for other reasons (a composer taking it after
+  // a send, a dialog giving it back) and must not change which conversation is current.
+  const activate = (event: PointerEvent) => {
     if (active) return;
-    const target = useChatTabsStore.getState().select(tab.id);
-    if (target !== null) void navigateToTabTarget(router, target);
+    // The close button of a pane that is not current closes it without making it current.
+    if (event.target instanceof Element && event.target.closest("[data-chat-tile-close]")) return;
+    activatePane(router, tab.id);
   };
   const restore = () => useChatTabsStore.getState().setTiled(false);
   const close = () => {
@@ -52,15 +74,16 @@ function TilePane(props: {
       className="relative flex min-h-0 min-w-0 overflow-hidden"
       style={props.style}
       onPointerDownCapture={activate}
-      onFocusCapture={activate}
     >
       <ChatTabsPaneContext value={{ active, restore, close }}>
-        <ThreadRouteView
-          target={tab.target}
-          background={props.background}
-          peeking={props.peeking}
-          pane={{ active }}
-        />
+        <ComposerHandleContext value={active ? sharedComposer : ownComposer}>
+          <ThreadRouteView
+            target={tab.target}
+            background={props.background}
+            peeking={props.peeking}
+            pane={{ active }}
+          />
+        </ComposerHandleContext>
       </ChatTabsPaneContext>
       {active ? (
         <span
@@ -82,18 +105,47 @@ export function ChatTilesView(props: { readonly background: boolean; readonly pe
   const activeId = useChatTabsStore((state) => state.activeId);
   const edges = useChatTabsStore((state) => state.edges);
   const areaRef = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState<TileSize | null>(null);
+  // Zero until measured, so the first paint shows only the current pane.
+  const [count, setCount] = useState(0);
 
+  const router = useRouter();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the right panel's sheet covers every pane, so a press on its backdrop is passed to the pane underneath
+  useEffect(() => {
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const { target } = event;
+      if (!(target instanceof Element) || target.closest('[data-slot="sheet-popup"]')) return;
+      if (target.closest('[data-slot="sheet-viewport"]') === null) return;
+      if (
+        document.querySelector('[data-slot="sheet-popup"] [data-preview-panel-mode="sheet"]') ===
+        null
+      ) {
+        return;
+      }
+      const pane = document
+        .elementsFromPoint(event.clientX, event.clientY)
+        .find(
+          (element) => element instanceof HTMLElement && element.dataset.chatTile !== undefined,
+        );
+      const id = pane instanceof HTMLElement ? pane.dataset.chatTile : undefined;
+      if (id !== undefined && id !== useChatTabsStore.getState().activeId) activatePane(router, id);
+    };
+    // Capture: the sheet closes itself on this same press and takes its panel with it.
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [router]);
+
+  const tabCount = tabs.length;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the pane area so the grid can drop panes that would be too small
   useLayoutEffect(() => {
     const area = areaRef.current;
     if (area === null) return;
-    const read = () => setSize({ width: area.clientWidth, height: area.clientHeight });
+    // Only the pane count is kept, so dragging the sidebar edge does not re-render the grid per frame.
+    const read = () =>
+      setCount(fitTileCount(tabCount, { width: area.clientWidth, height: area.clientHeight }));
     read();
     return observeResize(area, read);
-  }, []);
+  }, [tabCount]);
 
-  const count = size === null ? 0 : fitTileCount(tabs.length, size);
   const visible = visibleTileIds(tabs, activeId, count);
   const plan = planTiles(visible.length);
   const shown = new Set(visible);
