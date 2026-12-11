@@ -7,6 +7,7 @@ import { BROADSHEET_SEED } from "./presetStyles/broadsheet";
 import { DOCS_SEED } from "./presetStyles/docs";
 import { EDITOR_SEED } from "./presetStyles/editor";
 import { GITHUB_SEED } from "./presetStyles/github";
+import { ISLAND_SEED } from "./presetStyles/island";
 import { MOCHI_SEED } from "./presetStyles/mochi";
 import { NORD_SEED } from "./presetStyles/nord";
 import { OMP_SEED } from "./presetStyles/omp";
@@ -17,6 +18,7 @@ import { MANUSCRIPT_SEED } from "./presetStyles/manuscript";
 import { NEON_SEED } from "./presetStyles/neon";
 import { QUIET_SEED } from "./presetStyles/quiet";
 import { RETRO_SEED } from "./presetStyles/retro";
+import { SKETCHBOOK_SEED } from "./presetStyles/sketchbook";
 import { SWISS_SEED } from "./presetStyles/swiss";
 
 // fork: presets for the theme studio. They are data only; themePalette.ts builds the palettes.
@@ -217,5 +219,7 @@ export const THEME_PRESET_SEEDS: ReadonlyArray<ThemePresetSeed> = [
   GITHUB_SEED,
   NORD_SEED,
   MOCHI_SEED,
+  SKETCHBOOK_SEED,
+  ISLAND_SEED,
   OMP_SEED,
 ];

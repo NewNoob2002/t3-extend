@@ -32,6 +32,8 @@ export default {
   GitHub: "GitHub",
   Nord: "Nord",
   Mochi: "麻薯",
+  Sketchbook: "速写本",
+  Island: "小岛",
   omp: "omp",
   "Needs a background image": "需要背景图",
   "Hover to preview, click to use. Change a preset, then save your version as a scheme; the preset stays as it is.":
