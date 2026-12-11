@@ -60,8 +60,8 @@ corners, with a plum dark half. Sketchbook is drawing paper: pencil-grey edges, 
 held down with tape and photo corners, and a few doodles scattered behind the chat, with warm grey
 paper as its dark half. Island is cream paper with a sage sidebar, thick green outlines, leaf-shaped
 corners and a few small leaves and flowers behind the chat, with a deep-green dark half. The
-doodles and leaves are faint and sit behind the text. omp copies the look of the omp terminal agent: a monospace font,
-your message as a full-width block, thinking in dim italics, and each tool call as a small bordered
+doodles and leaves are faint and sit behind the text. omp copies the look of the omp terminal
+agent: a monospace font, your message as a full-width block, thinking in dim italics, and each tool call as a small bordered
 card whose color shows whether it is running, done or failed. Its dark half is omp's titanium theme
 and its light half is omp's light theme. Presets only use fonts already installed on your device, so on a machine without them
 (Windows or Linux, for example) a close fallback shows instead. Some presets add small text to the

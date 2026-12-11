@@ -3,8 +3,8 @@ import { fill } from "./fill";
 
 // fork: Island. Cream paper, a sage sidebar, heavy deep-green outlines, leaf-shaped corners and
 // small static ornaments (leaves, flowers, a postmark). Mochi is pink with thin lines and pills;
-// Island is natural colors with thick outlines. The decoration stays in the margins, bands and
-// headers; running text keeps a plain ground.
+// Island is natural colors with thick outlines. Ornaments sit in bands, headers, cards and a few
+// small spots behind the messages; they are faint and static, and running text is not set on them.
 const SANS =
   '"Avenir Next", "SF Pro Rounded", "Trebuchet MS", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif';
 const MONO = 'Menlo, "SF Mono", "Cascadia Mono", Consolas, "Courier New", monospace';
@@ -63,12 +63,13 @@ const stamp = (ring: string, leaf: string) =>
       `<path d='M14 28 L28 15' stroke='${ring}' stroke-width='1.4' stroke-linecap='round'/>`,
   );
 
-const POPUPS = `[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"]`;
+const POPUPS = `[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"]`;
 
 const CSS = `:root {
   --t3x-is-line: #3f5a4a;
   --t3x-is-edge: #cfc3a4;
+  --t3x-is-edge-dark: #b3a57f;
   --t3x-is-leaf: #7fa07a;
   --t3x-is-cream: #fff8e8;
   --t3x-is-code: #fff8e8;
@@ -91,6 +92,7 @@ const CSS = `:root {
 :root.dark {
   --t3x-is-line: #8fb59a;
   --t3x-is-edge: #3c5446;
+  --t3x-is-edge-dark: #5c7a68;
   --t3x-is-leaf: #8fb59a;
   --t3x-is-cream: #2c3b32;
   --t3x-is-code: #121a15;
@@ -118,7 +120,7 @@ const CSS = `:root {
     radial-gradient(circle at 96% 92%, #f7e6cf 0, transparent 38%),
     radial-gradient(circle at 70% 4%, #e8f0dc 0, transparent 26%);
   background-repeat: no-repeat;
-  background-position: 15% 27%, 83% 15%, 76% 71%, 27% 87%, 52% 7%, 0 0, 0 0, 0 0;
+  background-position: 15% 27%, 83% 15%, 76% 62%, 27% 55%, 52% 11%, 0 0, 0 0, 0 0;
   background-size:
     clamp(18px, 3%, 38px) auto, clamp(20px, 3.2%, 42px) auto, clamp(30px, 5%, 64px) auto,
     clamp(34px, 5.5%, 70px) auto, clamp(16px, 2.4%, 30px) auto, auto, auto, auto;
@@ -128,7 +130,7 @@ const CSS = `:root {
     var(--t3x-is-o-leaf), var(--t3x-is-o-flower), var(--t3x-is-o-sprig), var(--t3x-is-o-spot), var(--t3x-is-o-bud),
     radial-gradient(circle at 8% 6%, #26382d 0, transparent 34%),
     radial-gradient(circle at 96% 92%, #33302a 0, transparent 38%);
-  background-position: 15% 27%, 83% 15%, 76% 71%, 27% 87%, 52% 7%, 0 0, 0 0;
+  background-position: 15% 27%, 83% 15%, 76% 62%, 27% 55%, 52% 11%, 0 0, 0 0;
   background-size:
     clamp(18px, 3%, 38px) auto, clamp(20px, 3.2%, 42px) auto, clamp(30px, 5%, 64px) auto,
     clamp(34px, 5.5%, 70px) auto, clamp(16px, 2.4%, 30px) auto, auto, auto;
@@ -157,7 +159,10 @@ const CSS = `:root {
   background-size: 16px 10px;
   padding-top: 14px;
 }
-.messages-timeline-scroll :is(div, th, td) { border-style: dotted; border-color: var(--t3x-is-margin); }
+/* Rules in the chat turn to dots and take the leaf green; a card with its own meaning (warning, error) keeps its color. */
+.messages-timeline-scroll { --contrast-border: var(--t3x-is-margin); }
+.messages-timeline-scroll :where(div) { border-style: dotted; }
+.chat-markdown td { border-bottom-style: dotted; border-color: var(--t3x-is-margin); }
 
 /* The open row is a cream tab with its own outline. */
 [data-thread-item] [data-sidebar-row] { border-radius: 14px !important; }
@@ -221,7 +226,7 @@ const CSS = `:root {
   border-left: 3px solid var(--t3x-is-margin);
   border-radius: 4px 10px 10px 4px;
 }
-[data-tool-status="error"] { border-left-color: #c46a4f; }
+[data-work-entry-id][data-tool-status="error"] { border-left-color: #c46a4f; }
 [data-assistant-outputs] {
   background-color: ${fill("var(--t3x-is-clay-pale)")} !important;
   background-image: var(--t3x-is-stamp);
@@ -241,14 +246,30 @@ const CSS = `:root {
 }
 [data-slot="composer-host"]:focus-within { border-color: #a8532f !important; }
 
-/* Buttons are keys with a pressed edge; inputs and selects are pills with room for the text. */
+/* Buttons are keys with a pressed edge; the shadow is the edge, so the focus ring is an outline. */
 [data-slot="button"] {
   border: 2px solid var(--t3x-is-line) !important;
   border-radius: 12px !important;
   box-shadow: 0 2px 0 var(--t3x-is-line) !important;
 }
+[data-slot="button"]:focus-visible { outline: 2px solid #a8532f; outline-offset: 2px; }
 [data-slot="button"]:active { box-shadow: inset 0 2px 0 var(--t3x-is-edge) !important; transform: translateY(2px); }
-[data-slot="input"], [data-slot="select-trigger"] {
+/* Inputs and selects are pills with room for the text. A text field draws its box on input-control (and
+   a group of fields draws its own); only the search fields in the sidebars have none, so there the pill is the field itself. */
+[data-slot="input-control"] {
+  border-color: var(--t3x-is-edge-dark);
+  border-radius: 999px;
+  padding-inline: 6px;
+}
+[data-slot="input-control"]:has([data-slot="input"][type="search"], [data-slot="input"][role="combobox"]) {
+  padding-inline: 0;
+}
+[data-slot="input"][type="search"], [data-slot="input"][role="combobox"] {
+  border: 2px solid var(--t3x-is-edge) !important;
+  border-radius: 999px !important;
+  padding-inline: 16px !important;
+}
+[data-slot="select-trigger"] {
   border: 2px solid var(--t3x-is-edge) !important;
   border-radius: 999px !important;
   padding-inline: 16px !important;
@@ -264,8 +285,6 @@ ${POPUPS} {
   border-radius: 22px 8px 22px 8px !important;
   box-shadow: 0 4px 0 var(--t3x-is-edge) !important;
 }
-/* The branch picker's own box sits inside a wrapper that draws a border of its own; cover it. */
-[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; background-color: var(--t3x-is-cream); }
 [data-slot="dialog-header"] {
   padding-bottom: 12px;
   background-image: var(--t3x-is-wave);
@@ -273,8 +292,8 @@ ${POPUPS} {
   background-position: 0 100%;
   background-size: 16px 8px;
 }
-[data-slot="menu-item"], [data-slot="select-item"] { border-radius: 12px !important; }
-[data-slot="menu-item"][data-highlighted], [data-slot="select-item"][data-highlighted] { background: var(--t3x-is-sage) !important; }
+[data-slot="menu-item"], [data-slot="select-item"], [data-slot="combobox-item"] { border-radius: 12px !important; }
+[data-slot="menu-item"][data-highlighted], [data-slot="select-item"][data-highlighted], [data-slot="combobox-item"][data-highlighted] { background: var(--t3x-is-sage) !important; }
 [data-slot="tooltip-popup"] {
   border: 2px solid var(--t3x-is-line) !important;
   border-radius: 12px 4px 12px 4px !important;

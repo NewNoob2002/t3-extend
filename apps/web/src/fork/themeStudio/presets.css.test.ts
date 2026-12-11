@@ -4,10 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { getPresetThemes } from "../../themePalette";
 
-// fork: what every preset's CSS must keep true. The client drops a declaration whose value has a
-// backslash or fetches, so text goes in as the character itself, and a preset that adds words to
-// the chat has to say them in the interface language: Chinese text only under `:lang(zh)`.
-// Terminal is the user's own CSS, copied as it was; the selector rules are for the others.
+// fork: what every preset's CSS must keep true: nothing fetched, no backslash, and Chinese text only
+// under `:lang(zh)`. Terminal is the user's CSS as it was, plus the shared popup border; the selector
+// rules are for the others.
 
 const ALL = getPresetThemes()
   .filter((preset) => preset.css !== undefined)

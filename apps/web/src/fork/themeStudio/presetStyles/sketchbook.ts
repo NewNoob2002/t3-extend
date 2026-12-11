@@ -56,8 +56,8 @@ const DOODLES = {
     ),
 };
 
-const POPUPS = `[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"]`;
+const POPUPS = `[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"]`;
 
 const CSS = `:root {
   --t3x-sk-ink: #2b2b2b;
@@ -109,7 +109,7 @@ const CSS = `:root {
     var(--t3x-sk-d-star), var(--t3x-sk-d-spiral), var(--t3x-sk-d-cross), var(--t3x-sk-d-arrow), var(--t3x-sk-d-dots),
     radial-gradient(circle at 1px 1px, var(--t3x-sk-dot) 1px, transparent 1.4px);
   background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
-  background-position: 17% 21%, 84% 38%, 29% 66%, 71% 88%, 56% 9%, 0 0;
+  background-position: 17% 21%, 84% 38%, 29% 58%, 71% 64%, 56% 11%, 0 0;
   background-size:
     clamp(18px, 3.2%, 40px) auto, clamp(18px, 2.6%, 34px) auto, clamp(16px, 2.2%, 28px) auto,
     clamp(22px, 3.6%, 46px) auto, clamp(18px, 2.8%, 36px) auto, 22px 22px;
@@ -142,7 +142,10 @@ const CSS = `:root {
   padding-left: 12px;
   border-left: 2px dotted var(--t3x-sk-soft);
 }
-.messages-timeline-scroll :is(div, th, td) { border-style: dashed; border-color: var(--t3x-sk-soft); }
+/* Rules in the chat turn to dashes and take the pencil color; a card with its own meaning (warning, error) keeps its color. */
+.messages-timeline-scroll { --contrast-border: var(--t3x-sk-soft); }
+.messages-timeline-scroll :where(div) { border-style: dashed; }
+.chat-markdown td { border-bottom-style: dashed; border-color: var(--t3x-sk-soft); }
 [data-message-role="user"] [data-user-message-bubble] {
   background: ${fill("var(--t3x-sk-note)")} !important;
   border: 1.5px solid var(--t3x-sk-line) !important;
@@ -196,8 +199,8 @@ const CSS = `:root {
   border-left: 2px dashed var(--t3x-sk-soft);
   border-radius: var(--t3x-sk-wobble-sm);
 }
-[data-tool-status="error"] { border-left-style: solid; border-left-color: var(--t3x-sk-err); }
-[data-tool-status="running"] { border-left-style: dotted; border-left-color: var(--t3x-sk-line); }
+[data-work-entry-id][data-tool-status="error"] { border-left-style: solid; border-left-color: var(--t3x-sk-err); }
+[data-work-entry-id][data-tool-status="running"] { border-left-style: dotted; border-left-color: var(--t3x-sk-line); }
 
 /* The note pasted under a reply: paper, dashed edge, a strip of tape. */
 [data-assistant-outputs] {
@@ -243,9 +246,7 @@ ${POPUPS} {
   background-position: top left, bottom right !important;
   background-size: 14px 14px, 14px 14px !important;
 }
-/* The branch picker's own box sits inside a wrapper that draws a border of its own; cover it. */
-[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; background-color: var(--t3x-sk-paper); }
-[data-slot="dialog-popup"]::before {
+[data-slot="dialog-popup"]::before, [data-slot="command-dialog-popup"]::before {
   content: "";
   content: "" / "";
   position: absolute;
@@ -265,7 +266,7 @@ ${POPUPS} {
   background-position: 0 100%;
   background-size: 48px 6px;
 }
-[data-slot="menu-item"][data-highlighted], [data-slot="select-item"][data-highlighted] {
+[data-slot="menu-item"][data-highlighted], [data-slot="select-item"][data-highlighted], [data-slot="combobox-item"][data-highlighted] {
   background: repeating-linear-gradient(135deg, var(--t3x-sk-shade) 0 1px, transparent 1px 4px) !important;
   outline: 1px solid var(--t3x-sk-line);
   outline-offset: -1px;

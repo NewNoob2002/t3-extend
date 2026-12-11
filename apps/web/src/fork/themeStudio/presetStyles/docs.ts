@@ -80,12 +80,11 @@ const CSS = `:root {
 }
 [data-slot="composer-host"]:focus-within { border-color: var(--t3x-d-link) !important; box-shadow: 0 0 0 1px var(--t3x-d-link) !important; }
 
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
   border: 1px solid var(--t3x-d-line) !important;
   border-radius: 6px !important;
 }
-[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 svg.lucide { stroke-width: 1.75; }
 `;
 
