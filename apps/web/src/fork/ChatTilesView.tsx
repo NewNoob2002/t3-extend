@@ -53,8 +53,9 @@ function TilePane(props: {
   readonly style: CSSProperties;
   readonly background: boolean;
   readonly peeking: boolean;
+  readonly corner: { readonly start: boolean; readonly end: boolean };
 }) {
-  const { tab, active } = props;
+  const { tab, active, corner } = props;
   const router = useRouter();
   // The command palette hands every chat one shared composer handle, which the last composer to
   // mount would own. Only the current pane uses it; the others keep a handle of their own.
@@ -83,7 +84,7 @@ function TilePane(props: {
       style={{ ...props.style, ["--workspace-topbar-height" as string]: PANE_HEADER_HEIGHT }}
       onPointerDownCapture={activate}
     >
-      <ChatTabsPaneContext value={{ active, restore, close }}>
+      <ChatTabsPaneContext value={{ active, corner, restore, close }}>
         <ComposerHandleContext value={active ? sharedComposer : ownComposer}>
           <ThreadRouteView
             target={tab.target}
@@ -226,6 +227,10 @@ export function ChatTilesView(props: { readonly background: boolean; readonly pe
                   active={id === activeId}
                   background={props.background}
                   peeking={props.peeking}
+                  corner={{
+                    start: cell.row === 0 && cell.column === 0,
+                    end: cell.row === 0 && cell.column + cell.span === plan.columns,
+                  }}
                   style={{
                     gridRow: cell.row + 1,
                     gridColumn: `${cell.column + 1} / span ${cell.span}`,

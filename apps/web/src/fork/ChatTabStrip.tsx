@@ -8,6 +8,7 @@ import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { useQuietThreadShell } from "../state/entities";
 import { navigateToTabTarget } from "./chatTabsNavigation";
@@ -130,9 +131,17 @@ function ChatTabStripBar() {
     <div
       role="tablist"
       data-chat-tab-strip
-      className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)"
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+        // The window's title bar is the chat header above; the strip's empty space drags it too.
+        isElectron && "drag-region",
+      )}
     >
-      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [-webkit-app-region:no-drag] [scrollbar-width:none]">
+      <div
+        // The strip drags the window by its empty space; the tabs themselves do not.
+        data-drag-region-clipped-no-drag=""
+        className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+      >
         {tabs.map((tab) => (
           <ChatTabItem key={tab.id} tab={tab} active={tab.id === activeId} />
         ))}

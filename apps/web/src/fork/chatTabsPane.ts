@@ -3,6 +3,8 @@ import { createContext } from "react";
 export interface ChatTabsPane {
   /** The pane holding the current conversation; only it answers shortcuts and shows the panel controls. */
   readonly active: boolean;
+  /** The pane touches the top-left or top-right corner of the window's content, where the window's own controls sit. */
+  readonly corner: { readonly start: boolean; readonly end: boolean };
   readonly restore: () => void;
   readonly close: () => void;
 }

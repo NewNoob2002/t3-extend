@@ -301,7 +301,8 @@ export const ChatHeader = memo(function ChatHeader({
             <WorkspaceBreadcrumbItem
               className={cn(
                 "shrink",
-                compact && "max-w-[5.5rem] @max-[150px]/chat-header:max-w-14",
+                compact &&
+                  "max-w-[5.5rem] @max-[150px]/chat-header:max-w-14 @max-[110px]/chat-header:hidden",
               )} // fork: chat tabs
             >
               <SharedTooltipTrigger
@@ -330,7 +331,9 @@ export const ChatHeader = memo(function ChatHeader({
                 />
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator
+              {...(compact ? { className: "@max-[110px]/chat-header:hidden" } : {})} // fork: chat tabs
+            >
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>

@@ -3937,11 +3937,15 @@ export default function ChatView(props: ChatViewProps) {
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              tilePane === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS, // fork: chat tabs
+              // fork: chat tabs. The pane in the window's top-left corner clears the sidebar trigger and, on macOS, the traffic lights.
+              (tilePane === null || tilePane.corner.start) &&
+                COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
               // fork: chat tabs. A pane's header is a thin row; the current pane's is tinted.
               tilePane !== null &&
                 cn(
                   "gap-1.5 border-b px-1.5",
+                  // Windows draws its window controls over the top-right of the content.
+                  tilePane.corner.end && "wco:pr-(--workspace-native-controls-inset)",
                   tilePane.active
                     ? "border-primary/25 bg-primary/10"
                     : "border-border/60 bg-muted/30",
