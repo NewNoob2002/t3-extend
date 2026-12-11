@@ -6,6 +6,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
+  | "open-in-new-tab" // fork: chat tabs
   | "thread-graph" // fork: thread graph
   | "new-thread-on-branch"
   | "filter-by-project"
@@ -133,6 +134,8 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** fork: chat tabs. Set by the sidebar, where opening a thread replaces the current tab. */
+  readonly canOpenInNewTab?: boolean;
   /** fork: thread graph. Set by menus of the open thread, where the right panel can show it. */
   readonly canShowThreadGraph?: boolean;
 }
@@ -141,6 +144,7 @@ export interface ThreadActionMenuState {
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "open-in-new-tab", // fork: chat tabs
     "thread-graph", // fork: thread graph
     "new-thread-on-branch",
     "project-settings",
@@ -181,6 +185,16 @@ export function buildThreadActionMenuItems(
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    // fork: chat tabs
+    ...(state.canOpenInNewTab
+      ? [
+          {
+            id: "open-in-new-tab" as const,
+            label: resolve(msg("Open in new tab")),
+            icon: "message-square-plus",
+          },
+        ]
       : []),
     // fork: thread graph
     ...(state.canShowThreadGraph

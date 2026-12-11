@@ -1,0 +1,39 @@
+/*
+ * fork: chat tabs. A tiled pane is a small chat: the 3rem side gutters that frame a full-width
+ * conversation shrink to 0.5rem, the composer's padding tightens, and an empty composer is one
+ * line. Unlayered on purpose, so these beat the utility classes the composer is built from.
+ */
+[data-chat-tile] .chat-composer-lane {
+  padding-inline: 0.5rem;
+}
+[data-chat-tile] [data-chat-canvas] .messages-timeline-scroll {
+  padding-inline: calc(0.5rem - var(--chat-timeline-gutter, 0px));
+}
+[data-chat-tile] [data-chat-composer-overlay] {
+  padding-top: 0.25rem;
+}
+[data-chat-tile] [data-chat-composer-body] {
+  padding: 0.5rem 0.625rem 0.125rem;
+}
+[data-chat-tile] [data-chat-composer-footer] {
+  padding-inline: 0.375rem;
+  padding-bottom: 0.125rem;
+}
+/* An empty composer is one line; typing grows it as usual, up to the same cap. */
+[data-chat-tile] .composer-tiptap {
+  min-height: calc(1lh + 0.5rem);
+  max-height: 9rem;
+}
+[data-chat-tile] [data-slot="composer-context-strip"] {
+  padding-top: 0.125rem;
+  padding-inline: 0.375rem;
+}
+[data-chat-tile] [data-chat-composer-bottom-spacer] {
+  height: 0.125rem;
+}
+/* A pending question or approval can be taller than a small pane; the composer scrolls inside it. */
+[data-chat-tile] [data-chat-composer-overlay] {
+  max-height: 75%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

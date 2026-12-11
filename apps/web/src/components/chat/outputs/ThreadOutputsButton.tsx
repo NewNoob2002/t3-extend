@@ -23,7 +23,7 @@ function ExpandableSection(props: { title: string; count: number; children: Reac
   );
 }
 
-function ThreadOutputsList(props: {
+export function ThreadOutputsList(props: {
   threadRef: ScopedThreadRef;
   workspaceRoot: string | undefined;
 }) {

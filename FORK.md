@@ -949,3 +949,32 @@ GitHub Actions 在这个仓库里是开着的，但上游的 27 个 workflow 都
 - 新标签落点的规则：新开的标签进入焦点格；只有"原地替换"（文件夹导航、设备占位符换成设备）且发生在焦点格里，新标签才占旧标签的位置。其他情况（比如打开附件顺带删掉独立浏览器）一律进焦点格。
 
 没做：手机端不拆（手机本来就是单格）；焦点切换的 workspace 方向键导航目前只认第一格；`vp run i18n:check` 在这个仓库里不是 task，用 `node scripts/i18n-check.ts`。
+
+## 会话区多标签与平铺（web 和桌面版）
+
+会话区顶部有一条标签栏，同时开着的会话各占一个标签；点"平铺"把它们摆成并排的窗格，最多 12 格。只开一个会话时没有标签栏，界面和以前一样；平铺时也没有标签栏，每格自己的标题行带"还原"。手机端不做。
+
+- 打开规则：点侧栏里没打开的会话，替换当前标签；中键点击、Alt+点击、右键菜单"在新标签页中打开"、标签栏右侧的"＋"都是新开一个标签；已经打开的会话直接切过去，同一个会话不会有两个标签。规则的判断在路由同步里：`ChatTabsSync` 看路由目标（依赖的是目标的文本 key，不是对象），路由状态里的 `chatTabNew` 或 store 的 `requestNewTab(fromKey)` 说明这一次要新开。`requestNewTab` 只在路由真的去了另一个会话时才生效（`fromKey` 是发起时的会话），5 秒后失效，「＋」在导航结束两帧后主动撤销，所以导航没发生时不会把之后的一次侧栏点击变成新开。「＋」时当前已经是一个空草稿，就把光标放进它的输入框，不新开。桌面版里标签条的空白处是窗口拖动区（`drag-region`），标签列表整体是 `data-drag-region-clipped-no-drag`（和右侧面板标签条同一做法），「＋」和"平铺"按钮不拖动。
+- 状态：`fork/chatTabsStore.ts`，每台设备一份，存在 localStorage（读写都包了 try/catch），不跨设备同步。标签的 id 在目标变化时不变（替换会话、草稿升成正式会话），所以窗格里的 ChatView 不会被重新挂载。会话被删除、归档、所在环境被移除，或草稿被丢弃，标签自动移出；没有出现过的会话（壳列表还没到）不会被当成"已删除"。移出统一走 `retireChatTabs`：被移出的是非当前标签，只是从列表里拿掉；是当前标签，就关掉它并导航到相邻标签（`replace`）。上游的删除和归档流程（`hooks/useThreadActions.ts`，各一处 `// fork:`）在命令成功后先调用它，返回 true 就跳过自己的回退导航，所以上游挑的回退会话不会被 `follow` 当成"侧栏点了一个新会话"而改写某个标签；`ThreadRouteView` 发现会话缺失时也走它（别处删除、重开一个已不存在的会话留下的幽灵标签），没有标签可去才回首页。撤销归档时把会话作为新标签打开。纯逻辑（打开、关闭、重开、窗格数量、列宽的清洗）在 `fork/chatTabs.logic.ts`，有单测。
+- 平铺：`fork/ChatTilesView.tsx`，不画标签栏（`ChatTabStrip` 只在非平铺的单会话视图里出现）。路由还是当前会话的真相，窗格里 `ThreadRouteView` 带 `pane` 参数渲染：不再套 `SidebarInset`，不是当前窗格的那几格是"安静"的（`BackgroundThreadContext` 为真，快捷键、粘贴到输入框、跳转都不响应；缺失会话也不会把路由带走）。点哪一格，哪一格就是当前会话：路由、侧栏高亮、右侧面板、快捷键都跟它走。只有指针按下会切换当前窗格，焦点移动不会（输入框发送后拿回焦点、对话框还焦点都不该换会话）；非当前窗格的 × 只关它自己，不切换。右侧面板在窗格里一律以抽屉形式打开，且只在当前窗格里渲染；抽屉的外层视口盖住所有窗格，`ChatTilesView` 在捕获阶段把落在它上面的按下转给下面的窗格，所以点另一格一次就是关抽屉并切过去。
+  - 命令面板在应用外层给所有聊天提供**同一个** composer 句柄，每个 ChatView 都往里注册，平铺时最后挂载的那格会拿走所有"聚焦输入框"。`TilePane` 给当前格用共享句柄，其余格各用自己的。各处"自动聚焦输入框"（打开会话、窗口重新获得焦点、截屏事件）只在当前格做；刚被点中的那格不再自动聚焦，免得抢走用户点的位置（`panePointerActivationRecent`）。
+  - 窗格的标题行（`ChatView` 的 header，`compact`）：用 `--workspace-topbar-height: 1.75rem` 在窗格根元素上局部覆盖，所以整行 28px 高、字号 `text-xs`，不留给窗口控件的右边距，窗格里不是 Electron 的拖动区。从左到右：状态徽标（`fork/ChatTileStatus.tsx`，复用侧栏的 `resolveThreadStatusPill` 和 `ThreadStatusLabel`：圆点加文字，如"工作中""待输入"，空闲不显示；它不收缩，窄格里先截短项目名）、项目名（不带图标，最宽 5.5rem，标题行容器不到 150px 时收到 3.5rem）、会话名（占剩下的宽度，不显示下拉小箭头，点会话名仍开原来的菜单）；最右「还原」「关闭」，当前格另有"对话详情"图标（锚点在它上面的弹层，所以不能收进菜单）和「⋯」菜单（终端抽屉、右侧面板、产出子菜单）。当前格用 `bg-primary/10` 底和 `border-primary/25` 下边线，其他格是 `bg-muted/30`。
+  - 窗格里的输入框和消息区（`fork/chatTiles.css`，不放进 `@layer`，所以盖得过 Tailwind 工具类）：消息列和输入框两侧留白从 3rem 收到 0.5rem；输入框内边距收紧，空着时是一行（占位文字换成短的"输入消息…"，`ChatComposer` 里用 `ChatTabsPaneContext` 判断），打字后照常长高，上限 9rem；底部留白 2px。窗格里总会显示输入框下面那一行（本地/工作副本和分支，`persistInActiveThreads` 在窗格里强制为真，仍要求有项目且是 git 仓库或有环境指示），上下文用量（圆环加百分比，不带 tok/s）由 `ChatComposer` 用 portal 放进这一行右端（`ChatView` 把一个占位 `span` 交给 `BranchToolbar` 的 `trailing`，再把它作为 `meterSlot` 传给 `ChatComposer`；这一行不显示时回到输入框底栏），底栏因此留给模型选择器。待回答的问题或审批比窗格高时，输入区限高 75% 并在里面滚动。1280×800、4×3 时每格输入区约 100px，消息区约占窗格高度的 52%（1440×900 约 57%）。
+- 窗格数：1–3 个排成一行，4 个田字，5–6 个 3×2，7–8 个 4×2，9 个 3×3，10–12 个 4×3，上限 12（`MAX_TILES`）。窗口变窄时先减列（每列至少 240px，`tileLimits`），多出来的格换成新的行；行放不下（每格至少 240px 高，或行数超过 3）时，整个平铺区改成纵向滚动，行高取 `minmax(240px, 1fr)`，不把会话收进标签。窗格太小只缩消息区，输入框和底部状态行保持完整。标签超过 12 个时平铺只显示前 12 个加上当前标签，还原后能看到全部。所有窗格都挂载 ChatView（滚动出可视区的也是），非当前窗格是"安静"的；没有新的持续重绘动画。
+- 分隔条复用 `RightPanelSplitDivider`（拖动时改容器上的 CSS 变量，松手才写 store；双击等分；键盘方向键微调），加了 `neighbors`（相邻分隔条的位置，防止交叉）和 `onReset`（多列时双击这一组一起复位）。位置按"几列""几行"各存一组（`TileEdges.columns[2|3|4]`、`rows[2|3]`），换格数时每种网格记住自己的；旧版本存的 `two/three/row` 在读取时迁移。行数超过 3 或进入滚动时没有横向分隔条。
+- 快捷键：Cmd+W 关当前标签、Ctrl+Tab / Ctrl+Shift+Tab 切换、Alt+1…6 跳到第 N 个标签（平铺时也就是第 N 格，不计被折叠的）、Cmd+Shift+T 重开最近关闭的标签。新命令：`chatTab.close/next/previous/toggleTiled/jump.1..6`，在 `packages/contracts/src/keybindings.ts` 和 `packages/shared/src/keybindings.ts` 里，也在命令面板和快捷键设置里。条件：至少两个标签（`chatTabsOpen`）。
+  - Cmd+W 与右侧面板的 `rightPanel.close` 是同一个键。已有的 `keybindings.json` 会把新增的默认规则放在文件最前面，所以后来者胜出的规则会让 `rightPanel.close` 盖掉 `chatTab.close`；因此 `registerChatTabCommands` 同时处理 `rightPanel.close`：右侧面板开着就放过去，关着才关标签。
+  - Cmd+Shift+T 与"重新打开关闭的视图"是同一个键。哪个是最近关闭的就重开哪个（`chatTabReopenPending`，用关闭时间比较）；`components/ReopenClosedViewShortcut.tsx` 里加了两处 `// fork:`。
+  - 网页版里 Ctrl+Tab、Cmd+W 被浏览器占用，页面收不到；桌面版没有这个问题（菜单里没有 Close Window 的 Cmd+W）。
+- 上游文件里的接线（都带 `// fork:`）：`routes/_chat.tsx`（挂 `ChatTabsSync`，平铺时渲染 `ChatTilesView`）、`components/ChatView.tsx`（标签栏、窗格里的标题行控件、窗格里右侧面板强制抽屉、左上角那一格在侧栏折叠时的缩进、右上角那一格的 Windows 控件空位）、`components/ThreadRouteView.tsx`（`pane`）、`components/chat/ChatHeader.tsx`（`compact`）、`components/chat/PanelLayoutControls.tsx`（`compact`）、`components/ThreadStatusIndicators.tsx`（导出 `ThreadStatusLabel`）、`components/Sidebar.tsx` 和 `components/sidebar/SidebarThreadRow.tsx`（中键、Alt+点击、右键菜单）、`components/threadActionMenu.logic.ts`、`components/CommandPalette.tsx`、`components/ReopenClosedViewShortcut.tsx`、`components/settings/KeybindingsSettings.logic.ts`。同步上游时 `ThreadRouteView.tsx` 的返回结构改过（`content` 抽出来、`pane` 分支），最容易冲突。
+- 已知限制：
+  - 同一台设备开两个浏览器窗口（桌面版多窗口同理）时，两边共用 localStorage 里的一份标签状态，后写的覆盖先写的，刷新后以最后一次写入为准。每个窗口各有自己的当前会话，所以没有去监听 `storage` 事件同步。
+  - 非当前窗格不跟随重定向：它的会话被移交到别的环境时，这一格停在旧内容，直到被点中。
+  - 右侧面板的抽屉贴着窗口右边，不在当前窗格里，会盖住右边的窗格；某个会话持久化的 `isOpen` 为真时，它变成当前格会弹出抽屉。
+  - Cmd+Shift+T 比较"最近关闭的是标签还是面板视图"用的时间戳只在内存里，刷新页面后面板视图优先。
+  - 平铺时每格的标题行不是窗口标题栏，不拖动窗口。窗口左上角那一格（`ChatTabsPane.corner.start`，第一行第一列）在侧栏折叠时和单会话视图一样加 `COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS`，让开原生红绿灯和侧栏按钮（网页版没有红绿灯，侧栏按钮同样会盖住这一格）；这一格太窄、标题行容器不到 110px 时项目名和斜杠收起，状态和会话名留下。右上角那一格（`corner.end`）在 Windows 控件覆盖区（`wco`）下右侧留出原生控件的宽度。桌面版 mac 已用 CDP 验证左上角；Windows 的右上角只对过代码和样式，没有真机验证。
+  - 窄窗格里左上角那一格当前格最坏情况（275px 宽、控件全在、有状态文字）会话名只剩约 3 个汉字，格子宽到约 360px 才有 10 个汉字。
+  - 窗格里没有按"聚焦时长高"做：空输入框始终一行，打字才长高。
+  - 平铺时没有"＋"：新开会话用侧栏的 Alt+点击、右键菜单"在新标签页中打开"，或还原后的"＋"。标签超过 12 个时，多出来的在平铺里看不到。
+  - 行放不下而滚动时，滚出可视区的窗格仍然挂载着。
+- 没做：标签拖动排序、标签上显示运行状态点（平铺的窗格标题行有）、跨设备同步标签。

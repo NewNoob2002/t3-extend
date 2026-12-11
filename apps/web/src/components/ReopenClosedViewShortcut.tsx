@@ -20,6 +20,8 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useClosedViewStore } from "../closedViewStore";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { reopenChatTab } from "../fork/chatTabsActions"; // fork: chat tabs
+import { chatTabReopenPending } from "../fork/chatTabsStore"; // fork: chat tabs
 import { environmentCatalog } from "../connection/catalog";
 import { effectiveShortcutsForCommand, resolveShortcutCommand } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
@@ -376,7 +378,7 @@ export function ReopenClosedViewShortcut() {
       if (
         event.defaultPrevented ||
         isCommandPaletteOpen() ||
-        useClosedViewStore.getState().entries.length === 0 ||
+        (useClosedViewStore.getState().entries.length === 0 && !chatTabReopenPending()) || // fork: chat tabs
         (event.target instanceof HTMLElement && event.target.closest("[data-keybinding-capture]"))
       )
         return;
@@ -396,17 +398,25 @@ export function ReopenClosedViewShortcut() {
       if (blockConfirmationShortcut(event)) return;
       event.preventDefault();
       event.stopPropagation();
+      // fork: chat tabs. A chat tab closed after the last panel view comes back first.
+      if (chatTabReopenPending()) {
+        if (!event.repeat) reopenChatTab(router);
+        return;
+      }
       if (!event.repeat) enqueueReopen();
     };
     window.addEventListener("keydown", onKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
-      if (action === "view.reopenClosed" && !isCommandPaletteOpen()) enqueueReopen();
+      if (action === "view.reopenClosed" && !isCommandPaletteOpen()) {
+        if (chatTabReopenPending()) reopenChatTab(router); // fork: chat tabs
+        else enqueueReopen();
+      }
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       unsubscribe?.();
     };
-  }, [keybindings, previewOpen, rightPanelOpen, terminalOpen]);
+  }, [keybindings, previewOpen, rightPanelOpen, router, terminalOpen]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers forwarded shortcut chords with the desktop preview bridge and clears them on cleanup
   useEffect(() => {

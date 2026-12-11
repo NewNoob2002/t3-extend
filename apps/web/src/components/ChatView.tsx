@@ -242,6 +242,9 @@ import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/key
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import { ChatTabStrip } from "../fork/ChatTabStrip"; // fork: chat tabs
+import { ChatTabsPaneContext, panePointerActivationRecent } from "../fork/chatTabsPane"; // fork: chat tabs
+import { ChatTilePaneControls } from "../fork/ChatTilePaneControls"; // fork: chat tabs
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
@@ -578,6 +581,8 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const tilePane = use(ChatTabsPaneContext); // fork: chat tabs
+  const [meterSlot, setMeterSlot] = useState<HTMLElement | null>(null); // fork: chat tabs
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -1277,7 +1282,9 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
-  const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
+  // fork: chat tabs. A tiled pane is too narrow for an inline panel, so it always opens as a sheet.
+  const shouldUsePlanSidebarSheet =
+    tilePane !== null || (prefersPlanSidebarSheet && rightPanelState.maximized !== true);
   const activeRightPanelSurface = useRightPanelStore((state) =>
     selectActiveRightPanelSurface(state.byThreadKey, activeThreadRef),
   );
@@ -2100,7 +2107,8 @@ export default function ChatView(props: ChatViewProps) {
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
-      persistInActiveThreads: settings.persistComposerContextStrip,
+      // fork: chat tabs. A pane always shows the project and branch row.
+      persistInActiveThreads: settings.persistComposerContextStrip || tilePane !== null,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       isGitRepo,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
@@ -2185,8 +2193,11 @@ export default function ChatView(props: ChatViewProps) {
   const onInterruptStable = useStableCallback(onInterrupt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
-    () => (embedded ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
-    [embedded, focusComposerStable],
+    () =>
+      embedded || tilePane?.active === false // fork: chat tabs
+        ? undefined
+        : subscribeSnapShotComposerFocus(focusComposerStable),
+    [embedded, tilePane?.active, focusComposerStable],
   );
   const insertArtifactTemplate = (template: CodexArtifactTemplate) => {
     const composer = composerRef.current;
@@ -2474,18 +2485,25 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  // fork: chat tabs. Only the current pane takes focus, and a click that made it current keeps
+  // the focus where the user put it.
+  const focusComposerInPane = useStableCallback(() => {
+    if (tilePane !== null && panePointerActivationRecent()) return;
+    focusComposerStable();
+  });
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    !embedded && tilePane?.active !== false, // fork: chat tabs
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    isCoarsePointer ? ignoreComposerFocus : focusComposerInPane,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
   useEffect(() => {
     if (
       embedded ||
+      tilePane?.active === false || // fork: chat tabs
       !activeThread?.id ||
       terminalUiState.terminalOpen ||
       isMobileViewport ||
@@ -2518,6 +2536,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [
     activeThread?.id,
     embedded,
+    tilePane?.active, // fork: chat tabs
     focusComposerStable,
     isCoarsePointer,
     isMobileViewport,
@@ -3909,13 +3928,28 @@ export default function ChatView(props: ChatViewProps) {
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
                 ? cn(
-                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+                    "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3",
+                    // fork: chat tabs. A pane's header is not the window's title bar.
+                    tilePane === null && "drag-region sm:px-5",
                     reserveTitleBarControlInset &&
+                      tilePane === null && // fork: chat tabs
                       !inlineRightPanelOwnsTitleBar &&
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              // fork: chat tabs. The pane in the window's top-left corner clears the sidebar trigger and, on macOS, the traffic lights.
+              (tilePane === null || tilePane.corner.start) &&
+                COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              // fork: chat tabs. A pane's header is a thin row; the current pane's is tinted.
+              tilePane !== null &&
+                cn(
+                  "gap-1.5 border-b px-1.5",
+                  // Windows draws its window controls over the top-right of the content.
+                  tilePane.corner.end && "wco:pr-(--workspace-native-controls-inset)",
+                  tilePane.active
+                    ? "border-primary/25 bg-primary/10"
+                    : "border-border/60 bg-muted/30",
+                ),
             )}
           >
             {isElectron && rightPanelControlsAtRoot ? (
@@ -3924,7 +3958,10 @@ export default function ChatView(props: ChatViewProps) {
                 className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
-            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
+            {/* fork: chat tabs. A pane's controls live in its own menu. */}
+            {!tilePane && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
+              ? panelLayoutControls
+              : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
@@ -3940,6 +3977,7 @@ export default function ChatView(props: ChatViewProps) {
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              compact={tilePane !== null} // fork: chat tabs
               workspaceRoot={activeWorkspaceRoot} // fork: outputs
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
               {...(activeDraftLogicalProjectKey
@@ -3947,9 +3985,26 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {/* fork: chat tabs */}
+            <ChatTilePaneControls
+              outputs={
+                isServerThread && activeThreadRef
+                  ? { threadRef: activeThreadRef, workspaceRoot: activeWorkspaceRoot }
+                  : null
+              }
+              toggles={panelToggleControlProps}
+              threadDetails={
+                <PanelLayoutControls
+                  {...panelToggleControlProps}
+                  compact
+                  showTerminalControl={false}
+                  showRightPanelControl={false}
+                />
+              }
+            />
           </header>
         )}
-
+        {embedded ? null : <ChatTabStrip />} {/* fork: chat tabs */}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{
@@ -4274,6 +4329,7 @@ export default function ChatView(props: ChatViewProps) {
                                     : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
+                                meterSlot={meterSlot} // fork: chat tabs
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
@@ -4429,7 +4485,17 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
                                   {...(isServerThread
-                                    ? {}
+                                    ? tilePane === null
+                                      ? {}
+                                      : {
+                                          // fork: chat tabs. The composer puts its context meter here.
+                                          trailing: (
+                                            <span
+                                              ref={setMeterSlot}
+                                              className="ms-auto flex shrink-0 items-center"
+                                            />
+                                          ),
+                                        }
                                     : {
                                         trailing: (
                                           <ComposerContextPermissions
@@ -4465,6 +4531,7 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     <div
                       aria-hidden
+                      data-chat-composer-bottom-spacer="" // fork: chat tabs
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>
@@ -4576,7 +4643,6 @@ export default function ChatView(props: ChatViewProps) {
             )}
           </ThreadFindCanvas>
         </div>
-
         {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
@@ -4596,7 +4662,8 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
 
-      {rightPanelPresent && activeThreadRef && !embedded ? (
+      {/* fork: chat tabs. Only the current pane draws the panel sheet. */}
+      {rightPanelPresent && activeThreadRef && !embedded && tilePane?.active !== false ? (
         <ChatRightPanel
           split={{
             threadRef: activeThreadRef,

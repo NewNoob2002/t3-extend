@@ -51,6 +51,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { ThreadOutputsButton } from "./outputs/ThreadOutputsButton"; // fork: outputs
+import { ChatTileStatus } from "../../fork/ChatTileStatus"; // fork: chat tabs
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -63,6 +64,8 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
+  /** fork: chat tabs. A tiled pane: no room kept for the window controls, project hidden when narrow. */
+  compact?: boolean;
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
@@ -89,6 +92,7 @@ export const ChatHeader = memo(function ChatHeader({
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
+  compact = false, // fork: chat tabs
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -276,18 +280,31 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        "flex min-w-0 flex-1 items-center gap-2",
+        // fork: chat tabs
+        compact
+          ? "@container/chat-header gap-1.5 [&_ol]:gap-1.5 [&_ol]:text-xs"
+          : rightPanelOpen
+            ? "pr-10 sm:gap-3"
+            : "pr-24 sm:gap-3",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      {/* fork: chat tabs. A pane's header leads with the sidebar's status dot. */}
+      {compact && isServerThread ? <ChatTileStatus threadRef={activeThreadRef} /> : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem
+              className={cn(
+                "shrink",
+                compact &&
+                  "max-w-[5.5rem] @max-[150px]/chat-header:max-w-14 @max-[110px]/chat-header:hidden",
+              )} // fork: chat tabs
+            >
               <SharedTooltipTrigger
                 render={
                   <button
@@ -305,7 +322,7 @@ export const ChatHeader = memo(function ChatHeader({
                   </>
                 }
               >
-                <ProjectFavicon project={activeProject} className="size-3.5" />
+                {compact ? null : <ProjectFavicon project={activeProject} className="size-3.5" />}
                 <MiddleTruncate
                   data-slot="workspace-breadcrumb-text"
                   value={activeProjectName ?? ""}
@@ -314,7 +331,9 @@ export const ChatHeader = memo(function ChatHeader({
                 />
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator
+              {...(compact ? { className: "@max-[110px]/chat-header:hidden" } : {})} // fork: chat tabs
+            >
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
@@ -394,7 +413,10 @@ export const ChatHeader = memo(function ChatHeader({
               <ChevronDownIcon
                 aria-hidden
                 data-thread-title-chevron
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
+                className={cn(
+                  "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100",
+                  compact && "hidden", // fork: chat tabs
+                )}
               />
             </SharedTooltipTrigger>
           ) : (
@@ -430,7 +452,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread ? (
+      {isServerThread && !compact ? ( // fork: chat tabs. A pane keeps outputs in its menu.
         <ThreadOutputsButton threadRef={activeThreadRef} workspaceRoot={workspaceRoot} />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

@@ -1738,6 +1738,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
+    // fork: chat tabs. Middle-click and Alt-click open the thread in a new tab.
+    if (event.button === 1 || (event.button === 0 && event.altKey)) {
+      event.preventDefault();
+      navigateToThread(threadRef, { chatTabNew: true });
+      return;
+    }
+    if (event.button !== 0) return;
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
     const threadKey = scopedThreadKey(threadRef);
@@ -2974,6 +2981,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              canOpenInNewTab: true, // fork: chat tabs
               canRename: !fromSearch,
               supports: {
                 settlement: configLoaded,
@@ -3008,6 +3016,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "open-in-new-tab": // fork: chat tabs
+            void navigateToThread(threadRef, { chatTabNew: true });
+            return;
           case "filter-by-project":
             if (threadProjectGroup) {
               setProjectScopeKeys(

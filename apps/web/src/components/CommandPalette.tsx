@@ -273,6 +273,7 @@ import { useCommandPaletteSidebarViewItems } from "./CommandPaletteSidebarViewIt
 import { useCommandPalettePetItems } from "../fork/pet/PetPaletteItems"; // fork: desktop pet
 import { usePromptShortcutPaletteItems } from "../fork/promptShortcuts/PromptShortcutPaletteItems"; // fork: prompt shortcuts
 import { useYourServerPaletteItems } from "../fork/YourServerPaletteItems"; // fork: self-hosted devices
+import { useChatTabsPaletteItems } from "../fork/ChatTabsPaletteItems"; // fork: chat tabs
 import {
   PORT_FORWARD_GROUP_PREFIX,
   useCommandPalettePortForwardItem,
@@ -600,6 +601,7 @@ function OpenCommandPaletteDialog(props: {
   const sidebarViewItems = useCommandPaletteSidebarViewItems(); // fork: sidebar views
   const petItems = useCommandPalettePetItems(); // fork: desktop pet
   const deviceItems = useYourServerPaletteItems(); // fork: self-hosted devices
+  const chatTabItems = useChatTabsPaletteItems(); // fork: chat tabs
   const promptShortcutItems = usePromptShortcutPaletteItems(
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
   ); // fork: prompt shortcuts
@@ -1861,6 +1863,7 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(...sidebarViewItems); // fork: sidebar views
   actionItems.push(...petItems); // fork: desktop pet
   actionItems.push(...deviceItems); // fork: self-hosted devices
+  actionItems.push(...chatTabItems); // fork: chat tabs
   actionItems.push(...promptShortcutItems); // fork: prompt shortcuts
 
   if (environments.some((environment) => environment.serverConfig !== null)) {

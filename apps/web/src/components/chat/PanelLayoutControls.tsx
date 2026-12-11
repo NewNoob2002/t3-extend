@@ -22,6 +22,8 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 const THREAD_PANEL_HEADER_INSET_PX = 12;
 
 export interface PanelLayoutControlsProps {
+  /** fork: chat tabs. In a tiled pane's header: a smaller toggle, to leave the title its room. */
+  compact?: boolean;
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
@@ -42,6 +44,7 @@ export interface PanelLayoutControlsProps {
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
+  compact = false, // fork: chat tabs
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
@@ -69,7 +72,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
       aria-label={gt`Toggle thread details panel`}
       variant="ghost"
-      size="sm"
+      size={compact ? "xs" : "sm"}
     >
       <SquareMenuIcon className="size-4" />
     </Toggle>

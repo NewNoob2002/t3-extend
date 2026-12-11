@@ -4,7 +4,7 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import { threadErrorText, visibilityParentKey } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -14,6 +14,7 @@ import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { retireChatTabs } from "../fork/chatTabsActions"; // fork: chat tabs
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
@@ -79,12 +80,18 @@ export function ThreadRouteView({
   target,
   background = false,
   peeking = false, // fork: the Settings modal is hidden so the page behind can be picked from
+  pane, // fork: chat tabs
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
   peeking?: boolean; // fork: see above
+  /** fork: chat tabs. A tiled pane is a plain block; a pane that is not current stays quiet. */
+  pane?: { readonly active: boolean };
 }) {
   const navigate = useNavigate();
+  const router = useRouter(); // fork: chat tabs
+  // fork: chat tabs. Only the current pane owns the route, so the others never navigate or listen.
+  const quiet = background || (pane !== undefined && !pane.active);
   // Matches still name the thread being left while a navigation away from it loads.
   const navigating = useRouterState({ select: (state) => state.isLoading });
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -181,11 +188,14 @@ export function ThreadRouteView({
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
       // A navigation under way, such as archive opening the project's draft, is not replaced.
-      if (!background && !navigating) {
+      // fork: chat tabs. A missing conversation leaves the tab list; when it was the current tab the
+      // route moves to its neighbor, so the way home is only for a conversation with no tab.
+      const retired = background ? false : retireChatTabs(router, [target]);
+      if (!quiet && !navigating && !retired) {
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, navigate, navigating, renderState, target]);
+  }, [quiet, background, router, bootstrapComplete, navigate, navigating, renderState, target]); // fork: chat tabs
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
@@ -261,15 +271,29 @@ export function ThreadRouteView({
     );
   }
 
+  // fork: chat tabs. The body is shared by the page and by a tiled pane.
+  const content = (
+    <>
+      <BackgroundThreadContext value={quiet}>
+        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+      </BackgroundThreadContext>
+      {quiet ? null : redirect}
+    </>
+  );
+  // fork: chat tabs
+  if (pane !== undefined) {
+    return (
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        {content}
+      </div>
+    );
+  }
   return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background && !peeking} // fork: not inert while peeking
     >
-      <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
-      </BackgroundThreadContext>
-      {background ? null : redirect}
+      {content}
     </SidebarInset>
   );
 }

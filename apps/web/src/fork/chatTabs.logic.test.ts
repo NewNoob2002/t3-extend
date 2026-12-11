@@ -1,0 +1,148 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { ThreadRouteTarget } from "../threadRoutes";
+import {
+  DEFAULT_EDGES,
+  EMPTY_TABS,
+  followRoute,
+  planTiles,
+  rowsAreAdjustable,
+  tileLimits,
+  removeTabs,
+  sanitizeChatTabs,
+  takeClosed,
+  visibleTileIds,
+  type ChatTabsData,
+} from "./chatTabs.logic";
+
+const thread = (id: string): ThreadRouteTarget => ({
+  kind: "server",
+  threadRef: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make(id) },
+});
+
+const open = (...ids: string[]): ChatTabsData =>
+  ids.reduce((data, id) => followRoute(data, thread(id), true), EMPTY_TABS);
+
+const titles = (data: ChatTabsData) =>
+  data.tabs.map((tab) => (tab.target.kind === "server" ? tab.target.threadRef.threadId : "draft"));
+
+describe("chat tabs", () => {
+  it("replaces the current tab on a plain open, adds on a new-tab open, and never duplicates", () => {
+    let data = followRoute(EMPTY_TABS, thread("a"), false);
+    data = followRoute(data, thread("b"), false);
+    expect(titles(data)).toEqual(["b"]);
+    data = followRoute(data, thread("c"), true);
+    expect(titles(data)).toEqual(["b", "c"]);
+    const before = data.tabs.find((tab) => tab.target === data.tabs[0]?.target)?.id;
+    data = followRoute(data, thread("b"), true);
+    expect(titles(data)).toEqual(["b", "c"]);
+    expect(data.activeId).toBe(before);
+  });
+
+  it("keeps a replaced tab's id so its view is not remounted", () => {
+    const data = open("a", "b");
+    const id = data.activeId;
+    const next = followRoute(data, thread("z"), false);
+    expect(next.activeId).toBe(id);
+    expect(titles(next)).toEqual(["a", "z"]);
+  });
+
+  it("closing the current tab selects the next one and reopens from the closed list", () => {
+    const data = open("a", "b", "c");
+    const first = data.tabs[0]!.id;
+    const selected = { ...data, activeId: first };
+    const removal = removeTabs(selected, [first], true);
+    expect(titles(removal.data)).toEqual(["b", "c"]);
+    expect(removal.next).toEqual(thread("b"));
+    // A tab that is not the current one leaves without moving the current tab or the route.
+    const other = removeTabs(data, [data.tabs[0]!.id], false);
+    expect(other.data.activeId).toBe(data.activeId);
+    expect(other.next).toBeNull();
+    const reopened = takeClosed(removal.data);
+    expect(reopened.target).toEqual(thread("a"));
+    expect(reopened.data.closed).toEqual([]);
+  });
+
+  it("leaves tiling when fewer than two tabs remain", () => {
+    const data = { ...open("a", "b"), tiled: true };
+    expect(removeTabs(data, [data.tabs[0]!.id], true).data.tiled).toBe(false);
+  });
+});
+
+describe("tiling", () => {
+  it("lays out 1-3 in one row, then grids of at most 4 columns and 3 rows", () => {
+    expect(planTiles(3).columns).toBe(3);
+    expect(planTiles(4)).toMatchObject({ columns: 2, rows: 2 });
+    expect(planTiles(5).cells.at(-1)).toMatchObject({ row: 1, column: 1, span: 2 });
+    expect(planTiles(6)).toMatchObject({ columns: 3, rows: 2 });
+    expect(planTiles(8)).toMatchObject({ columns: 4, rows: 2 });
+    expect(planTiles(9)).toMatchObject({ columns: 3, rows: 3 });
+    expect(planTiles(12)).toMatchObject({ columns: 4, rows: 3, count: 12 });
+    expect(planTiles(20).count).toBe(12);
+  });
+
+  it("takes columns away as the window narrows, adding rows", () => {
+    expect(planTiles(12, 3)).toMatchObject({ columns: 3, rows: 4 });
+    expect(planTiles(5, 2)).toMatchObject({ columns: 2, rows: 3 });
+    expect(planTiles(3, 1)).toMatchObject({ columns: 1, rows: 3 });
+    expect(planTiles(4, 4)).toMatchObject({ columns: 2, rows: 2 });
+  });
+
+  it("limits columns and rows by the minimum pane size", () => {
+    expect(tileLimits({ width: 1440, height: 900 })).toEqual({ columns: 4, rows: 3 });
+    expect(tileLimits({ width: 700, height: 500 })).toEqual({ columns: 2, rows: 2 });
+    expect(tileLimits({ width: 100, height: 100 })).toEqual({ columns: 1, rows: 1 });
+    expect(rowsAreAdjustable(3, 3)).toBe(true);
+    expect(rowsAreAdjustable(3, 2)).toBe(false);
+    expect(rowsAreAdjustable(4, 9)).toBe(false);
+    expect(rowsAreAdjustable(1, 0)).toBe(true);
+  });
+
+  it("always shows the current tab, even past the visible count", () => {
+    const tabs = open("a", "b", "c", "d").tabs;
+    expect(visibleTileIds(tabs, tabs[3]!.id, 2)).toEqual([tabs[0]!.id, tabs[3]!.id]);
+  });
+
+  it("shows the first 12 tabs and the current one", () => {
+    const tabs = open(...Array.from({ length: 14 }, (_, i) => `t${i}`)).tabs;
+    expect(visibleTileIds(tabs, tabs[0]!.id)).toHaveLength(12);
+    expect(visibleTileIds(tabs, tabs[13]!.id).at(-1)).toBe(tabs[13]!.id);
+  });
+});
+
+describe("persistence", () => {
+  it("drops duplicates and broken entries instead of failing", () => {
+    const data = sanitizeChatTabs({
+      tabs: [
+        { id: "t1", target: thread("a") },
+        { id: "t2", target: thread("a") },
+        { id: "t3", target: { kind: "server", threadRef: {} } },
+        { id: "t4", target: thread("b") },
+      ],
+      activeId: "gone",
+      tiled: true,
+      edges: { two: 5 },
+    });
+    expect(data.tabs.map((tab) => tab.id)).toEqual(["t1", "t4"]);
+    expect(data.activeId).toBe("t1");
+    expect(data.edges.columns[2]).toEqual(DEFAULT_EDGES.columns[2]);
+    expect(data.seq).toBeGreaterThanOrEqual(4);
+  });
+
+  it("reads the edges of earlier builds and rejects crossed lines", () => {
+    const old = sanitizeChatTabs({
+      tabs: [{ id: "t1", target: thread("a") }],
+      edges: { two: 0.4, three: [0.2, 0.7], row: 0.6 },
+    });
+    expect(old.edges.columns[2]).toEqual([0.4]);
+    expect(old.edges.columns[3]).toEqual([0.2, 0.7]);
+    expect(old.edges.rows[2]).toEqual([0.6]);
+    const broken = sanitizeChatTabs({
+      tabs: [{ id: "t1", target: thread("a") }],
+      edges: { columns: { 4: [0.5, 0.4, 0.8] }, rows: { 3: [0.3, 0.32] } },
+    });
+    expect(broken.edges.columns[4]).toEqual(DEFAULT_EDGES.columns[4]);
+    expect(broken.edges.rows[3]).toEqual(DEFAULT_EDGES.rows[3]);
+  });
+});

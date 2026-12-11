@@ -26,6 +26,7 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { retireChatTabs } from "../fork/chatTabsActions"; // fork: chat tabs
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -397,7 +398,10 @@ export function useThreadActions() {
     return resolveThreadRouteRef(currentRouteParams);
   };
 
-  const unarchiveThread = async (target: ScopedThreadRef, opts: { navigate?: boolean } = {}) => {
+  const unarchiveThread = async (
+    target: ScopedThreadRef,
+    opts: { navigate?: boolean; newTab?: boolean } = {}, // fork: chat tabs, newTab
+  ) => {
     ThreadUndo.invalidate("archive", scopedThreadKey(target));
     const requestingRouteHref = router.state.location.href;
     const result = await unarchiveThreadMutation({
@@ -416,6 +420,7 @@ export function useThreadActions() {
         router.navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(target),
+          ...(opts.newTab ? { state: { chatTabNew: true } } : {}), // fork: chat tabs
         }),
       );
     }
@@ -463,14 +468,17 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     opts.onArchived?.();
+    // fork: chat tabs. The conversation's tab closes and the route moves to its neighbor.
+    const tabsMoved = retireChatTabs(router, [{ kind: "server", threadRef }]);
     showThreadUndoNotice({
       action: "Archived",
       claim: action,
-      undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
+      undo: () =>
+        unarchiveThread(threadRef, { navigate: shouldNavigateToDraft, newTab: tabsMoved }),
       failureTitle: m(msg("Failed to undo archive")),
     });
 
-    if (shouldNavigateToDraft && !navigatedDuringArchive) {
+    if (shouldNavigateToDraft && !navigatedDuringArchive && !tabsMoved) {
       const navigationResult = await settlePromise(() =>
         handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
       );
@@ -689,8 +697,10 @@ export function useThreadActions() {
     );
     clearTerminalUiState(threadRef);
     clearDeletedThreadPanelState(threadRef);
+    // fork: chat tabs. The conversation's tab closes and the route moves to its neighbor.
+    const tabsMoved = retireChatTabs(router, [{ kind: "server", threadRef }]);
 
-    if (shouldNavigateToFallback && !navigatedDuringDelete) {
+    if (shouldNavigateToFallback && !navigatedDuringDelete && !tabsMoved) {
       const fallbackThread = fallbackThreadId
         ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
         : null;

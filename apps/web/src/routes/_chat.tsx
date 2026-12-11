@@ -8,18 +8,24 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useAppModalPeek } from "../fork/appModalPeek"; // fork: peek behind the modal
+import { ChatTabsSync } from "../fork/ChatTabsSync"; // fork: chat tabs
+import { ChatTilesView } from "../fork/ChatTilesView"; // fork: chat tabs
+import { useChatTabsStore } from "../fork/chatTabsStore"; // fork: chat tabs
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
   const peeking = useAppModalPeek((state) => state.peeking); // fork: peek behind the modal
+  const tiled = useChatTabsStore((state) => state.tiled && state.tabs.length >= 2); // fork: chat tabs
   return (
     <>
       {shownTarget?.kind === "server" && !modalOpen ? (
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
-      {shownTarget ? (
+      {shownTarget && tiled ? (
+        <ChatTilesView background={modalOpen} peeking={peeking} /> // fork: chat tabs
+      ) : shownTarget ? (
         <ThreadRouteView target={shownTarget} background={modalOpen} peeking={peeking} />
       ) : modalOpen ? (
         <SidebarInset className="h-dvh" />
@@ -27,6 +33,7 @@ function ChatRouteLayout() {
         <Outlet />
       )}
       {modalOpen ? <Outlet /> : null}
+      <ChatTabsSync /> {/* fork: chat tabs */}
       <GlobalVoiceInputIndicator hidden={modalOpen} />
     </>
   );

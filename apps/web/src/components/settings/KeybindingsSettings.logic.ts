@@ -570,6 +570,11 @@ const USAGE_COMMAND_LABELS: Record<
 };
 
 const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  // fork: chat tabs
+  "chatTab.close": msg("Chat Tab: Close"),
+  "chatTab.next": msg("Chat Tab: Next"),
+  "chatTab.previous": msg("Chat Tab: Previous"),
+  "chatTab.toggleTiled": msg("Chat Tab: Tile or Restore"),
   "view.reopenClosed": msg("Reopen Closed Tab"),
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),
@@ -585,6 +590,10 @@ export function commandLabel(command: KeybindingCommand, resolve: MessageResolve
   const raw = String(command);
   if (raw.startsWith("thread.jump.")) {
     return resolve(msg`Thread: Jump: ${{ n: raw.slice("thread.jump.".length) }}`);
+  }
+  if (raw.startsWith("chatTab.jump.")) {
+    // fork: chat tabs
+    return resolve(msg`Chat Tab: Jump: ${{ n: raw.slice("chatTab.jump.".length) }}`);
   }
   if (raw.startsWith("modelPicker.jump.")) {
     return resolve(msg`Model Picker: Jump: ${{ n: raw.slice("modelPicker.jump.".length) }}`);
