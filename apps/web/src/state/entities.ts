@@ -32,6 +32,7 @@ import type {
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import type { ContextMeter } from "@t3tools/client-runtime/state/context-window"; // fork: composer context meter
+import type { ContextDetails } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown"; // fork: context breakdown
 import type { TurnSpeed } from "@t3tools/client-runtime/state/turn-speed"; // fork: composer context meter
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -317,6 +318,17 @@ export function useThreadContextMeter(ref: ScopedThreadRef | null) {
 export function useThreadLastTurnSpeed(ref: ScopedThreadRef | null) {
   return useAtomValue(
     ref === null ? EMPTY_LAST_TURN_SPEED_ATOM : environmentThreadDetails.lastTurnSpeedAtom(ref),
+  );
+}
+
+// fork: context breakdown
+const EMPTY_CONTEXT_DETAILS_ATOM = Atom.make<ContextDetails | null>(null).pipe(
+  Atom.withLabel("web-thread-context-details:empty"),
+);
+
+export function useThreadContextDetails(ref: ScopedThreadRef | null) {
+  return useAtomValue(
+    ref === null ? EMPTY_CONTEXT_DETAILS_ATOM : environmentThreadDetails.contextDetailsAtom(ref),
   );
 }
 

@@ -50,6 +50,7 @@ export * from "./orchestratorMcp.ts";
 export * from "./peerLink.ts";
 export * from "./forkPush.ts"; // fork: UnifiedPush registrations
 export * from "./forkThemeBackground.ts"; // fork: theme background upload
+export * from "./forkContextBreakdown.ts"; // fork: context breakdown
 export * from "./forkDeviceKeys.ts"; // fork: self-hosted pairing
 export * from "./forkThemeLook.ts"; // fork: theme look
 export * from "./forkThreadBookmarks.ts"; // fork: message bookmarks

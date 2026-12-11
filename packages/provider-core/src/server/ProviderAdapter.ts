@@ -35,6 +35,8 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  type ThreadContextBreakdown, // fork: context breakdown
+  type ThreadContextBreakdownError, // fork: context breakdown
   TurnItemId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -900,6 +902,17 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly mcpApps?: ProviderAdapterV2McpApps;
   /** Absent when the agent has no way to sign an MCP server in. */
   readonly mcpSignIn?: ProviderAdapterV2McpSignIn;
+  /**
+   * fork: what the running process's context is made of; undefined when this session holds no
+   * process for the thread, and the adapter's own `contextBreakdown` answers instead.
+   */
+  readonly contextBreakdown?: (input: {
+    readonly threadId: ThreadId;
+    readonly providerThread: OrchestrationV2ProviderThread;
+  }) => Effect.Effect<
+    ThreadContextBreakdown | undefined,
+    ProviderAdapterV2Error | ThreadContextBreakdownError
+  >;
   readonly rollbackThread: (
     input: ProviderAdapterV2RollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;
@@ -941,5 +954,18 @@ export class ProviderAdapterV2 extends Context.Service<
     readonly openSession: (
       input: ProviderAdapterV2OpenSessionInput,
     ) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope>;
+    /**
+     * fork: what a thread's context is made of when no live session can say. Absent for agents
+     * that cannot break their context down, which then show no breakdown.
+     */
+    readonly contextBreakdown?: (input: {
+      readonly threadId: ThreadId;
+      readonly providerThread: OrchestrationV2ProviderThread;
+      readonly modelSelection: ModelSelection;
+      readonly cwd: string | null;
+    }) => Effect.Effect<
+      ThreadContextBreakdown,
+      ProviderAdapterV2Error | ThreadContextBreakdownError
+    >;
   }
 >()("@t3tools/provider-core/server/ProviderAdapter/ProviderAdapterV2") {}

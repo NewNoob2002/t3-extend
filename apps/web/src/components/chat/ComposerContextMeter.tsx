@@ -7,9 +7,17 @@ import {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { memo, useState } from "react";
+import { useAtomValue } from "@effect/atom-react"; // fork: context breakdown
+import { supportsContextBreakdown } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown"; // fork: context breakdown
+import * as Schema from "effect/Schema"; // fork: context breakdown
 
 import { useT } from "~/hooks/useT";
+import { contextBreakdownCommand } from "~/fork/contextBreakdown/contextBreakdownCommand"; // fork: context breakdown
+import { ContextCacheDetails } from "~/fork/contextBreakdown/ContextCacheDetails"; // fork: context breakdown
+import { ContextBreakdownSection } from "~/fork/contextBreakdown/ContextBreakdownSection"; // fork: context breakdown
+import { useLocalStorage } from "~/hooks/useLocalStorage"; // fork: context breakdown
 import {
+  useThreadContextDetails, // fork: context breakdown
   useThreadContextMeter,
   useThreadContextRing,
   useThreadLastTurnSpeed,
@@ -18,6 +26,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
+const CONTEXT_BREAKDOWN_OPEN_KEY = "t3code:context-breakdown-open"; // fork: context breakdown
 const RING_RADIUS = 6;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -80,15 +89,42 @@ function ContextMeterDetails(props: {
   threadRef: ScopedThreadRef;
   compactBlocker: CompactNowBlocker | null;
   onCompact: () => void;
+  breakdownOpen: boolean; // fork: context breakdown
+  onBreakdownOpenChange: (open: boolean) => void; // fork: context breakdown
 }) {
-  const { compactBlocker, onCompact } = props;
+  const { compactBlocker, onCompact, threadRef } = props;
   const t = useT();
-  const meter = useThreadContextMeter(props.threadRef);
-  const speed = useThreadLastTurnSpeed(props.threadRef);
+  const meter = useThreadContextMeter(threadRef);
+  const speed = useThreadLastTurnSpeed(threadRef);
+  const details = useThreadContextDetails(threadRef); // fork: context breakdown
+  const canBreakDown = useAtomValue(
+    contextBreakdownCommand.permissionAtom(threadRef.environmentId),
+  ); // fork: context breakdown
+  const { breakdownOpen, onBreakdownOpenChange: setBreakdownOpen } = props;
   const blockerLabel = useCompactBlockerLabel();
   if (meter === null) return null;
+  const breakdownAvailable = canBreakDown && supportsContextBreakdown(details?.driver ?? null);
   return (
-    <div className="flex w-full flex-col gap-2 text-xs" data-context-meter-details="">
+    <div
+      className="flex max-h-[70vh] w-full flex-col gap-2 overflow-y-auto text-xs"
+      data-context-meter-details=""
+    >
+      <div className="flex flex-col items-start gap-1">
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={compactBlocker !== null}
+          onClick={onCompact}
+        >
+          {t("Compact now")}
+        </Button>
+        {compactBlocker !== null ? (
+          <span className="text-muted-foreground" data-compact-blocker="">
+            {blockerLabel(compactBlocker)}
+          </span>
+        ) : null}
+      </div>
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium text-foreground">{t("Context usage")}</span>
         <span className={cn("font-medium tabular-nums", toneTextClassName(meter.tone))}>
@@ -107,35 +143,40 @@ function ContextMeterDetails(props: {
             {t("Compacts automatically at {percent}%", { percent: meter.autoCompactPercent })}
           </span>
         ) : null}
-        {speed !== null ? (
-          <span className="tabular-nums">
-            {speed.firstTokenMs !== null
-              ? t("Last turn ~{speed} tok/s · first token {latency}", {
-                  speed: formatTokensPerSecond(speed.tokensPerSecond),
-                  latency: formatTurnSeconds(speed.firstTokenMs),
-                })
-              : t("Last turn ~{speed} tok/s", {
-                  speed: formatTokensPerSecond(speed.tokensPerSecond),
-                })}
-          </span>
-        ) : null}
       </div>
-      <div className="flex flex-col items-start gap-1">
+      {details?.hitPercent == null ? null : <ContextCacheDetails details={details} />}
+      {speed !== null ? (
+        <span className="tabular-nums text-muted-foreground">
+          {speed.firstTokenMs !== null
+            ? t("Last turn ~{speed} tok/s · first token {latency}", {
+                speed: formatTokensPerSecond(speed.tokensPerSecond),
+                latency: formatTurnSeconds(speed.firstTokenMs),
+              })
+            : t("Last turn ~{speed} tok/s", {
+                speed: formatTokensPerSecond(speed.tokensPerSecond),
+              })}
+        </span>
+      ) : null}
+      {breakdownAvailable && !breakdownOpen ? (
         <Button
           type="button"
           size="xs"
-          variant="outline"
-          disabled={compactBlocker !== null}
-          onClick={onCompact}
+          variant="ghost-muted"
+          className="self-start"
+          onClick={() => setBreakdownOpen(true)}
         >
-          {t("Compact now")}
+          {t("View breakdown")}
         </Button>
-        {compactBlocker !== null ? (
-          <span className="text-muted-foreground" data-compact-blocker="">
-            {blockerLabel(compactBlocker)}
-          </span>
-        ) : null}
-      </div>
+      ) : null}
+      {breakdownAvailable && breakdownOpen ? (
+        <ContextBreakdownSection
+          key={threadRef.threadId}
+          environmentId={threadRef.environmentId}
+          threadId={threadRef.threadId}
+          windowTokens={meter.maxTokens}
+          onHide={() => setBreakdownOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -192,6 +233,15 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
   const ring = useThreadContextRing(threadRef);
   const speed = useThreadLastTurnSpeed(threadRef);
   const [meterOpen, setMeterOpen] = useState(false);
+  // fork: context breakdown. Whether the details show the breakdown is remembered on this device.
+  const [breakdownOpen, setBreakdownOpen] = useLocalStorage(
+    CONTEXT_BREAKDOWN_OPEN_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const contextDetails = useThreadContextDetails(threadRef);
+  const meterWidth =
+    breakdownOpen && supportsContextBreakdown(contextDetails?.driver ?? null) ? "md" : "sm";
   if (threadRef === null || (ring === null && speed === null)) return null;
   return (
     <div
@@ -224,7 +274,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
           <PopoverPopup
             side="top"
             align="end"
-            width="sm"
+            width={meterWidth}
             padding="compact"
             variant="solid"
             initialFocus={false}
@@ -232,6 +282,8 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
             <ContextMeterDetails
               threadRef={threadRef}
               compactBlocker={compactBlocker}
+              breakdownOpen={breakdownOpen}
+              onBreakdownOpenChange={setBreakdownOpen}
               onCompact={() => {
                 setMeterOpen(false);
                 onCompact();

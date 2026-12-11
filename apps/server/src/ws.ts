@@ -82,6 +82,7 @@ import {
   OrchestrationGetTurnDiffError,
   ORCHESTRATION_V2_WS_METHODS,
   THREAD_RELATION_GRAPH_WS_METHODS, // fork: thread graph
+  FORK_CONTEXT_BREAKDOWN_WS_METHODS, // fork: context breakdown
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
@@ -153,6 +154,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ThreadRelationGraph from "./orchestration-v2/ThreadRelationGraph.ts"; // fork: thread graph
+import * as ContextBreakdown from "./fork/contextBreakdown/ContextBreakdown.ts"; // fork: context breakdown
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -2105,6 +2107,7 @@ export const layerWsRpc = (
       const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
       const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
       const threadRelationGraph = yield* ThreadRelationGraph.ThreadRelationGraph; // fork: thread graph
+      const contextBreakdown = yield* ContextBreakdown.ContextBreakdown; // fork: context breakdown
       const keybindings = yield* Keybindings.Keybindings;
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
@@ -2684,6 +2687,7 @@ export const layerWsRpc = (
           // fork: thread graph
           threadRelationGraph.subscribe(input.threadId),
         [THREAD_RELATION_GRAPH_WS_METHODS.messages]: (input) => threadRelationGraph.messages(input), // fork: thread graph
+        [FORK_CONTEXT_BREAKDOWN_WS_METHODS.get]: (input) => contextBreakdown.get(input), // fork: context breakdown
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,

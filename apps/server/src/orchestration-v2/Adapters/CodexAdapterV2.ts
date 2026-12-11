@@ -60,6 +60,10 @@ import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  readCodexRolloutBreakdown,
+  resolveCodexHome,
+} from "../../fork/contextBreakdown/codexRollout.ts"; // fork: context breakdown
+import {
   COMPUTER_USE_TOOL_SOURCE,
   dynamicToolSurface,
   dynamicToolTitle,
@@ -99,6 +103,7 @@ import type {
   ResolvedMcpServer,
   RuntimeMode,
 } from "@t3tools/contracts";
+import { ThreadContextBreakdownError } from "@t3tools/contracts"; // fork: context breakdown
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -2309,6 +2314,39 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
+    // fork: context breakdown. Codex has no `/context`, so the parts are estimated from its rollout.
+    contextBreakdown: Effect.fn("CodexAdapterV2.contextBreakdown")(function* ({
+      threadId,
+      providerThread,
+    }) {
+      const nativeId = providerThread.nativeThreadRef?.nativeId;
+      if (nativeId === undefined || nativeId === null) {
+        return yield* new ThreadContextBreakdownError({ threadId, reason: "no_session" });
+      }
+      const breakdown = yield* readCodexRolloutBreakdown({
+        fileSystem,
+        home: resolveCodexHome({
+          homePath: adapterOptions.settings.homePath,
+          environment: adapterOptions.environment,
+        }),
+        nativeId,
+        maxTokens: providerThread.contextUsage?.maxTokens,
+        generatedAt: DateTime.formatIso(yield* DateTime.now),
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ThreadContextBreakdownError({
+              threadId,
+              reason: cause.reason === "too_large" ? "too_large" : "failed",
+              cause,
+            }),
+        ),
+      );
+      if (breakdown === undefined) {
+        return yield* new ThreadContextBreakdownError({ threadId, reason: "no_session" });
+      }
+      return breakdown;
+    }),
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {
       return Effect.succeed(CodexProviderCapabilitiesV2);
     }),
