@@ -6,13 +6,14 @@ import {
   type ContextBreakdownRow,
   type ContextCategoryTone,
 } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
+import {
+  breakdownFailureLabel,
+  breakdownMcpNotCountedLabel,
+  breakdownSourceLabel,
+  categoryLabel,
+} from "@t3tools/client-runtime/fork/contextBreakdown/labels";
 import type { Translator } from "@t3tools/client-runtime/i18n";
-import type {
-  ContextBreakdownCategoryId,
-  EnvironmentId,
-  ThreadContextBreakdown,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadContextBreakdown, ThreadId } from "@t3tools/contracts";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
@@ -35,43 +36,6 @@ const TONE_CLASS_NAME: Readonly<Record<ContextCategoryTone, string>> = {
   teal: "bg-teal-500",
   slate: "bg-muted-foreground/50",
 };
-
-function categoryLabel(t: Translator, id: ContextBreakdownCategoryId): string {
-  switch (id) {
-    case "system_prompt":
-      return t("System prompt");
-    case "system_tools":
-      return t("System tools");
-    case "system_tools_deferred":
-      return t("System tools (on demand)");
-    case "mcp_tools":
-      return t("MCP tools");
-    case "mcp_tools_deferred":
-      return t("MCP tools (on demand)");
-    case "mcp_instructions":
-      return t("MCP instructions");
-    case "custom_agents":
-      return t("Custom agents");
-    case "memory_files":
-      return t("Memory files");
-    case "skills":
-      return t("Skills");
-    case "messages":
-      return t("Messages");
-    case "tool_calls":
-      return t("Tool calls and results");
-    case "reasoning":
-      return t("Reasoning");
-    case "autocompact_buffer":
-      return t("Auto-compact reserve");
-    case "compact_buffer":
-      return t("Compaction reserve");
-    case "free_space":
-      return t("Free space");
-    case "other":
-      return t("Other");
-  }
-}
 
 function Swatch(props: { readonly row: ContextBreakdownRow }) {
   const { row } = props;
@@ -166,19 +130,9 @@ function SourceNote(props: { readonly breakdown: ThreadContextBreakdown; readonl
   return (
     <div className="flex flex-col gap-1 text-muted-foreground" data-context-breakdown-source="">
       {view.mcpNotCounted ? (
-        <span data-context-breakdown-mcp-note="">
-          {t(
-            "MCP tools weren't counted, because this session has been idle. Send a message, then look again for the full number.",
-          )}
-        </span>
+        <span data-context-breakdown-mcp-note="">{breakdownMcpNotCountedLabel(t)}</span>
       ) : null}
-      <span>
-        {view.estimated
-          ? t(
-              "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file, and tool definitions are worked out from its first request.",
-            )
-          : t("Numbers from Claude Code's /context.")}
-      </span>
+      <span>{breakdownSourceLabel(t, view.estimated)}</span>
     </div>
   );
 }
@@ -203,13 +157,7 @@ export function ContextBreakdownSection(props: {
       ) : null}
       {state.status === "error" ? (
         <span role="alert" className="text-warning-foreground">
-          {state.reason === "not_found"
-            ? t("This thread is no longer here.")
-            : state.reason === "no_session"
-              ? t("Send a message first. There is nothing to break down yet.")
-              : state.reason === "unsupported"
-                ? t("This agent can't break its context down.")
-                : t("Could not read what the context is made of.")}
+          {breakdownFailureLabel(t, state.reason)}
         </span>
       ) : null}
       {view !== null && state.status === "ready" ? (

@@ -201,6 +201,8 @@ export interface Preferences {
   readonly threadListCollapsedGroups?: readonly string[];
   /** fork: fold keys of Usage > Limits (provider blocks and machine groups); open unless listed. */
   readonly usageCollapsedGroups?: readonly string[];
+  /** fork: the composer's context details show what the context is made of. */
+  readonly contextBreakdownOpen?: boolean;
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
@@ -305,6 +307,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListViewMode?: SidebarViewMode; // fork: thread list views
     threadListCollapsedGroups?: readonly string[]; // fork: thread list views
     usageCollapsedGroups?: readonly string[]; // fork: folded Usage blocks
+    contextBreakdownOpen?: boolean; // fork: context breakdown
     threadSearchHistory?: ReadonlyArray<string>;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
@@ -529,6 +532,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.threadListCollapsedGroups = newestCollapsedKeys(
       parsed.threadListCollapsedGroups.filter((key): key is string => typeof key === "string"),
     );
+  }
+  // fork: context breakdown
+  if (typeof parsed.contextBreakdownOpen === "boolean") {
+    preferences.contextBreakdownOpen = parsed.contextBreakdownOpen;
   }
   // fork: folded Usage blocks
   if (Array.isArray(parsed.usageCollapsedGroups)) {

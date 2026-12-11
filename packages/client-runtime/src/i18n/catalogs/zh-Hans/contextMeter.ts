@@ -53,6 +53,7 @@ export default {
   "Free space": "空闲",
   Other: "其他",
   "On demand": "按需加载",
+  "And {count} more": "还有 {count} 项",
   "MCP tools weren't counted, because this session has been idle. Send a message, then look again for the full number.":
     "这次没算上 MCP 工具，因为会话闲置久了。发一条消息后再看，就是完整数字。",
   "Numbers from Claude Code's /context.": "数字来自 Claude Code 的 /context。",

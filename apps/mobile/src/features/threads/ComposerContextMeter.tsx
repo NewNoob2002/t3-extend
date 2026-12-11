@@ -1,6 +1,8 @@
 import type { CompactNowBlocker, ContextMeter } from "@t3tools/client-runtime/state/context-window";
 import { formatTokensPerSecond, formatTurnSeconds } from "@t3tools/client-runtime/state/turn-speed";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react"; // fork: context breakdown
+import { supportsContextBreakdown } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown"; // fork: context breakdown
 import { Pressable, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
@@ -11,10 +13,15 @@ import { Button } from "../../components/ui/Button";
 import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/cn";
 import {
+  useThreadContextDetails, // fork: context breakdown
   useThreadContextMeter,
   useThreadContextRing,
   useThreadLastTurnSpeed,
 } from "../../state/use-thread-context-meter";
+import { contextBreakdownCommand } from "../../fork/contextBreakdown/contextBreakdownCommand"; // fork: context breakdown
+import { ContextBreakdownSection } from "../../fork/contextBreakdown/ContextBreakdownSection"; // fork: context breakdown
+import { ContextCacheDetails } from "../../fork/contextBreakdown/ContextCacheDetails"; // fork: context breakdown
+import { useContextBreakdownOpen } from "../../fork/contextBreakdown/useContextBreakdownOpen"; // fork: context breakdown
 import { withUniwind } from "uniwind";
 
 const RING_RADIUS = 6;
@@ -149,6 +156,11 @@ export function ContextMeterCard(props: {
   const blockerLabel = useBlockerLabel();
   const meter = useThreadContextMeter(props.threadRef);
   const speed = useThreadLastTurnSpeed(props.threadRef);
+  const details = useThreadContextDetails(props.threadRef); // fork: context breakdown
+  const canBreakDown = useAtomValue(
+    contextBreakdownCommand.permissionAtom(props.threadRef.environmentId),
+  ); // fork: context breakdown
+  const breakdown = useContextBreakdownOpen(); // fork: context breakdown
   // The speed control can open this card on a thread whose provider reports no context window.
   if (meter === null && speed === null) return null;
   return (
@@ -177,6 +189,15 @@ export function ContextMeterCard(props: {
           />
         </Pressable>
       </View>
+      <Button
+        label={t("Compact now")}
+        size="compact"
+        disabled={compactBlocker !== null}
+        onPress={props.onCompact}
+      />
+      {compactBlocker !== null ? (
+        <Text className="text-xs text-foreground-muted">{blockerLabel(compactBlocker)}</Text>
+      ) : null}
       <View className="gap-0.5">
         {meter !== null ? (
           <Text className="text-sm text-foreground-muted">
@@ -212,14 +233,25 @@ export function ContextMeterCard(props: {
           </Text>
         ) : null}
       </View>
-      <Button
-        label={t("Compact now")}
-        size="compact"
-        disabled={compactBlocker !== null}
-        onPress={props.onCompact}
-      />
-      {compactBlocker !== null ? (
-        <Text className="text-xs text-foreground-muted">{blockerLabel(compactBlocker)}</Text>
+      {details === null || details.hitPercent === null ? null : (
+        <ContextCacheDetails details={details} />
+      )}
+      {canBreakDown && supportsContextBreakdown(details?.driver ?? null) ? (
+        breakdown.open ? (
+          <ContextBreakdownSection
+            key={props.threadRef.threadId}
+            environmentId={props.threadRef.environmentId}
+            threadId={props.threadRef.threadId}
+            onHide={() => breakdown.setOpen(false)}
+          />
+        ) : (
+          <Button
+            label={t("View breakdown")}
+            size="compact"
+            tone="text"
+            onPress={() => breakdown.setOpen(true)}
+          />
+        )
       ) : null}
     </View>
   );

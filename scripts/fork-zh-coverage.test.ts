@@ -27,6 +27,8 @@ const FEATURES: Readonly<Record<string, ReadonlyArray<string>>> = {
   "context meter": [
     "apps/web/src/components/chat/ComposerContextMeter.tsx",
     "apps/web/src/fork/contextBreakdown",
+    "packages/client-runtime/src/fork/contextBreakdown/labels.ts",
+    "apps/mobile/src/fork/contextBreakdown",
     "apps/mobile/src/features/threads/ComposerContextMeter.tsx",
   ],
   "background service": [
