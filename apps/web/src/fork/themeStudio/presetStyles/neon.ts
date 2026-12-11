@@ -50,9 +50,10 @@ const CSS = `:root { --t3x-pink: #ff3cac; --t3x-cyan: #00f0ff; --t3x-yellow: #ff
 .composer-tiptap { caret-color: var(--t3x-pink); }
 
 [data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
+[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
   border: 1px solid var(--t3x-pink) !important;
 }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 svg.lucide { stroke-width: 1.75; }
 `;
 

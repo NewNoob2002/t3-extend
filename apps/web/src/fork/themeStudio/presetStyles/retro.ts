@@ -110,7 +110,7 @@ const CSS = `:root {
 [data-chat-header] [data-slot="badge"] { background: var(--t3x-w-face) !important; }
 
 [data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"],
+[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"],
 [data-slot="tooltip-popup"] {
   background: var(--t3x-w-face) !important;
   color: #000000 !important;
@@ -120,6 +120,7 @@ const CSS = `:root {
   box-shadow: 1px 1px 0 #000000, inset -1px -1px 0 var(--t3x-w-shadow), inset 1px 1px 0 var(--t3x-w-hi) !important;
   backdrop-filter: none !important;
 }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 [data-thread-details-card], [data-assistant-outputs] {
   border: 0 !important;
   border-radius: 0 !important;

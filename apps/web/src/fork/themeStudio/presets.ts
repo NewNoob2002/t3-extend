@@ -160,7 +160,8 @@ body, button, input, textarea, select {
 [data-thread-item][data-active="true"], [data-thread-item][aria-current="page"] { border-left: 2px solid var(--term-green); }
 
 [data-slot="button"] { text-transform: lowercase; }
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"] { border: 1px solid var(--term-green) !important; }
+[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"], [data-slot="combobox-popup"] { border: 1px solid var(--term-green) !important; }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 
 [data-workspace-area="conversation"] {
   background-image: repeating-linear-gradient(0deg, rgba(62, 226, 122, 0.018) 0 1px, transparent 1px 3px);

@@ -61,10 +61,11 @@ const CSS = `:root { --t3x-pen: #b0281e; --t3x-paper-line: #b9d0e6; --t3x-margin
   box-shadow: none !important;
 }
 [data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"] {
+[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"] {
   border: 1px solid #d8cfba !important;
   box-shadow: 2px 3px 0 rgba(42, 42, 42, 0.18) !important;
 }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 svg.lucide { stroke-width: 1.5; stroke-linecap: round; }
 `;
 

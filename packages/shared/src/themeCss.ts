@@ -176,6 +176,12 @@ export const THEME_CSS_HOOKS = [
   { selector: '[data-slot="select-item"]', styles: "select entry" },
   { selector: "[data-highlighted]", styles: "the menu or select entry under the pointer or keys" },
   { selector: '[data-slot="badge"]', styles: "badge" },
+  // fork: the searchable dropdown, such as the branch picker.
+  {
+    selector: '[data-slot="combobox-popup"]',
+    styles:
+      "searchable dropdown, such as the branch picker; a wrapper outside it draws a 1px border and a shadow, so give it a background and `margin: -1px` to cover the border",
+  },
   // fork: hooks for the tool call and thinking rows and the code block title bar.
   {
     selector: "[data-work-entry-id]",

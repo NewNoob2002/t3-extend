@@ -84,10 +84,11 @@ const CSS = `:root { --t3x-red: #e30613; --t3x-black: #111111; }
 
 [data-slot="button"], [data-slot="input"], [data-slot="select-trigger"] { border-radius: 0 !important; }
 [data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
+[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
   border: 2px solid var(--t3x-black) !important;
   box-shadow: none !important;
 }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 svg.lucide { stroke-width: 2; stroke-linecap: butt; stroke-linejoin: miter; }
 `;
 

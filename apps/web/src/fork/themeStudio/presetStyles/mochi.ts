@@ -57,10 +57,11 @@ const CSS = `:root {
 [data-slot="button"], [data-slot="badge"] { border-radius: 999px !important; }
 [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"] { border-radius: 14px !important; }
 [data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
+[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
   border: 2px solid var(--t3x-m-line) !important;
   border-radius: 22px !important;
 }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 .messages-timeline-scroll::-webkit-scrollbar { width: 12px; }
 .messages-timeline-scroll::-webkit-scrollbar-thumb { background: var(--t3x-m-line); border-radius: 999px; }
 svg.lucide { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

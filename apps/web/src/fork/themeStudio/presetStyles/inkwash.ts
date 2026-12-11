@@ -72,11 +72,12 @@ const CSS = `:root { --t3x-ink: #1d1b18; --t3x-ink-soft: #5e5849; --t3x-paper: #
 }
 [data-slot="button"] { border-radius: 2px; }
 [data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"] {
+[data-slot="select-popup"], [data-slot="combobox-popup"], [data-slot="alert-dialog-popup"] {
   border: 1px solid rgba(29, 27, 24, 0.55) !important;
   border-radius: 2px !important;
   box-shadow: 0 6px 18px rgba(29, 27, 24, 0.14) !important;
 }
+[data-slot="combobox-popup"] { margin: -1px; border-radius: inherit !important; }
 svg.lucide { stroke-width: 1.25; stroke-linecap: round; }
 `;
 
