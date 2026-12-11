@@ -178,6 +178,12 @@ export type SidebarProviderEntry = Pick<
   | "acpRegistryIconUrl"
   | "models"
 >;
+// fork: chat tabs. A middle press starts autoscroll (Windows) or pastes the selection (Linux)
+// before the click that opens the tab arrives.
+function suppressMiddleMouseDown(event: ReactMouseEvent) {
+  if (event.button === 1) event.preventDefault();
+}
+
 function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: MessageResolver) {
   const parts = formatRelativeTime(timestamp, nowMs, resolve);
   if (parts === null) return "";
@@ -1786,6 +1792,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
               onClick={handleClick}
               onAuxClick={handleClick} // fork: chat tabs, middle-click opens a new tab
+              onMouseDown={suppressMiddleMouseDown} // fork: chat tabs
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
@@ -2029,6 +2036,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             className={rowSurfaceClassName}
             onClick={handleClick}
             onAuxClick={handleClick} // fork: chat tabs, middle-click opens a new tab
+            onMouseDown={suppressMiddleMouseDown} // fork: chat tabs
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}
