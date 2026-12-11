@@ -38,10 +38,10 @@ export interface ChatTabsData {
 const MAX_TILES = 6;
 const MAX_CLOSED = 10;
 /** A pane narrower or shorter than this cannot hold a usable chat. */
-const TILE_MIN_WIDTH = 300;
-const TILE_MIN_HEIGHT = 280;
+export const TILE_MIN_WIDTH = 300;
+export const TILE_MIN_HEIGHT = 280;
 
-const DEFAULT_EDGES: TileEdges = { two: 0.5, three: [1 / 3, 2 / 3], row: 0.5 };
+export const DEFAULT_EDGES: TileEdges = { two: 0.5, three: [1 / 3, 2 / 3], row: 0.5 };
 
 export const EMPTY_TABS: ChatTabsData = {
   tabs: [],
@@ -244,6 +244,26 @@ export function visibleTileIds(
   const head = ids.slice(0, count);
   if (activeId === null || head.includes(activeId) || !ids.includes(activeId)) return head;
   return [...head.slice(0, count - 1), activeId];
+}
+
+export const TILE_EDGE_VARIABLES = {
+  two: "--tile-two",
+  a: "--tile-a",
+  b: "--tile-b",
+  row: "--tile-row",
+};
+
+/** `grid-template-columns` for the pane grid; the edge variables hold the divider ratios. */
+export function tileGridColumns(columns: number): string {
+  if (columns >= 3) {
+    return "calc(var(--tile-a) * 100%) calc((var(--tile-b) - var(--tile-a)) * 100%) minmax(0, 1fr)";
+  }
+  if (columns === 2) return "calc(var(--tile-two) * 100%) minmax(0, 1fr)";
+  return "minmax(0, 1fr)";
+}
+
+export function tileGridRows(rows: number): string {
+  return rows >= 2 ? "calc(var(--tile-row) * 100%) minmax(0, 1fr)" : "minmax(0, 1fr)";
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));

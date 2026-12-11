@@ -35,6 +35,10 @@ export function RightPanelSplitDivider(props: {
   readonly label: string;
   readonly style: CSSProperties;
   readonly onCommit: (ratio: number) => void;
+  /** Where the neighboring dividers sit, as ratios, when this one is not the only line. */
+  readonly neighbors?: readonly [number, number];
+  /** What a double-click does; it centers the line by default. */
+  readonly onReset?: () => void;
 }) {
   const { orientation, container, ratioVariable, ratio, minSide, onCommit } = props;
   const vertical = orientation === "vertical";
@@ -48,7 +52,11 @@ export function RightPanelSplitDivider(props: {
 
   const bounds = (size: number): [number, number] => {
     const margin = size > 0 ? Math.min(0.45, minSide / size) : 0.1;
-    return [Math.max(0.1, margin), Math.min(0.9, 1 - margin)];
+    const [before, after] = props.neighbors ?? [0, 1];
+    return [
+      Math.max(before === 0 ? 0.1 : 0, before + margin),
+      Math.min(after === 1 ? 0.9 : 1, after - margin),
+    ];
   };
 
   const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean) => {
@@ -117,7 +125,7 @@ export function RightPanelSplitDivider(props: {
       }}
       onPointerUp={(event) => finish(event, true)}
       onPointerCancel={(event) => finish(event, false)}
-      onDoubleClick={() => onCommit(0.5)}
+      onDoubleClick={() => (props.onReset ? props.onReset() : onCommit(0.5))}
       onKeyDown={onKeyDown}
     >
       <span

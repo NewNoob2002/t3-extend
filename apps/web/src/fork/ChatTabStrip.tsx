@@ -1,13 +1,15 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { LayoutGridIcon, Minimize2Icon, PlusIcon, XIcon } from "lucide-react";
 import { use, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { isElectron } from "../env";
 import { cn } from "../lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { useQuietThreadShell } from "../state/entities";
 import { navigateToTabTarget } from "./chatTabsNavigation";
 import { ChatTabsPaneContext } from "./chatTabsPane";
@@ -22,8 +24,13 @@ function useTabTitle(tab: ChatTab): string {
   return threadRef === null ? gt`New thread` : gt`Thread`;
 }
 
-function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean }) {
-  const { tab, active } = props;
+function ChatTabItem(props: {
+  readonly tab: ChatTab;
+  readonly active: boolean;
+  /** The tab is drawn as a pane, so it reads brighter than one folded away. */
+  readonly shown: boolean;
+}) {
+  const { tab, active, shown } = props;
   const gt = useGT();
   const router = useRouter();
   const title = useTabTitle(tab);
@@ -51,7 +58,9 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
         "group/tab relative flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent text-xs",
         active
           ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+          : shown
+            ? "text-foreground/80 hover:bg-accent/50 hover:text-foreground"
+            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
       )}
     >
       <SharedTooltipTrigger
@@ -83,17 +92,22 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
 }
 
 /**
- * The open conversations as tabs, drawn under the chat header. A single conversation shows no
- * strip, so the chat looks as it always did.
+ * The open conversations as tabs. In the single view it sits under the chat header and a lone
+ * conversation shows no strip, so the chat looks as it always did. `tiled` draws it once at the
+ * top of the pane grid, where `shownIds` are the tabs that have a pane.
  */
-export function ChatTabStrip() {
+export function ChatTabStrip(props: {
+  readonly tiled?: boolean;
+  readonly shownIds?: ReadonlySet<string>;
+}) {
   const gt = useGT();
   const inPane = use(ChatTabsPaneContext);
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
+  const tiled = useChatTabsStore((state) => state.tiled);
   const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  if (inPane || tabs.length < 2) return null;
+  if (inPane !== null || tabs.length < 2) return null;
 
   const projectRef = activeThread
     ? scopeProjectRef(activeThread.environmentId, activeThread.projectId)
@@ -105,16 +119,32 @@ export function ChatTabStrip() {
     useChatTabsStore.getState().requestNewTab();
     void handleNewThread(projectRef);
   };
+  const toggleTiled = () => useChatTabsStore.getState().setTiled(!tiled);
+  const toggleLabel = tiled ? gt`Restore to tabs` : gt`Tile`;
 
   return (
     <div
       role="tablist"
       data-chat-tab-strip
-      className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)"
+      className={cn(
+        "flex shrink-0 items-center gap-1 border-b border-border/60",
+        props.tiled
+          ? cn(
+              "h-10 pr-3 wco:pr-(--workspace-native-controls-inset) pl-3",
+              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              isElectron && "drag-region",
+            )
+          : "h-9 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+      )}
     >
-      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [-webkit-app-region:no-drag] [scrollbar-width:none]">
         {tabs.map((tab) => (
-          <ChatTabItem key={tab.id} tab={tab} active={tab.id === activeId} />
+          <ChatTabItem
+            key={tab.id}
+            tab={tab}
+            active={tab.id === activeId}
+            shown={props.shownIds?.has(tab.id) ?? false}
+          />
         ))}
       </div>
       <SharedTooltipTrigger
@@ -122,6 +152,7 @@ export function ChatTabStrip() {
           <Button
             variant="ghost-muted"
             size="icon-xs"
+            className="[-webkit-app-region:no-drag]"
             aria-label={gt`New tab`}
             disabled={projectRef === null}
             onClick={newTab}
@@ -132,6 +163,16 @@ export function ChatTabStrip() {
       >
         <PlusIcon />
       </SharedTooltipTrigger>
+      <Button
+        variant="ghost-muted"
+        size="xs"
+        className="ml-auto [-webkit-app-region:no-drag]"
+        aria-pressed={tiled}
+        onClick={toggleTiled}
+      >
+        {tiled ? <Minimize2Icon /> : <LayoutGridIcon />}
+        {toggleLabel}
+      </Button>
     </div>
   );
 }
