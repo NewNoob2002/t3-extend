@@ -4,16 +4,17 @@
 import {
   buildContextBreakdownView,
   type ContextBreakdownRow,
+  type ContextBreakdownView,
   type ContextCategoryTone,
 } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
 import {
   breakdownFailureLabel,
   breakdownMcpNotCountedLabel,
   breakdownSourceLabel,
-  categoryLabel,
+  rowLabel,
 } from "@t3tools/client-runtime/fork/contextBreakdown/labels";
 import type { Translator } from "@t3tools/client-runtime/i18n";
-import type { EnvironmentId, ThreadContextBreakdown, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
@@ -61,8 +62,8 @@ function BreakdownRow(props: {
   const { row, estimated, t } = props;
   const [open, setOpen] = useState(false);
   const approximate = estimated ? "~" : "";
-  const expandable = row.items.length > 0;
-  const label = categoryLabel(t, row.id);
+  const expandable = row.items.length > 0 || row.moreItems > 0;
+  const label = rowLabel(t, row);
   return (
     <li className="flex flex-col">
       <div className="flex items-center gap-2">
@@ -87,8 +88,13 @@ function BreakdownRow(props: {
         ) : (
           <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
         )}
-        <span className="text-end tabular-nums text-foreground">
-          {row.kind === "deferred" ? "-" : `${approximate}${formatTokens(row.tokens)}`}
+        <span
+          className={cn(
+            "text-end tabular-nums",
+            row.kind === "deferred" || row.notCounted ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {row.notCounted ? t("Not counted") : `${approximate}${formatTokens(row.tokens)}`}
         </span>
         <span className="w-11 text-end tabular-nums text-muted-foreground">
           {row.percent === null ? "-" : `${row.percent.toFixed(1)}%`}
@@ -112,21 +118,24 @@ function BreakdownRow(props: {
                 </TooltipPopup>
               </Tooltip>
               <span className="shrink-0 text-end tabular-nums text-muted-foreground">
-                {item.deferred === true
-                  ? t("On demand")
-                  : `${approximate}${formatTokens(item.tokens)}`}
+                {item.deferred === true ? `${t("On demand")} ` : ""}
+                {`${approximate}${formatTokens(item.tokens)}`}
               </span>
             </li>
           ))}
+          {row.moreItems > 0 ? (
+            <li className="text-muted-foreground">
+              {t("And {count} more", { count: row.moreItems })}
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </li>
   );
 }
 
-function SourceNote(props: { readonly breakdown: ThreadContextBreakdown; readonly t: Translator }) {
-  const { breakdown, t } = props;
-  const view = buildContextBreakdownView(breakdown);
+function SourceNote(props: { readonly view: ContextBreakdownView; readonly t: Translator }) {
+  const { view, t } = props;
   return (
     <div className="flex flex-col gap-1 text-muted-foreground" data-context-breakdown-source="">
       {view.mcpNotCounted ? (
@@ -141,11 +150,16 @@ function SourceNote(props: { readonly breakdown: ThreadContextBreakdown; readonl
 export function ContextBreakdownSection(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** The window the context ring is measured against, so the parts add up to its total. */
+  readonly windowTokens: number;
   readonly onHide: () => void;
 }) {
   const t = useT();
   const { state, refresh } = useContextBreakdown(props.environmentId, props.threadId);
-  const view = state.status === "ready" ? buildContextBreakdownView(state.breakdown) : null;
+  const view =
+    state.status === "ready"
+      ? buildContextBreakdownView(state.breakdown, props.windowTokens)
+      : null;
   return (
     <div
       className="flex flex-col gap-2 border-t pt-2"
@@ -170,20 +184,28 @@ export function ContextBreakdownSection(props: {
             {view.segments.map((segment) => (
               <span
                 key={segment.id}
-                className={cn(
-                  "h-full",
-                  segment.hatched ? "bg-muted-foreground/30" : TONE_CLASS_NAME[segment.tone],
-                )}
+                className={cn("h-full", TONE_CLASS_NAME[segment.tone])}
                 style={{ width: `${segment.widthPercent}%` }}
               />
             ))}
+            {view.reserve === null ? null : (
+              <span
+                aria-hidden
+                className="ms-auto h-full text-muted-foreground/70"
+                style={{
+                  width: `${view.reserve.widthPercent}%`,
+                  backgroundImage:
+                    "repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 4px)",
+                }}
+              />
+            )}
           </div>
           <ul className="flex flex-col gap-1">
             {view.rows.map((row) => (
-              <BreakdownRow key={row.id} row={row} estimated={view.estimated} t={t} />
+              <BreakdownRow key={row.key} row={row} estimated={view.estimated} t={t} />
             ))}
           </ul>
-          <SourceNote breakdown={state.breakdown} t={t} />
+          <SourceNote view={view} t={t} />
         </>
       ) : null}
       <div className="flex items-center justify-between gap-2">

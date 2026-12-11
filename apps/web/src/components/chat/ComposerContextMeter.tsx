@@ -173,6 +173,7 @@ function ContextMeterDetails(props: {
           key={threadRef.threadId}
           environmentId={threadRef.environmentId}
           threadId={threadRef.threadId}
+          windowTokens={meter.maxTokens}
           onHide={() => setBreakdownOpen(false)}
         />
       ) : null}

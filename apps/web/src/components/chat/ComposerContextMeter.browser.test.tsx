@@ -154,13 +154,13 @@ it("shows the cache and, once asked, what the context is made of", async () => {
       basis: "exact",
       source: "resumed",
       model: null,
-      totalTokens: 447_200,
-      maxTokens: 1_000_000,
+      totalTokens: 97_807,
+      maxTokens: 272_000,
       categories: [
         { id: "system_prompt", kind: "used", tokens: 1_800 },
         { id: "memory_files", kind: "used", tokens: 8_400, count: 1 },
-        { id: "messages", kind: "used", tokens: 427_000 },
-        { id: "free_space", kind: "free", tokens: 189_800 },
+        { id: "messages", kind: "used", tokens: 87_607 },
+        { id: "free_space", kind: "free", tokens: 174_193 },
       ],
       memoryFiles: [{ name: "/work/CLAUDE.md", detail: "Project", tokens: 8_400 }],
       skills: [],
@@ -186,8 +186,9 @@ it("shows the cache and, once asked, what the context is made of", async () => {
 
   await page.getByRole("button", { name: "View breakdown" }).click();
   await expect.element(page.getByText("System prompt")).toBeVisible();
-  await expect.element(page.getByText("42.7%")).toBeVisible();
+  await expect.element(page.getByText("0.7%")).toBeVisible();
   await expect.element(page.getByText("MCP tools weren't counted", { exact: false })).toBeVisible();
+  await expect.element(page.getByText("Not counted")).toBeVisible();
 
   await page.getByRole("button", { name: "Memory files" }).click();
   await expect.element(page.getByText("/work/CLAUDE.md")).toBeVisible();

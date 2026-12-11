@@ -1,11 +1,7 @@
 import type { ThreadContextBreakdown } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  buildContextBreakdownView,
-  deriveThreadContextDetails,
-  supportsContextBreakdown,
-} from "./contextBreakdown.ts";
+import { buildContextBreakdownView, deriveThreadContextDetails } from "./contextBreakdown.ts";
 
 const projection = (usage: Record<string, unknown> | undefined, driver = "claudeAgent") =>
   ({
@@ -87,37 +83,70 @@ describe("buildContextBreakdownView", () => {
     generatedAt: "2026-12-11T10:00:00.000Z",
   };
 
-  it("draws used and reserved parts, counts nothing for rows loaded on demand", () => {
+  it("lists used parts, then free space, then the reserve, and counts nothing for rows loaded on demand", () => {
     const view = buildContextBreakdownView(breakdown);
     expect(view.rows.map((row) => [row.id, row.percent])).toEqual([
       ["system_prompt", 2],
-      ["system_tools_deferred", null],
       ["skills", 8],
-      ["autocompact_buffer", 3.3],
+      ["system_tools_deferred", null],
+      ["mcp_tools", null],
       ["free_space", 86.7],
+      ["autocompact_buffer", 3.3],
     ]);
     expect(view.rows.find((row) => row.id === "skills")?.items).toHaveLength(2);
-    expect(view.segments.map((segment) => [segment.id, segment.hatched])).toEqual([
-      ["system_prompt", false],
-      ["skills", false],
-      ["autocompact_buffer", true],
-    ]);
+    expect(view.rows.find((row) => row.id === "system_tools_deferred")?.tokens).toBe(4_800);
+    expect(view.segments.map((segment) => segment.id)).toEqual(["system_prompt", "skills"]);
+    expect(view.reserve?.widthPercent).toBeCloseTo(3.3);
+    expect(view.rows.find((row) => row.id === "mcp_tools")).toMatchObject({ notCounted: true });
     expect(view.mcpNotCounted).toBe(true);
     expect(view.estimated).toBe(false);
+  });
+
+  it("measures free space against the window the header uses, not the provider's smaller one", () => {
+    const view = buildContextBreakdownView(
+      {
+        ...breakdown,
+        maxTokens: 150_000,
+        categories: [
+          { id: "system_prompt", kind: "used", tokens: 20_000 },
+          { id: "autocompact_buffer", kind: "buffer", tokens: 33_000 },
+          { id: "free_space", kind: "free", tokens: 97_000 },
+        ],
+      },
+      1_000_000,
+    );
+    const tokens = (id: string) => view.rows.find((row) => row.id === id)?.tokens;
+    expect(tokens("free_space")).toBe(947_000);
+    expect(view.rows.reduce((sum, row) => sum + row.tokens, 0)).toBe(1_000_000);
+    expect(view.rows.find((row) => row.id === "system_prompt")?.percent).toBe(2);
+  });
+
+  it("splits the MCP list between loaded and on-demand rows and counts what is not listed", () => {
+    const view = buildContextBreakdownView({
+      ...breakdown,
+      source: "live",
+      categories: [
+        { id: "mcp_tools", kind: "used", tokens: 900, count: 3 },
+        { id: "mcp_tools_deferred", kind: "deferred", tokens: 50, count: 1 },
+      ],
+      mcpTools: [
+        { name: "a", tokens: 600 },
+        { name: "b", tokens: 300 },
+        { name: "c", tokens: 50, deferred: true },
+      ],
+    });
+    const mcp = view.rows.find((row) => row.id === "mcp_tools");
+    expect(mcp?.items.map((item) => item.name)).toEqual(["a", "b"]);
+    expect(mcp?.moreItems).toBe(1);
+    expect(
+      view.rows.find((row) => row.id === "mcp_tools_deferred")?.items.map((item) => item.name),
+    ).toEqual(["c"]);
+    expect(view.mcpNotCounted).toBe(false);
   });
 
   it("marks an estimate", () => {
     expect(
       buildContextBreakdownView({ ...breakdown, basis: "estimated", source: "transcript" }),
     ).toMatchObject({ estimated: true, mcpNotCounted: false });
-  });
-});
-
-describe("supportsContextBreakdown", () => {
-  it("is Claude and Codex only", () => {
-    expect(supportsContextBreakdown("claudeAgent")).toBe(true);
-    expect(supportsContextBreakdown("codex")).toBe(true);
-    expect(supportsContextBreakdown("antigravity")).toBe(false);
-    expect(supportsContextBreakdown(null)).toBe(false);
   });
 });

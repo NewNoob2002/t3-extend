@@ -10,12 +10,14 @@ import {
   breakdownFailureLabel,
   breakdownMcpNotCountedLabel,
   breakdownSourceLabel,
-  categoryLabel,
+  rowLabel,
 } from "@t3tools/client-runtime/fork/contextBreakdown/labels";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
+import Svg, { Defs, Line, Pattern, Rect } from "react-native-svg";
+import { withUniwind } from "uniwind";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -36,6 +38,24 @@ const TONE_CLASS_NAME: Readonly<Record<ContextCategoryTone, string>> = {
   slate: "bg-subtle-strong",
 };
 
+const ThemedSvg = withUniwind(Svg);
+
+/** The room kept for auto-compact: diagonal stripes, so it reads as reserved, not as used. */
+function ReserveStripes(props: { readonly widthPercent: number }) {
+  return (
+    <View className="h-full" style={{ width: `${props.widthPercent}%` }}>
+      <ThemedSvg width="100%" height="100%" colorClassName="accent-icon-muted">
+        <Defs>
+          <Pattern id="reserve" width={4} height={4} patternUnits="userSpaceOnUse">
+            <Line x1={0} y1={4} x2={4} y2={0} stroke="currentColor" strokeWidth={1} />
+          </Pattern>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#reserve)" />
+      </ThemedSvg>
+    </View>
+  );
+}
+
 /** Rows of a list shown at once; the rest are counted, since a phone has no room for hundreds. */
 const MAX_LIST_ROWS = 25;
 
@@ -44,8 +64,10 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
   const t = useT();
   const [open, setOpen] = useState(false);
   const approximate = estimated ? "~" : "";
-  const expandable = row.items.length > 0;
-  const label = categoryLabel(t, row.id);
+  const expandable = row.items.length > 0 || row.moreItems > 0;
+  const shownItems = row.items.slice(0, MAX_LIST_ROWS);
+  const moreItems = row.moreItems + (row.items.length - shownItems.length);
+  const label = rowLabel(t, row);
   const swatch = (
     <View
       className={cn(
@@ -59,8 +81,13 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
   );
   const figures = (
     <>
-      <Text className="text-sm text-foreground">
-        {row.kind === "deferred" ? "-" : `${approximate}${formatTokens(row.tokens)}`}
+      <Text
+        className={cn(
+          "text-sm",
+          row.kind === "deferred" || row.notCounted ? "text-foreground-muted" : "text-foreground",
+        )}
+      >
+        {row.notCounted ? t("Not counted") : `${approximate}${formatTokens(row.tokens)}`}
       </Text>
       <Text className="w-12 text-end text-sm text-foreground-muted">
         {row.percent === null ? "-" : `${row.percent.toFixed(1)}%`}
@@ -104,7 +131,7 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
       )}
       {open ? (
         <View className="ms-[18px] gap-0.5 pb-1">
-          {row.items.slice(0, MAX_LIST_ROWS).map((item) => (
+          {shownItems.map((item) => (
             <View
               key={`${item.name}\u0000${item.detail ?? ""}`}
               className="flex-row items-baseline gap-2"
@@ -113,15 +140,14 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
                 {item.name}
               </Text>
               <Text className="text-xs text-foreground-muted">
-                {item.deferred === true
-                  ? t("On demand")
-                  : `${approximate}${formatTokens(item.tokens)}`}
+                {item.deferred === true ? `${t("On demand")} ` : ""}
+                {`${approximate}${formatTokens(item.tokens)}`}
               </Text>
             </View>
           ))}
-          {row.items.length > MAX_LIST_ROWS ? (
+          {moreItems > 0 ? (
             <Text className="text-xs text-foreground-muted">
-              {t("And {count} more", { count: row.items.length - MAX_LIST_ROWS })}
+              {t("And {count} more", { count: moreItems })}
             </Text>
           ) : null}
         </View>
@@ -134,11 +160,16 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
 export function ContextBreakdownSection(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** The window the context ring is measured against, so the parts add up to its total. */
+  readonly windowTokens?: number;
   readonly onHide: () => void;
 }) {
   const t = useT();
   const { state, refresh } = useContextBreakdown(props.environmentId, props.threadId);
-  const view = state.status === "ready" ? buildContextBreakdownView(state.breakdown) : null;
+  const view =
+    state.status === "ready"
+      ? buildContextBreakdownView(state.breakdown, props.windowTokens)
+      : null;
   return (
     <View className="gap-2 border-t border-border pt-2">
       {state.status === "loading" ? (
@@ -159,17 +190,18 @@ export function ContextBreakdownSection(props: {
             {view.segments.map((segment) => (
               <View
                 key={segment.id}
-                className={cn(
-                  "h-full",
-                  segment.hatched ? "bg-subtle-strong" : TONE_CLASS_NAME[segment.tone],
-                )}
+                className={cn("h-full", TONE_CLASS_NAME[segment.tone])}
                 style={{ width: `${segment.widthPercent}%` }}
               />
             ))}
+            <View className="flex-1" />
+            {view.reserve === null ? null : (
+              <ReserveStripes widthPercent={view.reserve.widthPercent} />
+            )}
           </View>
           <View>
             {view.rows.map((row) => (
-              <BreakdownRow key={row.id} row={row} estimated={view.estimated} />
+              <BreakdownRow key={row.key} row={row} estimated={view.estimated} />
             ))}
           </View>
           {view.mcpNotCounted ? (

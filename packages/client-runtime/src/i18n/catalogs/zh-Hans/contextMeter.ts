@@ -59,7 +59,9 @@ export default {
   "And {count} more": "还有 {count} 项",
   "MCP tools weren't counted, because this session has been idle. Send a message, then look again for the full number.":
     "这次没算上 MCP 工具，因为会话闲置久了。发一条消息后再看，就是完整数字。",
-  "Numbers from Claude Code's /context.": "数字来自 Claude Code 的 /context。",
-  "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file, and tool definitions are worked out from its first request.":
-    "约数。总数和推理是 Codex 自己报的最近一次请求的数字；其余各项按它会话记录里内容的长度估算，工具定义由第一次请求推算。",
+  "Numbers from Claude Code. Its /context command counts tool definitions under messages; here they are listed on their own, so the parts differ and the total is the same.":
+    "数字来自 Claude Code。它的 /context 命令把工具定义算进会话消息，这里单独列出，所以分项不同，总数一致。",
+  "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file. Tool definitions are what is left of a request's input, and show only when the file holds the whole history.":
+    "约数。总数和推理是 Codex 自己报的最近一次请求的数字；其余各项按它会话记录里内容的长度估算。工具定义是一次请求的输入减去其他内容后剩下的部分，只有会话记录里有完整历史时才显示。",
+  "Not counted": "未计入",
 };

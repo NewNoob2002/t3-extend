@@ -2,7 +2,15 @@
 import type { Translator } from "../../i18n/store.ts";
 import type { ContextBreakdownCategoryId, ThreadContextBreakdownError } from "@t3tools/contracts";
 
-export function categoryLabel(t: Translator, id: ContextBreakdownCategoryId): string {
+/** A row's name: the provider's own for a part this app has no name for. */
+export function rowLabel(
+  t: Translator,
+  row: { readonly id: ContextBreakdownCategoryId; readonly label: string | null },
+): string {
+  return row.id === "other" && row.label !== null ? row.label : categoryLabel(t, row.id);
+}
+
+function categoryLabel(t: Translator, id: ContextBreakdownCategoryId): string {
   switch (id) {
     case "system_prompt":
       return t("System prompt");
@@ -64,9 +72,11 @@ export function breakdownFailureLabel(
 export function breakdownSourceLabel(t: Translator, estimated: boolean): string {
   return estimated
     ? t(
-        "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file, and tool definitions are worked out from its first request.",
+        "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file. Tool definitions are what is left of a request's input, and show only when the file holds the whole history.",
       )
-    : t("Numbers from Claude Code's /context.");
+    : t(
+        "Numbers from Claude Code. Its /context command counts tool definitions under messages; here they are listed on their own, so the parts differ and the total is the same.",
+      );
 }
 
 export function breakdownMcpNotCountedLabel(t: Translator): string {

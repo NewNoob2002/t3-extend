@@ -1,6 +1,7 @@
 // fork: what the composer's context details show beyond the total: the prompt cache of the last
 // request, and what the context window is made of. Shared by web and mobile.
 import type {
+  ContextBreakdownCategory,
   ContextBreakdownCategoryId,
   ContextBreakdownCategoryKind,
   ContextBreakdownItem,
@@ -10,7 +11,6 @@ import type {
 import { latestProviderTurnTokenUsage } from "../../state/contextWindow.ts";
 import type { ThreadStructure } from "../../state/models.ts";
 
-/** Providers that can say what their context is made of; the others show the total only. */
 const BREAKDOWN_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
 export function supportsContextBreakdown(driver: string | null): boolean {
@@ -112,63 +112,138 @@ const LIST_OF: Partial<Record<ContextBreakdownCategoryId, ItemList>> = {
 };
 
 export interface ContextBreakdownRow {
+  /** Unique among the rows, since a provider may report several rows as `other`. */
+  readonly key: string;
   readonly id: ContextBreakdownCategoryId;
   readonly kind: ContextBreakdownCategoryKind;
   readonly tone: ContextCategoryTone;
+  /** The provider's own name for a row this app has no name for. */
+  readonly label: string | null;
   readonly tokens: number;
   /** Of the window, with one decimal. Null for a row loaded on demand, which takes no room yet. */
   readonly percent: number | null;
   readonly count: number | null;
   readonly items: ReadonlyArray<ContextBreakdownItem>;
+  /** Items counted but not listed, because the list is capped. */
+  readonly moreItems: number;
+  /** A part that exists but was not counted this time. It has no number to show. */
+  readonly notCounted: boolean;
 }
 
 export interface ContextBreakdownSegment {
   readonly id: ContextBreakdownCategoryId;
   readonly tone: ContextCategoryTone;
-  readonly hatched: boolean;
   /** Of the whole bar, which is the window. */
   readonly widthPercent: number;
 }
 
 export interface ContextBreakdownView {
   readonly rows: ReadonlyArray<ContextBreakdownRow>;
+  /** The used parts, from the left. Free space is what is left between them and the reserve. */
   readonly segments: ReadonlyArray<ContextBreakdownSegment>;
+  /** The room kept for auto-compact, drawn at the far right end of the bar. Null when none. */
+  readonly reserve: { readonly widthPercent: number } | null;
   /** Sized from the session file and scaled to the provider's total. */
   readonly estimated: boolean;
   /** A short-lived copy of the session counted this, which holds no MCP tools. */
   readonly mcpNotCounted: boolean;
 }
 
-export function buildContextBreakdownView(breakdown: ThreadContextBreakdown): ContextBreakdownView {
-  const window = breakdown.maxTokens;
+/**
+ * `windowTokens` is the window the composer's ring is measured against. A provider may report a
+ * smaller one (Claude with an auto-compact window), so free space is worked out again against it
+ * and the rows add up to the total the header shows.
+ */
+export function buildContextBreakdownView(
+  breakdown: ThreadContextBreakdown,
+  windowTokens?: number,
+): ContextBreakdownView {
+  const window =
+    windowTokens !== undefined && windowTokens > 0 ? windowTokens : breakdown.maxTokens;
   const percentOf = (tokens: number) =>
     window > 0 ? roundTenth(Math.min(100, (tokens / window) * 100)) : 0;
-  const rows = breakdown.categories
-    .filter((category) => category.tokens > 0 || category.kind === "deferred" || category.count)
-    .map((category): ContextBreakdownRow => {
-      const list = LIST_OF[category.id];
-      return {
-        id: category.id,
-        kind: category.kind,
-        tone: TONES[category.id],
-        tokens: category.tokens,
-        percent: category.kind === "deferred" ? null : percentOf(category.tokens),
-        count: category.count ?? null,
-        items: list === undefined ? [] : breakdown[list],
-      };
+  const widthOf = (tokens: number) => (window > 0 ? Math.min(100, (tokens / window) * 100) : 0);
+
+  const counted = breakdown.categories.filter(
+    (category) => category.tokens > 0 || category.kind === "deferred" || category.count,
+  );
+  const used = counted.filter((category) => category.kind === "used");
+  const deferred = counted.filter((category) => category.kind === "deferred");
+  const buffer = counted.filter((category) => category.kind === "buffer");
+  const reserveTokens = buffer.reduce((sum, category) => sum + category.tokens, 0);
+  const usedTokens = used.reduce((sum, category) => sum + category.tokens, 0);
+  const free: ReadonlyArray<ContextBreakdownCategory> =
+    window === breakdown.maxTokens
+      ? counted.filter((category) => category.kind === "free")
+      : [
+          {
+            id: "free_space",
+            kind: "free",
+            tokens: Math.max(0, window - usedTokens - reserveTokens),
+          },
+        ];
+
+  const toRow = (category: ContextBreakdownCategory): ContextBreakdownRow => {
+    const list = LIST_OF[category.id];
+    const listed = list === undefined ? [] : breakdown[list];
+    // MCP tools sit in one list; the loaded ones and the ones fetched on demand are two rows.
+    const items =
+      category.id === "mcp_tools"
+        ? listed.filter((item) => item.deferred !== true)
+        : category.id === "mcp_tools_deferred"
+          ? breakdown.mcpTools.filter((item) => item.deferred === true)
+          : listed;
+    const count = category.count ?? null;
+    return {
+      key: category.id,
+      id: category.id,
+      kind: category.kind,
+      tone: TONES[category.id],
+      label: category.label ?? null,
+      tokens: category.tokens,
+      percent: category.kind === "deferred" ? null : percentOf(category.tokens),
+      count,
+      items,
+      moreItems: count === null ? 0 : Math.max(0, count - items.length),
+      notCounted: false,
+    };
+  };
+
+  const seen = new Map<string, number>();
+  const rows = [...used, ...deferred, ...free, ...buffer].map((category) => {
+    const row = toRow(category);
+    const earlier = seen.get(row.id) ?? 0;
+    seen.set(row.id, earlier + 1);
+    return earlier === 0 ? row : { ...row, key: `${row.id}:${earlier}` };
+  });
+  const mcpNotCounted = breakdown.source === "resumed";
+  if (mcpNotCounted && !rows.some((row) => row.id === "mcp_tools")) {
+    const at = rows.findIndex((row) => row.kind === "free");
+    rows.splice(at === -1 ? rows.length : at, 0, {
+      key: "mcp_tools",
+      id: "mcp_tools",
+      kind: "used",
+      tone: TONES.mcp_tools,
+      label: null,
+      tokens: 0,
+      percent: null,
+      count: null,
+      items: [],
+      moreItems: 0,
+      notCounted: true,
     });
-  const segments = rows
-    .filter((row) => (row.kind === "used" || row.kind === "buffer") && row.tokens > 0)
-    .map((row): ContextBreakdownSegment => ({
-      id: row.id,
-      tone: row.tone,
-      hatched: row.kind === "buffer",
-      widthPercent: window > 0 ? Math.min(100, (row.tokens / window) * 100) : 0,
-    }));
+  }
   return {
     rows,
-    segments,
+    segments: used
+      .filter((category) => category.tokens > 0)
+      .map((category): ContextBreakdownSegment => ({
+        id: category.id,
+        tone: TONES[category.id],
+        widthPercent: widthOf(category.tokens),
+      })),
+    reserve: reserveTokens > 0 ? { widthPercent: widthOf(reserveTokens) } : null,
     estimated: breakdown.basis === "estimated",
-    mcpNotCounted: breakdown.source === "resumed",
+    mcpNotCounted,
   };
 }

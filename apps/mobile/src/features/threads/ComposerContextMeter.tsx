@@ -242,6 +242,7 @@ export function ContextMeterCard(props: {
             key={props.threadRef.threadId}
             environmentId={props.threadRef.environmentId}
             threadId={props.threadRef.threadId}
+            windowTokens={meter?.maxTokens}
             onHide={() => breakdown.setOpen(false)}
           />
         ) : (

@@ -1,4 +1,5 @@
 // fork: context breakdown. Asks the environment once when the breakdown is shown, and again on request.
+// The same file sits in apps/mobile/src/fork/contextBreakdown; change both together.
 import { RegistryContext } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -35,7 +36,8 @@ export function useContextBreakdown(environmentId: EnvironmentId, threadId: Thre
     void runAtomCommand(
       registry,
       contextBreakdownCommand,
-      { environmentId, input: { threadId } },
+      // The first ask may be answered from what the server already read this turn; a refresh may not.
+      { environmentId, input: { threadId, refresh: requested > 0 } },
       { reportFailure: false, reportDefect: false, signal: controller.signal },
     ).then((result) => {
       if (controller.signal.aborted || isAtomCommandInterrupted(result)) return;
@@ -47,7 +49,6 @@ export function useContextBreakdown(environmentId: EnvironmentId, threadId: Thre
       setState({ status: "error", reason: isBreakdownError(failure) ? failure.reason : "failed" });
     });
     return () => controller.abort();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `requested` restarts the request
   }, [registry, environmentId, threadId, requested]);
 
   const refresh = () => {
