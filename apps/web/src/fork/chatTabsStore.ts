@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { useClosedViewStore } from "../closedViewStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import {
   EMPTY_TABS,
@@ -9,6 +10,7 @@ import {
   retarget,
   sanitizeChatTabs,
   takeClosed,
+  targetKey,
   type ChatTabsData,
   type TileEdges,
 } from "./chatTabs.logic";
@@ -57,6 +59,9 @@ const dataOf = (state: ChatTabsState): ChatTabsData => ({
 
 const NEW_TAB_REQUEST_MS = 3000;
 let newTabRequestedAt = 0;
+// Cmd+Shift+T reopens whichever was closed last, a chat tab or a panel view.
+let chatTabClosedAt = 0;
+let panelViewClosedAt = 0;
 
 export const useChatTabsStore = create<ChatTabsState>((set, get) => {
   const commit = (data: ChatTabsData) => {
@@ -86,6 +91,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
     retargetTab: (id, target) => commit(retarget(dataOf(get()), id, target)),
     close: (ids, remember = true) => {
       const result = removeTabs(dataOf(get()), ids, remember);
+      if (remember && result.data.closed !== get().closed) chatTabClosedAt = Date.now();
       commit(result.data);
       return result.next;
     },
@@ -110,3 +116,15 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
     setEdges: (edges) => commit({ ...dataOf(get()), edges }),
   };
 });
+
+useClosedViewStore.subscribe((state, previous) => {
+  if (state.entries.length > previous.entries.length) panelViewClosedAt = Date.now();
+});
+
+/** Whether a reopen should bring back a closed chat tab rather than a closed panel view. */
+export function chatTabReopenPending(): boolean {
+  const { closed, tabs } = useChatTabsStore.getState();
+  const open = new Set(tabs.map((tab) => targetKey(tab.target)));
+  if (!closed.some((target) => !open.has(targetKey(target)))) return false;
+  return useClosedViewStore.getState().entries.length === 0 || chatTabClosedAt > panelViewClosedAt;
+}

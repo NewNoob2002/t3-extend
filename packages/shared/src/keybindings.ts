@@ -1,5 +1,6 @@
 import {
   canonicalJsonDigest,
+  CHAT_TAB_JUMP_KEYBINDING_COMMANDS, // fork: chat tabs
   type KeybindingRule,
   type KeybindingShortcut,
   type KeybindingWhenNode,
@@ -81,6 +82,19 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "ctrl+alt+]", command: "terminal.next", when: "terminalFocus && !isMac" },
   { key: "mod+w", command: "rightPanel.close", when: "!terminalFocus" },
   { key: "mod+shift+t", command: "view.reopenClosed" },
+  // fork: chat tabs. Cmd+W closes the right panel's tab first; with the panel shut it closes the chat tab.
+  {
+    key: "mod+w",
+    command: "chatTab.close",
+    when: "!terminalFocus && !rightPanelOpen && chatTabsOpen",
+  },
+  { key: "ctrl+tab", command: "chatTab.next", when: "!terminalFocus && chatTabsOpen" },
+  { key: "ctrl+shift+tab", command: "chatTab.previous", when: "!terminalFocus && chatTabsOpen" },
+  ...CHAT_TAB_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+    key: `alt+${index + 1}`,
+    command,
+    when: "!terminalFocus && chatTabsOpen",
+  })),
   { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
   { key: "mod+shift+j", command: "preview.toggle" },
   { key: "mod+r", command: "preview.refresh", when: "previewFocus" },

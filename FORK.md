@@ -949,3 +949,19 @@ GitHub Actions 在这个仓库里是开着的，但上游的 27 个 workflow 都
 - 新标签落点的规则：新开的标签进入焦点格；只有"原地替换"（文件夹导航、设备占位符换成设备）且发生在焦点格里，新标签才占旧标签的位置。其他情况（比如打开附件顺带删掉独立浏览器）一律进焦点格。
 
 没做：手机端不拆（手机本来就是单格）；焦点切换的 workspace 方向键导航目前只认第一格；`vp run i18n:check` 在这个仓库里不是 task，用 `node scripts/i18n-check.ts`。
+
+## 会话区多标签与平铺（web 和桌面版）
+
+会话区顶部有一条标签栏，同时开着的会话各占一个标签；点"平铺"把它们摆成并排的窗格。只开一个会话时没有标签栏，界面和以前一样。手机端不做。
+
+- 打开规则：点侧栏里没打开的会话，替换当前标签；中键点击、Alt+点击、右键菜单"在新标签页中打开"、标签栏右侧的"＋"都是新开一个标签；已经打开的会话直接切过去，同一个会话不会有两个标签。规则的判断在路由同步里：`ChatTabsSync` 看路由目标，路由状态里的 `chatTabNew` 或 store 的 `requestNewTab()` 说明这一次要新开。
+- 状态：`fork/chatTabsStore.ts`，每台设备一份，存在 localStorage（读写都包了 try/catch），不跨设备同步。标签的 id 在目标变化时不变（替换会话、草稿升成正式会话），所以窗格里的 ChatView 不会被重新挂载。会话被删除、归档、所在环境被移除，或草稿被丢弃，标签自动移出；没有出现过的会话（壳列表还没到）不会被当成"已删除"。纯逻辑（打开、关闭、重开、窗格数量、列宽的清洗）在 `fork/chatTabs.logic.ts`，有单测。
+- 平铺：`fork/ChatTilesView.tsx`。路由还是当前会话的真相，窗格里 `ThreadRouteView` 带 `pane` 参数渲染：不再套 `SidebarInset`，不是当前窗格的那几格是"安静"的（`BackgroundThreadContext` 为真，快捷键、粘贴到输入框、跳转都不响应；缺失会话也不会把路由带走）。点哪一格，哪一格就是当前会话：路由、侧栏高亮、右侧面板、快捷键都跟它走。右侧面板在窗格里一律以抽屉形式打开，且只在当前窗格里渲染。
+- 窗格数：2 个左右分、3 个三列、4 个田字、5–6 个 3×2，上限 6。窗口放不下时（每格最小 300×280）自动减格，放不下的标签留在标签栏里，当前标签始终有窗格。只为可见窗格挂载 ChatView，订阅也只为它们建立；没有新的持续重绘动画。
+- 分隔条复用 `RightPanelSplitDivider`（拖动时改容器上的 CSS 变量，松手才写 store；双击等分；键盘方向键微调），为三列加了 `neighbors`（相邻分隔条的位置，防止交叉）和 `onReset`（三列时双击两条一起复位）。
+- 快捷键：Cmd+W 关当前标签、Ctrl+Tab / Ctrl+Shift+Tab 切换、Alt+1…6 跳到第 N 个标签（平铺时也就是第 N 格，不计被折叠的）、Cmd+Shift+T 重开最近关闭的标签。新命令：`chatTab.close/next/previous/toggleTiled/jump.1..6`，在 `packages/contracts/src/keybindings.ts` 和 `packages/shared/src/keybindings.ts` 里，也在命令面板和快捷键设置里。条件：至少两个标签（`chatTabsOpen`）。
+  - Cmd+W 与右侧面板的 `rightPanel.close` 是同一个键。已有的 `keybindings.json` 会把新增的默认规则放在文件最前面，所以后来者胜出的规则会让 `rightPanel.close` 盖掉 `chatTab.close`；因此 `registerChatTabCommands` 同时处理 `rightPanel.close`：右侧面板开着就放过去，关着才关标签。
+  - Cmd+Shift+T 与"重新打开关闭的视图"是同一个键。哪个是最近关闭的就重开哪个（`chatTabReopenPending`，用关闭时间比较）；`components/ReopenClosedViewShortcut.tsx` 里加了两处 `// fork:`。
+  - 网页版里 Ctrl+Tab、Cmd+W 被浏览器占用，页面收不到；桌面版没有这个问题（菜单里没有 Close Window 的 Cmd+W）。
+- 上游文件里的接线（都带 `// fork:`）：`routes/_chat.tsx`（挂 `ChatTabsSync`，平铺时渲染 `ChatTilesView`）、`components/ChatView.tsx`（标签栏、窗格里的标题行控件、窗格里右侧面板强制抽屉、窗格里不留 macOS 红绿灯的缩进）、`components/ThreadRouteView.tsx`（`pane`）、`components/Sidebar.tsx` 和 `components/sidebar/SidebarThreadRow.tsx`（中键、Alt+点击、右键菜单）、`components/threadActionMenu.logic.ts`、`components/CommandPalette.tsx`、`components/ReopenClosedViewShortcut.tsx`、`components/settings/KeybindingsSettings.logic.ts`。同步上游时 `ThreadRouteView.tsx` 的返回结构改过（`content` 抽出来、`pane` 分支），最容易冲突。
+- 没做：标签拖动排序、标签上显示运行状态点、跨设备同步标签。

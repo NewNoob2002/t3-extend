@@ -52,7 +52,7 @@ export const EMPTY_TABS: ChatTabsData = {
   seq: 0,
 };
 
-function targetKey(target: ThreadRouteTarget): string {
+export function targetKey(target: ThreadRouteTarget): string {
   return target.kind === "server" ? scopedThreadKey(target.threadRef) : `draft:${target.draftId}`;
 }
 

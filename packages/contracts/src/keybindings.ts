@@ -20,6 +20,17 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
 ] as const;
 export type ThreadJumpKeybindingCommand = (typeof THREAD_JUMP_KEYBINDING_COMMANDS)[number];
 
+// fork: chat tabs
+export const CHAT_TAB_JUMP_KEYBINDING_COMMANDS = [
+  "chatTab.jump.1",
+  "chatTab.jump.2",
+  "chatTab.jump.3",
+  "chatTab.jump.4",
+  "chatTab.jump.5",
+  "chatTab.jump.6",
+] as const;
+export type ChatTabJumpKeybindingCommand = (typeof CHAT_TAB_JUMP_KEYBINDING_COMMANDS)[number];
+
 export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.1",
   "modelPicker.jump.2",
@@ -74,6 +85,11 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "rightPanel.toggleMaximized",
   "rightPanel.close",
   "view.reopenClosed",
+  "chatTab.close", // fork: chat tabs
+  "chatTab.next", // fork: chat tabs
+  "chatTab.previous", // fork: chat tabs
+  "chatTab.toggleTiled", // fork: chat tabs
+  ...CHAT_TAB_JUMP_KEYBINDING_COMMANDS, // fork: chat tabs
   "pullRequest.copyNumber",
   "diff.toggle",
   "preview.toggle",

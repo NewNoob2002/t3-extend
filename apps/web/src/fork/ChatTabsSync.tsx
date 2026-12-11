@@ -11,6 +11,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useQuietThreadShells } from "../state/entities";
 import { environmentShell } from "../state/shell";
 import { navigateToTabTarget } from "./chatTabsNavigation";
+import { registerChatTabCommands } from "./chatTabsShortcuts";
 import { useChatTabsStore } from "./chatTabsStore";
 
 declare module "@tanstack/react-router" {
@@ -30,6 +31,9 @@ export function ChatTabsSync() {
   const routeTarget = useThreadRouteTarget();
   const newTab = useLocation({ select: (location) => location.state.chatTabNew === true });
   const synced = useRef(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the chat tab keyboard shortcuts with the global dispatcher
+  useEffect(() => registerChatTabCommands(router), [router]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the route's conversation in the persisted tab list
   useEffect(() => {
