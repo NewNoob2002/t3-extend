@@ -182,6 +182,11 @@ export const THEME_CSS_HOOKS = [
     styles: "searchable dropdown, such as the branch picker; style it like a menu",
   },
   { selector: '[data-slot="combobox-item"]', styles: "searchable dropdown entry" },
+  {
+    selector: '[data-slot="combobox-trigger"]',
+    styles:
+      "button that opens a searchable dropdown, such as the font picker; the branch picker and the sidebar's project picker use it too",
+  },
   { selector: '[data-slot="command-dialog-popup"]', styles: "command palette" },
   {
     selector: '[data-slot="input-control"]',

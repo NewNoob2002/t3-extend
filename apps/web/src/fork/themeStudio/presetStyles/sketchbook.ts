@@ -138,8 +138,7 @@ const CSS = `:root {
 
 /* Messages: a dotted pencil margin beside the reply, dashes where the app draws a rule. */
 [data-message-role="assistant"] .chat-markdown {
-  margin-left: -14px;
-  padding-left: 12px;
+  padding-left: 10px;
   border-left: 2px dotted var(--t3x-sk-soft);
 }
 /* Rules in the chat turn to dashes and take the pencil color; a card with its own meaning (warning, error) keeps its color. */
@@ -192,15 +191,23 @@ const CSS = `:root {
 .chat-markdown th { background: var(--t3x-sk-note); border-bottom: 1.5px solid var(--t3x-sk-line); }
 .chat-markdown :is(th, td) { padding: 4px 10px !important; }
 
-/* Tool and thinking rows are pencilled in the margin; a failed one is marked in a different hand. */
+/* Tool and thinking rows have a pencil stroke down the left, drawn inside the row because the chat lane clips
+   anything outside it: dashed for a plain row, dotted while it runs, a solid red stroke when it failed. */
 [data-work-entry-id] {
-  margin-left: -8px;
-  padding-left: 6px;
-  border-left: 2px dashed var(--t3x-sk-soft);
+  padding-left: 10px;
+  background-image: repeating-linear-gradient(180deg, var(--t3x-sk-line) 0 6px, transparent 6px 10px);
+  background-repeat: no-repeat;
+  background-size: 2px 100%;
   border-radius: var(--t3x-sk-wobble-sm);
 }
-[data-work-entry-id][data-tool-status="error"] { border-left-style: solid; border-left-color: var(--t3x-sk-err); }
-[data-work-entry-id][data-tool-status="running"] { border-left-style: dotted; border-left-color: var(--t3x-sk-line); }
+[data-work-entry-id][data-tool-status="error"] {
+  background-image: linear-gradient(var(--t3x-sk-err), var(--t3x-sk-err));
+  background-size: 3px 100%;
+}
+[data-work-entry-id][data-tool-status="running"] {
+  background-image: repeating-linear-gradient(180deg, var(--t3x-sk-ink) 0 2px, transparent 2px 5px);
+  background-size: 3px 100%;
+}
 
 /* The note pasted under a reply: paper, dashed edge, a strip of tape. */
 [data-assistant-outputs] {
@@ -235,6 +242,7 @@ const CSS = `:root {
   border-radius: var(--t3x-sk-wobble-sm) !important;
 }
 [data-slot="badge"] { border-radius: var(--t3x-sk-wobble-sm) !important; }
+[data-settings-page-scroll] [data-slot="combobox-trigger"] { border-radius: var(--t3x-sk-wobble-sm) !important; }
 
 /* Every floating layer is a sheet of paper: pencil edge, hard shadow, photo corners top left and bottom right. */
 ${POPUPS} {

@@ -70,6 +70,7 @@ const CSS = `:root {
   --t3x-is-line: #3f5a4a;
   --t3x-is-edge: #cfc3a4;
   --t3x-is-edge-dark: #b3a57f;
+  --t3x-is-err: #c46a4f;
   --t3x-is-leaf: #7fa07a;
   --t3x-is-cream: #fff8e8;
   --t3x-is-code: #fff8e8;
@@ -93,6 +94,7 @@ const CSS = `:root {
   --t3x-is-line: #8fb59a;
   --t3x-is-edge: #3c5446;
   --t3x-is-edge-dark: #5c7a68;
+  --t3x-is-err: #e08a6c;
   --t3x-is-leaf: #8fb59a;
   --t3x-is-cream: #2c3b32;
   --t3x-is-code: #121a15;
@@ -173,8 +175,7 @@ const CSS = `:root {
 
 /* Replies run beside a leaf-green margin stroke; headings sit on a wavy line with a leaf. */
 [data-message-role="assistant"] .chat-markdown {
-  margin-left: -14px;
-  padding-left: 11px;
+  padding-left: 10px;
   border-left: 3px solid var(--t3x-is-margin);
   border-radius: 3px;
 }
@@ -219,14 +220,23 @@ const CSS = `:root {
 .chat-markdown th { background: var(--t3x-is-pale); }
 .chat-markdown :is(th, td) { padding: 5px 10px !important; }
 
-/* Tool rows get a rounded green stroke; the outputs card carries a postmark. */
+/* Tool rows have a leaf-green stroke down the left, drawn inside the row because the chat lane clips anything
+   outside it: solid for a plain row, dotted while it runs, clay when it failed. The outputs card carries a postmark. */
 [data-work-entry-id] {
-  margin-left: -8px;
-  padding-left: 5px;
-  border-left: 3px solid var(--t3x-is-margin);
+  padding-left: 11px;
+  background-image: linear-gradient(var(--t3x-is-margin), var(--t3x-is-margin));
+  background-repeat: no-repeat;
+  background-size: 3px 100%;
   border-radius: 4px 10px 10px 4px;
 }
-[data-work-entry-id][data-tool-status="error"] { border-left-color: #c46a4f; }
+[data-work-entry-id][data-tool-status="error"] {
+  background-image: linear-gradient(var(--t3x-is-err), var(--t3x-is-err));
+  background-size: 4px 100%;
+}
+[data-work-entry-id][data-tool-status="running"] {
+  background-image: repeating-linear-gradient(180deg, var(--t3x-is-line) 0 3px, transparent 3px 7px);
+  background-size: 3px 100%;
+}
 [data-assistant-outputs] {
   background-color: ${fill("var(--t3x-is-clay-pale)")} !important;
   background-image: var(--t3x-is-stamp);
@@ -265,6 +275,12 @@ const CSS = `:root {
   padding-inline: 0;
 }
 [data-slot="input"][type="search"], [data-slot="input"][role="combobox"] {
+  border: 2px solid var(--t3x-is-edge) !important;
+  border-radius: 999px !important;
+  padding-inline: 16px !important;
+}
+/* The font picker and other dropdown buttons in settings; the sidebar's and the branch picker's use the same slot. */
+[data-settings-page-scroll] [data-slot="combobox-trigger"] {
   border: 2px solid var(--t3x-is-edge) !important;
   border-radius: 999px !important;
   padding-inline: 16px !important;
