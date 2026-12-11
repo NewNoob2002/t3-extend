@@ -36,6 +36,7 @@ import {
   RunId,
   ThreadId,
   type ThreadContextBreakdown, // fork: context breakdown
+  type ThreadContextBreakdownError, // fork: context breakdown
   TurnItemId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -906,8 +907,12 @@ export interface ProviderAdapterV2SessionRuntime {
    * process for the thread, and the adapter's own `contextBreakdown` answers instead.
    */
   readonly contextBreakdown?: (input: {
+    readonly threadId: ThreadId;
     readonly providerThread: OrchestrationV2ProviderThread;
-  }) => Effect.Effect<ThreadContextBreakdown | undefined, ProviderAdapterV2Error>;
+  }) => Effect.Effect<
+    ThreadContextBreakdown | undefined,
+    ProviderAdapterV2Error | ThreadContextBreakdownError
+  >;
   readonly rollbackThread: (
     input: ProviderAdapterV2RollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;
@@ -958,6 +963,9 @@ export class ProviderAdapterV2 extends Context.Service<
       readonly providerThread: OrchestrationV2ProviderThread;
       readonly modelSelection: ModelSelection;
       readonly cwd: string | null;
-    }) => Effect.Effect<ThreadContextBreakdown, ProviderAdapterV2Error>;
+    }) => Effect.Effect<
+      ThreadContextBreakdown,
+      ProviderAdapterV2Error | ThreadContextBreakdownError
+    >;
   }
 >()("@t3tools/provider-core/server/ProviderAdapter/ProviderAdapterV2") {}

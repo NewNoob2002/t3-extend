@@ -50,6 +50,12 @@ export function breakdownFailureLabel(
       return t("Send a message first. There is nothing to break down yet.");
     case "unsupported":
       return t("This agent can't break its context down.");
+    case "starting":
+      return t("The agent is still starting. Try again in a few seconds.");
+    case "too_large":
+      return t("This conversation's session file is too large to read.");
+    case "timeout":
+      return t("Reading the context took too long.");
     case "failed":
       return t("Could not read what the context is made of.");
   }

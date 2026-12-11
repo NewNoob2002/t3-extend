@@ -1,103 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ThreadContextBreakdown } from "@t3tools/contracts";
 import {
+  ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
+  type ThreadContextBreakdown,
 } from "@t3tools/contracts";
-import type { SDKControlGetContextUsageResponse } from "@anthropic-ai/claude-agent-sdk";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import { claudeContextBreakdown } from "./claudeContextBreakdown.ts";
 import * as ContextBreakdown from "./ContextBreakdown.ts";
 
-const usage = {
-  categories: [
-    { id: "system_prompt", name: "System prompt", tokens: 1800, color: "x", kind: "used" },
-    {
-      id: "system_tools_deferred",
-      name: "System tools (deferred)",
-      tokens: 4800,
-      color: "x",
-      kind: "deferred",
-      isDeferred: true,
-    },
-    { id: "memory_files", name: "Memory files", tokens: 8400, color: "x", kind: "used" },
-    { id: "messages", name: "Messages", tokens: 427000, color: "x", kind: "used" },
-    {
-      id: "autocompact_buffer",
-      name: "Autocompact buffer",
-      tokens: 33000,
-      color: "x",
-      kind: "buffer",
-    },
-    { id: "free_space", name: "Free space", tokens: 189800, color: "x", kind: "free" },
-    { name: "A row a newer CLI adds", tokens: 12, color: "x", kind: "used" },
-  ],
-  totalTokens: 447200,
-  maxTokens: 1000000,
-  rawMaxTokens: 1000000,
-  percentage: 44.7,
-  gridRows: [],
-  model: "claude-haiku-5-5",
-  memoryFiles: [
-    { path: "/a/CLAUDE.md", type: "Project", tokens: 100 },
-    { path: "/b/CLAUDE.md", type: "User", tokens: 8300 },
-  ],
-  mcpTools: [
-    { name: "mcp__t3-code__a", serverName: "t3-code", tokens: 50, isLoaded: true },
-    { name: "mcp__other__b", serverName: "other", tokens: 70, isLoaded: false },
-  ],
-  agents: [],
-  skills: {
-    totalSkills: 1,
-    includedSkills: 1,
-    tokens: 10,
-    skillFrontmatter: [{ name: "review", source: "user", pluginName: "tools", tokens: 10 }],
-  },
-  isAutoCompactEnabled: true,
-  apiUsage: null,
-} satisfies SDKControlGetContextUsageResponse;
-
-describe("claudeContextBreakdown", () => {
-  it("classifies rows by id and kind, and leaves deferred entries uncounted", () => {
-    const result = claudeContextBreakdown(usage, "resumed", "2026-12-11T00:00:00.000Z");
-    assert.equal(result.basis, "exact");
-    assert.equal(result.source, "resumed");
-    assert.equal(result.totalTokens, 447200);
-    assert.deepEqual(
-      result.categories.map((category) => [category.id, category.kind]),
-      [
-        ["system_prompt", "used"],
-        ["system_tools_deferred", "deferred"],
-        ["memory_files", "used"],
-        ["messages", "used"],
-        ["autocompact_buffer", "buffer"],
-        ["free_space", "free"],
-        ["other", "used"],
-      ],
-    );
-    assert.equal(result.categories.find((c) => c.id === "memory_files")?.count, 2);
-    assert.deepEqual(
-      result.mcpTools.map((tool) => [tool.name, tool.tokens]),
-      [
-        ["mcp__t3-code__a", 50],
-        ["mcp__other__b", null],
-      ],
-    );
-    assert.deepEqual(result.skills, [{ name: "review", detail: "tools", tokens: 10 }]);
-  });
-});
-
 const threadId = ThreadId.make("thread:breakdown");
-const providerInstanceId = ProviderInstanceId.make("claudeAgent");
+const claude = ProviderInstanceId.make("claudeAgent");
+const codex = ProviderInstanceId.make("codex");
 const providerSessionId = ProviderSessionId.make("session:breakdown");
 const breakdown = (source: ThreadContextBreakdown["source"]): ThreadContextBreakdown => ({
   basis: "exact",
@@ -113,82 +38,176 @@ const breakdown = (source: ThreadContextBreakdown["source"]): ThreadContextBreak
   generatedAt: "2026-12-11T00:00:00.000Z",
 });
 
-const run = (options: {
-  readonly live: Option.Option<{ readonly answer: ThreadContextBreakdown | undefined }>;
-  readonly adapterAnswers: boolean;
-}) => {
-  const records = {
+interface Setup {
+  /** What the running session answers; absent: no session. */
+  readonly live?: ThreadContextBreakdown | undefined;
+  readonly adapterAnswers?: boolean;
+  readonly lastRunOrdinal?: number;
+  readonly selected?: ProviderInstanceId;
+  readonly sessionModel?: string | null;
+  readonly worktreePath?: string | null;
+  readonly sessionCwd?: string;
+  readonly adapterGate?: Deferred.Deferred<void>;
+}
+
+/** A service over one thread whose state a test can move between reads. */
+const harness = (setup: Setup) => {
+  const state = { ordinal: setup.lastRunOrdinal ?? 1, adapterCalls: 0, seen: [] as unknown[] };
+  const records = () => ({
     thread: {
       activeProviderThreadId: ProviderThreadId.make("pt"),
-      modelSelection: { instanceId: providerInstanceId, model: "haiku" },
-      worktreePath: null,
+      modelSelection: { instanceId: setup.selected ?? claude, model: "haiku" },
+      worktreePath: setup.worktreePath ?? null,
+      projectId: ProjectId.make("project"),
     },
     providerThreads: [
       {
         id: ProviderThreadId.make("pt"),
-        providerInstanceId,
+        providerInstanceId: claude,
         providerSessionId,
         nativeThreadRef: { driver: "claudeAgent", nativeId: "native", strength: "strong" },
+        lastRunOrdinal: state.ordinal,
+        status: "idle",
       },
     ],
-    providerSessions: [{ id: providerSessionId, cwd: "/work" }],
-  };
+    providerSessions: [
+      {
+        id: providerSessionId,
+        cwd: setup.sessionCwd,
+        model: setup.sessionModel === undefined ? "session-model" : setup.sessionModel,
+      },
+    ],
+  });
   const layer = ContextBreakdown.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadRecords: () => Effect.succeed(records as never),
+          getThreadRecords: () => Effect.succeed(records() as never),
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           get: () =>
             Effect.succeed(
-              Option.map(options.live, (live) => ({
-                contextBreakdown: () => Effect.succeed(live.answer),
-              })) as never,
+              setup.live === undefined
+                ? Option.none()
+                : (Option.some({ contextBreakdown: () => Effect.succeed(setup.live) }) as never),
             ),
         }),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           get: () =>
             Effect.succeed(
-              (options.adapterAnswers
-                ? { contextBreakdown: () => Effect.succeed(breakdown("resumed")) }
-                : {}) as never,
+              (setup.adapterAnswers === false
+                ? {}
+                : {
+                    contextBreakdown: (input: unknown) =>
+                      Effect.gen(function* () {
+                        state.adapterCalls += 1;
+                        state.seen.push(input);
+                        if (setup.adapterGate !== undefined)
+                          yield* Deferred.await(setup.adapterGate);
+                        return breakdown("resumed");
+                      }),
+                  }) as never,
             ),
+        }),
+        Layer.mock(ProjectStore.ProjectStoreV2)({
+          get: () => Effect.succeed(Option.some({ workspaceRoot: "/project/root" }) as never),
         }),
       ),
     ),
   );
-  return Effect.gen(function* () {
-    return yield* (yield* ContextBreakdown.ContextBreakdown).get({ threadId });
-  }).pipe(Effect.provide(layer));
+  const get = (refresh?: boolean) =>
+    Effect.gen(function* () {
+      return yield* (yield* ContextBreakdown.ContextBreakdown).get({
+        threadId,
+        ...(refresh === undefined ? {} : { refresh }),
+      });
+    }).pipe(Effect.provide(layer));
+  return { state, layer, get };
 };
 
 describe("ContextBreakdown", () => {
-  it.effect("prefers the live session's answer", () =>
+  it.effect("prefers the live session, then the adapter, and refuses what has neither", () =>
     Effect.gen(function* () {
-      const result = yield* run({
-        live: Option.some({ answer: breakdown("live") }),
-        adapterAnswers: true,
-      });
-      assert.equal(result.source, "live");
-    }),
-  );
-
-  it.effect("falls back to the adapter when the live session holds no process", () =>
-    Effect.gen(function* () {
-      const result = yield* run({
-        live: Option.some({ answer: undefined }),
-        adapterAnswers: true,
-      });
-      assert.equal(result.source, "resumed");
-    }),
-  );
-
-  it.effect("is unsupported when neither can answer", () =>
-    Effect.gen(function* () {
-      const exit = yield* Effect.exit(run({ live: Option.none(), adapterAnswers: false }));
+      assert.equal((yield* harness({ live: breakdown("live") }).get()).source, "live");
+      assert.equal((yield* harness({ live: undefined }).get()).source, "resumed");
+      const exit = yield* Effect.exit(harness({ adapterAnswers: false }).get());
       assert.isTrue(Exit.isFailure(exit));
       assert.include(JSON.stringify(exit), "unsupported");
+    }),
+  );
+
+  it.effect("runs one read at a time per thread and keeps its answer until the next turn", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const { state, layer } = harness({ adapterGate: gate });
+      yield* Effect.gen(function* () {
+        const service = yield* ContextBreakdown.ContextBreakdown;
+        const first = yield* Effect.forkChild(service.get({ threadId }));
+        const second = yield* Effect.forkChild(service.get({ threadId }));
+        const third = yield* Effect.forkChild(service.get({ threadId, refresh: true }));
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.joinAll([first, second, third]);
+        // Three askers, one process, refresh included: it only skips an answer already kept.
+        assert.equal(state.adapterCalls, 1);
+
+        yield* service.get({ threadId });
+        assert.equal(state.adapterCalls, 1);
+        yield* service.get({ threadId, refresh: true });
+        assert.equal(state.adapterCalls, 2);
+        // The next turn begins: what was kept describes an older conversation.
+        state.ordinal += 1;
+        yield* service.get({ threadId });
+        assert.equal(state.adapterCalls, 3);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps counting when the person stops waiting", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const { state, layer } = harness({ adapterGate: gate });
+      yield* Effect.gen(function* () {
+        const service = yield* ContextBreakdown.ContextBreakdown;
+        const first = yield* Effect.forkChild(service.get({ threadId }));
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(first);
+        yield* Deferred.succeed(gate, undefined);
+        yield* service.get({ threadId });
+        assert.equal(state.adapterCalls, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("counts with the session's own model after the thread moved to another agent", () =>
+    Effect.gen(function* () {
+      const same = harness({});
+      yield* same.get();
+      assert.deepEqual((same.state.seen[0] as { modelSelection: unknown }).modelSelection, {
+        instanceId: claude,
+        model: "haiku",
+      });
+      const moved = harness({ selected: codex, sessionModel: "claude-haiku-5-5" });
+      yield* moved.get();
+      assert.deepEqual((moved.state.seen[0] as { modelSelection: unknown }).modelSelection, {
+        instanceId: claude,
+        model: "claude-haiku-5-5",
+      });
+      const unknown = yield* Effect.exit(harness({ selected: codex, sessionModel: null }).get());
+      assert.include(JSON.stringify(unknown), "no_session");
+    }),
+  );
+
+  it.effect("looks for the conversation where it ran, then in the worktree, then the project", () =>
+    Effect.gen(function* () {
+      const cwdOf = (h: ReturnType<typeof harness>) =>
+        h.get().pipe(Effect.map(() => (h.state.seen[0] as { cwd: string | null }).cwd));
+      assert.equal(
+        yield* cwdOf(harness({ sessionCwd: "/session", worktreePath: "/wt" })),
+        "/session",
+      );
+      assert.equal(yield* cwdOf(harness({ worktreePath: "/wt" })), "/wt");
+      assert.equal(yield* cwdOf(harness({})), "/project/root");
     }),
   );
 });

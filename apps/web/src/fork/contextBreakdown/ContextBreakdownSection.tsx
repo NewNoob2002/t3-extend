@@ -112,7 +112,7 @@ function BreakdownRow(props: {
                 </TooltipPopup>
               </Tooltip>
               <span className="shrink-0 text-end tabular-nums text-muted-foreground">
-                {item.tokens === null
+                {item.deferred === true
                   ? t("On demand")
                   : `${approximate}${formatTokens(item.tokens)}`}
               </span>

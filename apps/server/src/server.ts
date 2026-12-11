@@ -718,6 +718,7 @@ const layerOrchestrationApplication = Layer.mergeAll(
   // fork: context breakdown
   ContextBreakdown.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+    Layer.provide(ProjectStore.layer),
   ),
 ).pipe(Layer.provideMerge(layerCheckpointStore), Layer.provideMerge(layerOrchestrationV2Runtime));
 

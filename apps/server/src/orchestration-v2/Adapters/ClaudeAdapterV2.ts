@@ -148,6 +148,7 @@ import {
   type ThreadId,
   resolveIdleCompaction,
   isDelegatedAppThread,
+  ThreadContextBreakdownError, // fork: context breakdown
 } from "@t3tools/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -6764,8 +6765,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     `${nativeThreadId}\u0000${server}`;
 
   // fork: context breakdown. With no process for the thread, a short-lived one resumes its
-  // conversation without writing to it. It never gets T3's MCP servers, so the answer leaves
-  // the MCP tools out and says so (`source: "resumed"`).
+  // conversation without writing to it. It starts nothing of the user's: no MCP servers (not the
+  // settings', plugins', claude.ai's or the launch arguments') and no hooks. So the answer leaves
+  // the MCP tools out, and says so (`source: "resumed"`).
   const idleContextBreakdown = Effect.fn("ClaudeAdapterV2.contextBreakdown")(function* (input: {
     readonly threadId: ThreadId;
     readonly providerThread: OrchestrationV2ProviderThread;
@@ -6775,24 +6777,34 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId;
     const providerSessionId = input.providerThread.providerSessionId;
     if (nativeThreadId === undefined || providerSessionId === null) {
-      return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-        driver: CLAUDE_PROVIDER,
-        detail: "This thread has no Claude conversation to read.",
+      return yield* new ThreadContextBreakdownError({
+        threadId: input.threadId,
+        reason: "no_session",
       });
     }
     const catalog = yield* loadModelCatalog;
+    const built = makeClaudeQueryOptions({
+      modelSelection: input.modelSelection,
+      modelCatalog: catalog,
+      nativeThreadId,
+      resume: true,
+      cwd: input.cwd,
+      attachmentsDir,
+      settings: adapterOptions.settings,
+      sdkSettings: { disableAllHooks: true },
+      environment: {
+        ...adapterOptions.environment,
+        // Cloud-synced connectors are servers too.
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+      },
+    });
+    // A launch argument can name MCP servers of its own, and strict mode would still start those.
+    const { "mcp-config": _launchMcpConfig, ...extraArgs } = built.extraArgs ?? {};
     const options: ClaudeAgentSdkQueryOptions = {
-      ...makeClaudeQueryOptions({
-        modelSelection: input.modelSelection,
-        modelCatalog: catalog,
-        nativeThreadId,
-        resume: true,
-        cwd: input.cwd,
-        attachmentsDir,
-        settings: adapterOptions.settings,
-        environment: adapterOptions.environment,
-      }),
+      ...built,
+      extraArgs,
       persistSession: false,
+      strictMcpConfig: true,
     };
     const openQueryRuntime = queryRunner.open({
       threadId: input.threadId,
@@ -6815,23 +6827,21 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         }
         // The CLI answers control requests while its output is being read.
         yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
-        return yield* session.getContextUsage.pipe(
-          Effect.timeoutOrElse({
-            duration: "90 seconds",
-            orElse: () =>
-              Effect.fail(
-                new ProviderAdapter.ProviderAdapterProtocolError({
-                  driver: CLAUDE_PROVIDER,
-                  detail: "Claude took too long to report its context.",
-                }),
-              ),
-          }),
-        );
+        return yield* session.getContextUsage;
       }),
     ).pipe(
+      // Starting the process is part of the wait, and a stuck start is closed with the rest.
+      Effect.timeoutOrElse({
+        duration: "90 seconds",
+        orElse: () =>
+          Effect.fail(
+            new ThreadContextBreakdownError({ threadId: input.threadId, reason: "timeout" }),
+          ),
+      }),
       Effect.mapError((cause) =>
-        Predicate.isTagged(cause, "ProviderAdapterProtocolError")
-          ? (cause as ProviderAdapter.ProviderAdapterProtocolError)
+        Predicate.isTagged(cause, "ProviderAdapterProtocolError") ||
+        Predicate.isTagged(cause, "ThreadContextBreakdownError")
+          ? (cause as ProviderAdapter.ProviderAdapterProtocolError | ThreadContextBreakdownError)
           : new ProviderAdapter.ProviderAdapterProtocolError({
               driver: CLAUDE_PROVIDER,
               detail: "Failed to read Claude's context.",
@@ -16676,12 +16686,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }),
           // fork: context breakdown
           contextBreakdown: Effect.fn("ClaudeAdapterV2.sessionContextBreakdown")(function* ({
+            threadId,
             providerThread,
           }) {
             const live = Option.getOrUndefined(
               yield* liveQueryForThread(providerThread).pipe(Effect.option),
             );
-            if (live?.query.getContextUsage === undefined || !live.receivedInit) return undefined;
+            if (live?.query.getContextUsage === undefined) return undefined;
+            // A second process for the same conversation would only repeat what this one is about to say.
+            if (!live.receivedInit) {
+              return yield* new ThreadContextBreakdownError({ threadId, reason: "starting" });
+            }
             const usage = yield* live.query.getContextUsage.pipe(
               Effect.mapError(
                 (cause) =>

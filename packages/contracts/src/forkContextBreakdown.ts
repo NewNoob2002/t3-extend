@@ -46,6 +46,8 @@ export const ContextBreakdownCategory = Schema.Struct({
   tokens: NonNegativeInt,
   /** How many entries sit behind the row, when it has a list. */
   count: Schema.optional(NonNegativeInt),
+  /** The provider's own name for a row this version has no `id` for. */
+  label: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type ContextBreakdownCategory = typeof ContextBreakdownCategory.Type;
 
@@ -53,8 +55,10 @@ export const ContextBreakdownItem = Schema.Struct({
   name: Schema.String.check(Schema.isMaxLength(512)),
   /** Where it comes from: a file's kind, a skill's source, an MCP tool's server. */
   detail: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
-  /** Null when the entry is loaded on demand and not counted. */
-  tokens: Schema.NullOr(NonNegativeInt),
+  /** What the entry takes once it is loaded. */
+  tokens: NonNegativeInt,
+  /** Loaded on demand: `tokens` is what it would take, not what it takes now. */
+  deferred: Schema.optional(Schema.Boolean),
 });
 export type ContextBreakdownItem = typeof ContextBreakdownItem.Type;
 
@@ -82,13 +86,20 @@ export const ThreadContextBreakdown = Schema.Struct({
 });
 export type ThreadContextBreakdown = typeof ThreadContextBreakdown.Type;
 
-export const ThreadContextBreakdownInput = Schema.Struct({ threadId: ThreadId });
+export const ThreadContextBreakdownInput = Schema.Struct({
+  threadId: ThreadId,
+  /** Skips the answer kept since the thread's last turn began. */
+  refresh: Schema.optional(Schema.Boolean),
+});
 export type ThreadContextBreakdownInput = typeof ThreadContextBreakdownInput.Type;
 
 const THREAD_CONTEXT_BREAKDOWN_ERROR_REASONS = [
   "not_found",
   "unsupported",
   "no_session",
+  "starting",
+  "too_large",
+  "timeout",
   "failed",
 ] as const;
 
@@ -108,6 +119,12 @@ export class ThreadContextBreakdownError extends Schema.TaggedError<ThreadContex
         return "This agent cannot break its context down.";
       case "no_session":
         return "This thread has not run yet, so it has no context to break down.";
+      case "starting":
+        return "The agent is still starting. Try again in a few seconds.";
+      case "too_large":
+        return "This conversation's session file is too large to read.";
+      case "timeout":
+        return "Reading the context took too long.";
       case "failed":
         return "Could not read what the context is made of.";
     }

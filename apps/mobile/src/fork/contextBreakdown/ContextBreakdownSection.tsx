@@ -113,7 +113,7 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
                 {item.name}
               </Text>
               <Text className="text-xs text-foreground-muted">
-                {item.tokens === null
+                {item.deferred === true
                   ? t("On demand")
                   : `${approximate}${formatTokens(item.tokens)}`}
               </Text>

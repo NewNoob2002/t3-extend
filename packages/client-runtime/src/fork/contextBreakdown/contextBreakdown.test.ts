@@ -80,7 +80,7 @@ describe("buildContextBreakdownView", () => {
     memoryFiles: [],
     skills: [
       { name: "review", detail: "user", tokens: 50_000 },
-      { name: "deploy", tokens: null },
+      { name: "deploy", tokens: 5, deferred: true },
     ],
     agents: [],
     mcpTools: [],
