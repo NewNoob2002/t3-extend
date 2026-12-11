@@ -8929,6 +8929,7 @@
   "e33e526a47f7ef55": "Branche",
   "ab5f392a477e78d2": "Abandonner le brouillon",
   "4764ea56fa675e1b": "Rechercher dans le fil",
+  "fa7de5b27d4622aa": "Ouvrir dans un nouvel onglet",
   "b0ee53f27b5d15c8": ["Nouveau fil sur ", ["branch"]],
   "b57c98da94af259e": "Désépingler le fil",
   "2d8ddf92810b7fc5": "Épingler le fil",
@@ -9062,6 +9063,9 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Actuel",
+  "fde4e843d123ffe2": "Fermer l’onglet",
+  "d3525873a1d4f72a": "Nouvel onglet",
+  "073d6e054a8c3bd3": "Nouveau fil dans un nouvel onglet",
   "a924c0932386a3e3": ["Forfait : ", ["plan"]],
   "b7d2b3e87fd73e81": [["remaining"], " % restant"],
   "fc37d0dc21caa8aa": [

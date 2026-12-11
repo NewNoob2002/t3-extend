@@ -8828,6 +8828,7 @@
   "e33e526a47f7ef55": "Gren",
   "ab5f392a477e78d2": "Kasta utkast",
   "4764ea56fa675e1b": "Sök i tråden",
+  "fa7de5b27d4622aa": "Öppna i ny flik",
   "b0ee53f27b5d15c8": ["Ny tråd på ", ["branch"]],
   "b57c98da94af259e": "Lossa tråd",
   "2d8ddf92810b7fc5": "Fäst tråd",
@@ -8961,6 +8962,9 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Aktuellt",
+  "fde4e843d123ffe2": "Stäng flik",
+  "d3525873a1d4f72a": "Ny flik",
+  "073d6e054a8c3bd3": "Ny tråd i ny flik",
   "a924c0932386a3e3": ["Prenumerationsplan: ", ["plan"]],
   "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
   "fc37d0dc21caa8aa": [

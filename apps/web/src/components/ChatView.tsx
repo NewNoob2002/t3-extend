@@ -242,6 +242,7 @@ import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/key
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import { ChatTabStrip } from "../fork/ChatTabStrip"; // fork: chat tabs
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
@@ -3949,7 +3950,7 @@ export default function ChatView(props: ChatViewProps) {
             />
           </header>
         )}
-
+        {embedded ? null : <ChatTabStrip />} {/* fork: chat tabs */}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{
@@ -4576,7 +4577,6 @@ export default function ChatView(props: ChatViewProps) {
             )}
           </ThreadFindCanvas>
         </div>
-
         {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}

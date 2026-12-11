@@ -1785,6 +1785,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 inFolder && (props.nested ? "ps-12" : "ps-9"),
               )}
               onClick={handleClick}
+              onAuxClick={handleClick} // fork: chat tabs, middle-click opens a new tab
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
@@ -2027,6 +2028,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}
             onClick={handleClick}
+            onAuxClick={handleClick} // fork: chat tabs, middle-click opens a new tab
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}

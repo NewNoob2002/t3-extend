@@ -34,6 +34,8 @@ function persist(data: ChatTabsData) {
 interface ChatTabsState extends ChatTabsData {
   /** The route moved to `target`; `newTab` asks for a new tab instead of replacing the current one. */
   readonly follow: (target: ThreadRouteTarget, newTab: boolean) => void;
+  /** The next route change opens a new tab; it lapses if no navigation follows soon. */
+  readonly requestNewTab: () => void;
   readonly retargetTab: (id: string, target: ThreadRouteTarget) => void;
   /** Closes tabs and returns where the route should go, or null when it stays. */
   readonly close: (ids: readonly string[], remember?: boolean) => ThreadRouteTarget | null;
@@ -53,6 +55,9 @@ const dataOf = (state: ChatTabsState): ChatTabsData => ({
   seq: state.seq,
 });
 
+const NEW_TAB_REQUEST_MS = 3000;
+let newTabRequestedAt = 0;
+
 export const useChatTabsStore = create<ChatTabsState>((set, get) => {
   const commit = (data: ChatTabsData) => {
     const current = get();
@@ -70,7 +75,14 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
   };
   return {
     ...(typeof window === "undefined" ? EMPTY_TABS : readPersisted()),
-    follow: (target, newTab) => commit(followRoute(dataOf(get()), target, newTab)),
+    follow: (target, newTab) => {
+      const requested = Date.now() - newTabRequestedAt < NEW_TAB_REQUEST_MS;
+      newTabRequestedAt = 0;
+      commit(followRoute(dataOf(get()), target, newTab || requested));
+    },
+    requestNewTab: () => {
+      newTabRequestedAt = Date.now();
+    },
     retargetTab: (id, target) => commit(retarget(dataOf(get()), id, target)),
     close: (ids, remember = true) => {
       const result = removeTabs(dataOf(get()), ids, remember);

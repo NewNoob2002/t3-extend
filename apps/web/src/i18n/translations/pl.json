@@ -9785,6 +9785,7 @@
   "e33e526a47f7ef55": "Gałąź",
   "ab5f392a477e78d2": "Odrzuć szkic",
   "4764ea56fa675e1b": "Znajdź w wątku",
+  "fa7de5b27d4622aa": "Otwórz w nowej karcie",
   "b0ee53f27b5d15c8": ["Nowy wątek na ", ["branch"]],
   "b57c98da94af259e": "Odepnij wątek",
   "2d8ddf92810b7fc5": "Przypnij wątek",
@@ -9929,6 +9930,9 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Bieżący",
+  "fde4e843d123ffe2": "Zamknij kartę",
+  "d3525873a1d4f72a": "Nowa karta",
+  "073d6e054a8c3bd3": "Nowy wątek w nowej karcie",
   "a924c0932386a3e3": ["Subscription plan: ", ["plan"]],
   "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
   "fc37d0dc21caa8aa": [

@@ -8937,6 +8937,7 @@
   "e33e526a47f7ef55": "Branch",
   "ab5f392a477e78d2": "Entwurf verwerfen",
   "4764ea56fa675e1b": "Im Thread suchen",
+  "fa7de5b27d4622aa": "In neuem Tab öffnen",
   "b0ee53f27b5d15c8": ["Neuer Thread auf ", ["branch"]],
   "b57c98da94af259e": "Thread loslösen",
   "2d8ddf92810b7fc5": "Thread anheften",
@@ -9081,6 +9082,9 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Aktuell",
+  "fde4e843d123ffe2": "Tab schließen",
+  "d3525873a1d4f72a": "Neuer Tab",
+  "073d6e054a8c3bd3": "Neuer Thread in neuem Tab",
   "a924c0932386a3e3": ["Abo-Tarif: ", ["plan"]],
   "b7d2b3e87fd73e81": [["remaining"], " % übrig"],
   "fc37d0dc21caa8aa": [
