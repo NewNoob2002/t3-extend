@@ -51,6 +51,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { ThreadOutputsButton } from "./outputs/ThreadOutputsButton"; // fork: outputs
+import { ChatTileStatus } from "../../fork/ChatTileStatus"; // fork: chat tabs
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -281,10 +282,16 @@ export const ChatHeader = memo(function ChatHeader({
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2",
         // fork: chat tabs
-        compact ? "@container/chat-header" : rightPanelOpen ? "pr-10 sm:gap-3" : "pr-24 sm:gap-3",
+        compact
+          ? "@container/chat-header gap-1.5 [&_ol]:gap-1.5 [&_ol]:text-xs"
+          : rightPanelOpen
+            ? "pr-10 sm:gap-3"
+            : "pr-24 sm:gap-3",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      {/* fork: chat tabs. A pane's header leads with the sidebar's status dot. */}
+      {compact && isServerThread ? <ChatTileStatus threadRef={activeThreadRef} /> : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
@@ -292,7 +299,10 @@ export const ChatHeader = memo(function ChatHeader({
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem
-              className={cn("shrink", compact && "@max-[300px]/chat-header:hidden")} // fork: chat tabs
+              className={cn(
+                "shrink",
+                compact && "max-w-[5.5rem] @max-[150px]/chat-header:max-w-14",
+              )} // fork: chat tabs
             >
               <SharedTooltipTrigger
                 render={
@@ -311,7 +321,7 @@ export const ChatHeader = memo(function ChatHeader({
                   </>
                 }
               >
-                <ProjectFavicon project={activeProject} className="size-3.5" />
+                {compact ? null : <ProjectFavicon project={activeProject} className="size-3.5" />}
                 <MiddleTruncate
                   data-slot="workspace-breadcrumb-text"
                   value={activeProjectName ?? ""}
@@ -320,9 +330,7 @@ export const ChatHeader = memo(function ChatHeader({
                 />
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator
-              {...(compact ? { className: "@max-[300px]/chat-header:hidden" } : {})} // fork: chat tabs
-            >
+            <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
@@ -402,7 +410,10 @@ export const ChatHeader = memo(function ChatHeader({
               <ChevronDownIcon
                 aria-hidden
                 data-thread-title-chevron
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
+                className={cn(
+                  "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100",
+                  compact && "hidden", // fork: chat tabs
+                )}
               />
             </SharedTooltipTrigger>
           ) : (
@@ -438,12 +449,8 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread ? (
-        <ThreadOutputsButton
-          threadRef={activeThreadRef}
-          workspaceRoot={workspaceRoot}
-          iconOnly={compact} // fork: chat tabs
-        />
+      {isServerThread && !compact ? ( // fork: chat tabs. A pane keeps outputs in its menu.
+        <ThreadOutputsButton threadRef={activeThreadRef} workspaceRoot={workspaceRoot} />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

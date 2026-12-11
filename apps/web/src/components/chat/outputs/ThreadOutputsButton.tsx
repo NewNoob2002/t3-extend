@@ -23,7 +23,7 @@ function ExpandableSection(props: { title: string; count: number; children: Reac
   );
 }
 
-function ThreadOutputsList(props: {
+export function ThreadOutputsList(props: {
   threadRef: ScopedThreadRef;
   workspaceRoot: string | undefined;
 }) {
@@ -113,10 +113,8 @@ function ThreadOutputsList(props: {
 export const ThreadOutputsButton = memo(function ThreadOutputsButton(props: {
   threadRef: ScopedThreadRef;
   workspaceRoot: string | undefined;
-  /** In a narrow chat pane: the icon and the count only, so the title keeps the room. */
-  iconOnly?: boolean;
 }) {
-  const { threadRef, workspaceRoot, iconOnly = false } = props;
+  const { threadRef, workspaceRoot } = props;
   const t = useT();
   const outputs = useThreadOutputs(threadRef, workspaceRoot);
   const count = outputs.filesTotal + outputs.linksTotal;
@@ -136,7 +134,7 @@ export const ThreadOutputsButton = memo(function ThreadOutputsButton(props: {
         }
       >
         <PackageIcon />
-        {iconOnly ? null : <span className="hidden sm:inline">{t("Outputs")}</span>}
+        <span className="hidden sm:inline">{t("Outputs")}</span>
         <Badge size="sm" variant="secondary">
           {count}
         </Badge>

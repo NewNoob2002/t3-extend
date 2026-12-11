@@ -3936,6 +3936,14 @@ export default function ChatView(props: ChatViewProps) {
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
               tilePane === null && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS, // fork: chat tabs
+              // fork: chat tabs. A pane's header is a thin row; the current pane's is tinted.
+              tilePane !== null &&
+                cn(
+                  "gap-1.5 border-b px-1.5",
+                  tilePane.active
+                    ? "border-primary/25 bg-primary/10"
+                    : "border-border/60 bg-muted/30",
+                ),
             )}
           >
             {isElectron && rightPanelControlsAtRoot ? (
@@ -3973,10 +3981,16 @@ export default function ChatView(props: ChatViewProps) {
             />
             {/* fork: chat tabs */}
             <ChatTilePaneControls
+              outputs={
+                isServerThread && activeThreadRef
+                  ? { threadRef: activeThreadRef, workspaceRoot: activeWorkspaceRoot }
+                  : null
+              }
               toggles={panelToggleControlProps}
               threadDetails={
                 <PanelLayoutControls
                   {...panelToggleControlProps}
+                  compact
                   showTerminalControl={false}
                   showRightPanelControl={false}
                 />

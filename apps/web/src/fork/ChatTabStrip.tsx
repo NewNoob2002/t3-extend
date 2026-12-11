@@ -1,16 +1,14 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { LayoutGridIcon, Minimize2Icon, PlusIcon, XIcon } from "lucide-react";
+import { LayoutGridIcon, PlusIcon, XIcon } from "lucide-react";
 import { use, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { isElectron } from "../env";
 import { cn } from "../lib/utils";
-import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { useQuietThreadShell } from "../state/entities";
 import { navigateToTabTarget } from "./chatTabsNavigation";
 import { ChatTabsPaneContext } from "./chatTabsPane";
@@ -25,13 +23,8 @@ function useTabTitle(tab: ChatTab): string {
   return threadRef === null ? gt`New thread` : gt`Thread`;
 }
 
-function ChatTabItem(props: {
-  readonly tab: ChatTab;
-  readonly active: boolean;
-  /** The tab is drawn as a pane, so it reads brighter than one folded away. */
-  readonly shown: boolean;
-}) {
-  const { tab, active, shown } = props;
+function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean }) {
+  const { tab, active } = props;
   const gt = useGT();
   const router = useRouter();
   const title = useTabTitle(tab);
@@ -59,9 +52,7 @@ function ChatTabItem(props: {
         "group/tab relative flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent text-xs",
         active
           ? "bg-accent text-foreground"
-          : shown
-            ? "text-foreground/80 hover:bg-accent/50 hover:text-foreground"
-            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
       )}
     >
       <SharedTooltipTrigger
@@ -102,14 +93,10 @@ function focusCurrentComposer() {
   input?.focus();
 }
 
-function ChatTabStripBar(props: {
-  readonly tiled: boolean;
-  readonly shownIds: ReadonlySet<string> | undefined;
-}) {
+function ChatTabStripBar() {
   const gt = useGT();
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
-  const tiled = useChatTabsStore((state) => state.tiled);
   const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread, routeDraftId } =
     useHandleNewThread();
 
@@ -137,32 +124,17 @@ function ChatTabStripBar(props: {
       requestAnimationFrame(() => requestAnimationFrame(store.cancelNewTabRequest));
     });
   };
-  const toggleTiled = () => useChatTabsStore.getState().setTiled(!tiled);
-  const toggleLabel = tiled ? gt`Restore to tabs` : gt`Tile`;
+  const toggleTiled = () => useChatTabsStore.getState().setTiled(true);
 
   return (
     <div
       role="tablist"
       data-chat-tab-strip
-      className={cn(
-        "flex shrink-0 items-center gap-1 border-b border-border/60",
-        props.tiled
-          ? cn(
-              "h-[var(--workspace-topbar-height)] pr-3 wco:pr-(--workspace-native-controls-inset) pl-3",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-              isElectron && "drag-region",
-            )
-          : "h-9 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-      )}
+      className="flex h-9 shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)"
     >
       <div className="flex min-w-0 items-center gap-1 overflow-x-auto [-webkit-app-region:no-drag] [scrollbar-width:none]">
         {tabs.map((tab) => (
-          <ChatTabItem
-            key={tab.id}
-            tab={tab}
-            active={tab.id === activeId}
-            shown={props.shownIds?.has(tab.id) ?? false}
-          />
+          <ChatTabItem key={tab.id} tab={tab} active={tab.id === activeId} />
         ))}
       </div>
       <SharedTooltipTrigger
@@ -185,27 +157,22 @@ function ChatTabStripBar(props: {
         variant="ghost-muted"
         size="xs"
         className="ml-auto [-webkit-app-region:no-drag]"
-        aria-pressed={tiled}
         onClick={toggleTiled}
       >
-        {tiled ? <Minimize2Icon /> : <LayoutGridIcon />}
-        {toggleLabel}
+        <LayoutGridIcon />
+        {gt`Tile`}
       </Button>
     </div>
   );
 }
 
 /**
- * The open conversations as tabs. In the single view it sits under the chat header and a lone
- * conversation shows no strip, so the chat looks as it always did. `tiled` draws it once at the
- * top of the pane grid, where `shownIds` are the tabs that have a pane.
+ * The open conversations as tabs, under the chat header. A lone conversation shows no strip, so
+ * the chat looks as it always did, and a tiled view has none: each pane has its own header.
  */
-export function ChatTabStrip(props: {
-  readonly tiled?: boolean;
-  readonly shownIds?: ReadonlySet<string>;
-}) {
+export function ChatTabStrip() {
   const inPane = use(ChatTabsPaneContext);
   const tabCount = useChatTabsStore((state) => state.tabs.length);
   if (inPane !== null || tabCount < 2) return null;
-  return <ChatTabStripBar tiled={props.tiled ?? false} shownIds={props.shownIds} />;
+  return <ChatTabStripBar />;
 }

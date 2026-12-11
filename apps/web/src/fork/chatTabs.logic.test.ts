@@ -3,10 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadRouteTarget } from "../threadRoutes";
 import {
+  DEFAULT_EDGES,
   EMPTY_TABS,
-  fitTileCount,
   followRoute,
   planTiles,
+  rowsAreAdjustable,
+  tileLimits,
   removeTabs,
   sanitizeChatTabs,
   takeClosed,
@@ -69,22 +71,43 @@ describe("chat tabs", () => {
 });
 
 describe("tiling", () => {
-  it("lays out 2 and 3 in one row, 4 as a grid and 5-6 as 3 by 2", () => {
+  it("lays out 1-3 in one row, then grids of at most 4 columns and 3 rows", () => {
     expect(planTiles(3).columns).toBe(3);
     expect(planTiles(4)).toMatchObject({ columns: 2, rows: 2 });
     expect(planTiles(5).cells.at(-1)).toMatchObject({ row: 1, column: 1, span: 2 });
-    expect(planTiles(9).count).toBe(6);
+    expect(planTiles(6)).toMatchObject({ columns: 3, rows: 2 });
+    expect(planTiles(8)).toMatchObject({ columns: 4, rows: 2 });
+    expect(planTiles(9)).toMatchObject({ columns: 3, rows: 3 });
+    expect(planTiles(12)).toMatchObject({ columns: 4, rows: 3, count: 12 });
+    expect(planTiles(20).count).toBe(12);
   });
 
-  it("reduces the pane count to what the window can hold", () => {
-    expect(fitTileCount(6, { width: 1400, height: 800 })).toBe(6);
-    expect(fitTileCount(6, { width: 700, height: 800 })).toBe(4);
-    expect(fitTileCount(3, { width: 500, height: 800 })).toBe(1);
+  it("takes columns away as the window narrows, adding rows", () => {
+    expect(planTiles(12, 3)).toMatchObject({ columns: 3, rows: 4 });
+    expect(planTiles(5, 2)).toMatchObject({ columns: 2, rows: 3 });
+    expect(planTiles(3, 1)).toMatchObject({ columns: 1, rows: 3 });
+    expect(planTiles(4, 4)).toMatchObject({ columns: 2, rows: 2 });
+  });
+
+  it("limits columns and rows by the minimum pane size", () => {
+    expect(tileLimits({ width: 1440, height: 900 })).toEqual({ columns: 4, rows: 3 });
+    expect(tileLimits({ width: 700, height: 500 })).toEqual({ columns: 2, rows: 2 });
+    expect(tileLimits({ width: 100, height: 100 })).toEqual({ columns: 1, rows: 1 });
+    expect(rowsAreAdjustable(3, 3)).toBe(true);
+    expect(rowsAreAdjustable(3, 2)).toBe(false);
+    expect(rowsAreAdjustable(4, 9)).toBe(false);
+    expect(rowsAreAdjustable(1, 0)).toBe(true);
   });
 
   it("always shows the current tab, even past the visible count", () => {
     const tabs = open("a", "b", "c", "d").tabs;
     expect(visibleTileIds(tabs, tabs[3]!.id, 2)).toEqual([tabs[0]!.id, tabs[3]!.id]);
+  });
+
+  it("shows the first 12 tabs and the current one", () => {
+    const tabs = open(...Array.from({ length: 14 }, (_, i) => `t${i}`)).tabs;
+    expect(visibleTileIds(tabs, tabs[0]!.id)).toHaveLength(12);
+    expect(visibleTileIds(tabs, tabs[13]!.id).at(-1)).toBe(tabs[13]!.id);
   });
 });
 
@@ -103,7 +126,23 @@ describe("persistence", () => {
     });
     expect(data.tabs.map((tab) => tab.id)).toEqual(["t1", "t4"]);
     expect(data.activeId).toBe("t1");
-    expect(data.edges.two).toBeLessThanOrEqual(0.9);
+    expect(data.edges.columns[2]).toEqual(DEFAULT_EDGES.columns[2]);
     expect(data.seq).toBeGreaterThanOrEqual(4);
+  });
+
+  it("reads the edges of earlier builds and rejects crossed lines", () => {
+    const old = sanitizeChatTabs({
+      tabs: [{ id: "t1", target: thread("a") }],
+      edges: { two: 0.4, three: [0.2, 0.7], row: 0.6 },
+    });
+    expect(old.edges.columns[2]).toEqual([0.4]);
+    expect(old.edges.columns[3]).toEqual([0.2, 0.7]);
+    expect(old.edges.rows[2]).toEqual([0.6]);
+    const broken = sanitizeChatTabs({
+      tabs: [{ id: "t1", target: thread("a") }],
+      edges: { columns: { 4: [0.5, 0.4, 0.8] }, rows: { 3: [0.3, 0.32] } },
+    });
+    expect(broken.edges.columns[4]).toEqual(DEFAULT_EDGES.columns[4]);
+    expect(broken.edges.rows[3]).toEqual(DEFAULT_EDGES.rows[3]);
   });
 });

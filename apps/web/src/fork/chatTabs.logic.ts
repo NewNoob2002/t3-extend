@@ -15,14 +15,19 @@ export interface ChatTab {
   readonly target: ThreadRouteTarget;
 }
 
-/** Divider positions as fractions of the tiled area, so one set serves every pane count. */
+/**
+ * Divider positions as fractions of the tiled area, one set per number of columns or rows, so a
+ * pane count that changes the grid keeps the lines the user already placed for that grid.
+ */
 export interface TileEdges {
-  /** The vertical divider of two columns. */
-  readonly two: number;
-  /** The two vertical dividers of three columns. */
-  readonly three: readonly [number, number];
-  /** The horizontal divider of two rows. */
-  readonly row: number;
+  /** Where the lines between 2, 3 and 4 columns sit, from the left. */
+  readonly columns: {
+    readonly 2: readonly number[];
+    readonly 3: readonly number[];
+    readonly 4: readonly number[];
+  };
+  /** Where the lines between 2 and 3 rows sit, from the top. */
+  readonly rows: { readonly 2: readonly number[]; readonly 3: readonly number[] };
 }
 
 export interface ChatTabsData {
@@ -35,13 +40,19 @@ export interface ChatTabsData {
   readonly seq: number;
 }
 
-const MAX_TILES = 6;
+const MAX_TILES = 12;
 const MAX_CLOSED = 10;
 /** A pane narrower or shorter than this cannot hold a usable chat. */
-export const TILE_MIN_WIDTH = 300;
-export const TILE_MIN_HEIGHT = 280;
+export const TILE_MIN_WIDTH = 240;
+export const TILE_MIN_HEIGHT = 240;
+const TILE_MAX_COLUMNS = 4;
+/** More rows than this, or rows too short to share the height, scroll instead of being dragged. */
+const TILE_MAX_ADJUSTABLE_ROWS = 3;
 
-export const DEFAULT_EDGES: TileEdges = { two: 0.5, three: [1 / 3, 2 / 3], row: 0.5 };
+export const DEFAULT_EDGES: TileEdges = {
+  columns: { 2: [0.5], 3: [1 / 3, 2 / 3], 4: [0.25, 0.5, 0.75] },
+  rows: { 2: [0.5], 3: [1 / 3, 2 / 3] },
+};
 
 export const EMPTY_TABS: ChatTabsData = {
   tabs: [],
@@ -173,7 +184,7 @@ export function cycleTarget(data: ChatTabsData, step: 1 | -1): ThreadRouteTarget
   return data.tabs[(index + step + data.tabs.length) % data.tabs.length]?.target ?? null;
 }
 
-/** Pane counts per row for each total: 1, 2, 3 side by side, a 2×2 grid, then 3 columns by 2 rows. */
+/** Pane counts per row for each total: up to 3 side by side, then grids of at most 4 columns. */
 const ROWS_FOR_COUNT: Record<number, readonly number[]> = {
   1: [1],
   2: [2],
@@ -181,6 +192,12 @@ const ROWS_FOR_COUNT: Record<number, readonly number[]> = {
   4: [2, 2],
   5: [3, 2],
   6: [3, 3],
+  7: [4, 3],
+  8: [4, 4],
+  9: [3, 3, 3],
+  10: [4, 3, 3],
+  11: [4, 4, 3],
+  12: [4, 4, 4],
 };
 
 export interface TileSize {
@@ -204,8 +221,17 @@ export interface TilePlan {
   readonly cells: readonly TileCell[];
 }
 
-export function planTiles(count: number): TilePlan {
-  const rowCounts = ROWS_FOR_COUNT[Math.min(MAX_TILES, Math.max(1, count))] ?? [1];
+/** The layout for `count` panes in at most `maxColumns` columns; more rows take the place of columns. */
+export function planTiles(count: number, maxColumns: number = TILE_MAX_COLUMNS): TilePlan {
+  const total = Math.min(MAX_TILES, Math.max(1, count));
+  const preferred = ROWS_FOR_COUNT[total] ?? [1];
+  const limit = Math.max(1, Math.min(TILE_MAX_COLUMNS, Math.floor(maxColumns)));
+  const rowCounts =
+    Math.max(...preferred) <= limit
+      ? preferred
+      : Array.from({ length: Math.ceil(total / limit) }, (_, row) =>
+          Math.min(limit, total - row * limit),
+        );
   const columns = Math.max(...rowCounts);
   const cells: TileCell[] = [];
   let index = 0;
@@ -219,15 +245,17 @@ export function planTiles(count: number): TilePlan {
   return { count: index, columns, rows: rowCounts.length, cells };
 }
 
-/** The most panes (up to `wanted`) whose layout leaves each one at least the minimum size. */
-export function fitTileCount(wanted: number, size: TileSize): number {
-  for (let count = Math.min(MAX_TILES, wanted); count > 1; count -= 1) {
-    const plan = planTiles(count);
-    if (size.width >= plan.columns * TILE_MIN_WIDTH && size.height >= plan.rows * TILE_MIN_HEIGHT) {
-      return count;
-    }
-  }
-  return 1;
+/** The most columns, and the most rows, that keep every pane at least the minimum size. */
+export function tileLimits(size: TileSize): { readonly columns: number; readonly rows: number } {
+  return {
+    columns: Math.max(1, Math.min(TILE_MAX_COLUMNS, Math.floor(size.width / TILE_MIN_WIDTH))),
+    rows: Math.max(1, Math.floor(size.height / TILE_MIN_HEIGHT)),
+  };
+}
+
+/** Rows share the area's height and can be dragged, unless they are too many or too short to. */
+export function rowsAreAdjustable(rows: number, maxRows: number): boolean {
+  return rows === 1 || (rows <= TILE_MAX_ADJUSTABLE_ROWS && rows <= maxRows);
 }
 
 /**
@@ -237,7 +265,7 @@ export function fitTileCount(wanted: number, size: TileSize): number {
 export function visibleTileIds(
   tabs: readonly ChatTab[],
   activeId: string | null,
-  count: number,
+  count: number = MAX_TILES,
 ): readonly string[] {
   const ids = tabs.map((tab) => tab.id);
   if (ids.length <= count) return ids;
@@ -246,46 +274,89 @@ export function visibleTileIds(
   return [...head.slice(0, count - 1), activeId];
 }
 
-export const TILE_EDGE_VARIABLES = {
-  two: "--tile-two",
-  a: "--tile-a",
-  b: "--tile-b",
-  row: "--tile-row",
-};
+/** The CSS variable that holds the `index`th (1-based) line between columns or rows. */
+export const tileColumnVariable = (index: number) => `--tile-c${index}`;
+export const tileRowVariable = (index: number) => `--tile-r${index}`;
+
+/** The variables for the lines of a grid of `columns` by `rows`, from the stored edges. */
+export function tileEdgeVariables(
+  edges: TileEdges,
+  columns: number,
+  rows: number,
+): Record<string, number> {
+  const variables: Record<string, number> = {};
+  const columnEdges = columns >= 2 ? edges.columns[Math.min(4, columns) as 2 | 3 | 4] : [];
+  columnEdges.forEach((edge, i) => {
+    variables[tileColumnVariable(i + 1)] = edge;
+  });
+  const rowEdges = rows >= 2 ? edges.rows[Math.min(3, rows) as 2 | 3] : [];
+  rowEdges.forEach((edge, i) => {
+    variables[tileRowVariable(i + 1)] = edge;
+  });
+  return variables;
+}
+
+/** A track list for `count` tracks split at the variable lines (`variable(1)` ... `variable(count - 1)`). */
+function splitTracks(count: number, variable: (index: number) => string): string {
+  if (count <= 1) return "minmax(0, 1fr)";
+  const tracks: string[] = [];
+  for (let i = 1; i < count; i += 1) {
+    const before = i === 1 ? "0" : `var(${variable(i - 1)})`;
+    tracks.push(`calc((var(${variable(i)}) - ${before}) * 100%)`);
+  }
+  tracks.push("minmax(0, 1fr)");
+  return tracks.join(" ");
+}
 
 /** `grid-template-columns` for the pane grid; the edge variables hold the divider ratios. */
-export function tileGridColumns(columns: number): string {
-  if (columns >= 3) {
-    return "calc(var(--tile-a) * 100%) calc((var(--tile-b) - var(--tile-a)) * 100%) minmax(0, 1fr)";
-  }
-  if (columns === 2) return "calc(var(--tile-two) * 100%) minmax(0, 1fr)";
-  return "minmax(0, 1fr)";
-}
+export const tileGridColumns = (columns: number) => splitTracks(columns, tileColumnVariable);
 
-export function tileGridRows(rows: number): string {
-  return rows >= 2 ? "calc(var(--tile-row) * 100%) minmax(0, 1fr)" : "minmax(0, 1fr)";
-}
-
-const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
-
-/** Edges that keep every pane at least `minGap` of the area apart; broken input falls back to even. */
-function sanitizeEdges(raw: unknown): TileEdges {
-  if (typeof raw !== "object" || raw === null) return DEFAULT_EDGES;
-  const { two, three, row } = raw as Record<string, unknown>;
-  const num = (value: unknown, fallback: number) =>
-    typeof value === "number" && Number.isFinite(value) ? clamp(value, 0.1, 0.9) : fallback;
-  const [firstDefault, secondDefault] = DEFAULT_EDGES.three;
-  const first = num(Array.isArray(three) ? three[0] : undefined, firstDefault);
-  const second = num(Array.isArray(three) ? three[1] : undefined, secondDefault);
-  return {
-    two: num(two, DEFAULT_EDGES.two),
-    three: second - first >= 0.1 ? [first, second] : DEFAULT_EDGES.three,
-    row: num(row, DEFAULT_EDGES.row),
-  };
+/** `grid-template-rows`: shared out by the row lines, or equal rows no shorter than the minimum. */
+export function tileGridRows(rows: number, adjustable: boolean): string {
+  return adjustable
+    ? splitTracks(rows, tileRowVariable)
+    : `repeat(${rows}, minmax(${TILE_MIN_HEIGHT}px, 1fr))`;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `count` lines in rising order at least 0.1 apart and from the sides; anything else falls back. */
+function sanitizeLines(
+  raw: unknown,
+  count: number,
+  fallback: readonly number[],
+): readonly number[] {
+  if (!Array.isArray(raw) || raw.length !== count) return fallback;
+  let before = 0;
+  for (const value of raw) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+    if (value - before < 0.1 || value > 0.9) return fallback;
+    before = value;
+  }
+  return 1 - before >= 0.1 ? raw : fallback;
+}
+
+/**
+ * Stored edges: the per-grid shape, or the one of earlier builds (`two`, `three`, `row`), which
+ * only had grids up to 3 columns and 2 rows. Broken input falls back to even.
+ */
+function sanitizeEdges(raw: unknown): TileEdges {
+  if (!isRecord(raw)) return DEFAULT_EDGES;
+  const columns = isRecord(raw.columns) ? raw.columns : { 2: [raw.two], 3: raw.three };
+  const rows = isRecord(raw.rows) ? raw.rows : { 2: [raw.row] };
+  return {
+    columns: {
+      2: sanitizeLines(columns[2], 1, DEFAULT_EDGES.columns[2]),
+      3: sanitizeLines(columns[3], 2, DEFAULT_EDGES.columns[3]),
+      4: sanitizeLines(columns[4], 3, DEFAULT_EDGES.columns[4]),
+    },
+    rows: {
+      2: sanitizeLines(rows[2], 1, DEFAULT_EDGES.rows[2]),
+      3: sanitizeLines(rows[3], 2, DEFAULT_EDGES.rows[3]),
+    },
+  };
+}
 
 function sanitizeTarget(raw: unknown): ThreadRouteTarget | null {
   if (!isRecord(raw)) return null;

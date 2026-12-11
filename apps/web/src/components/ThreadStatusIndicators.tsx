@@ -1055,7 +1055,8 @@ export function ThreadWorktreeIndicator({
   );
 }
 
-function ThreadStatusLabel({
+export function ThreadStatusLabel({
+  // fork: chat tabs, the pane header shows the same badge
   status,
   compact = false,
 }: {
