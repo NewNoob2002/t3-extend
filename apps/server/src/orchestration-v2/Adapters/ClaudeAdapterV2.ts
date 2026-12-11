@@ -6776,7 +6776,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   }) {
     const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId;
     const providerSessionId = input.providerThread.providerSessionId;
-    if (nativeThreadId === undefined || providerSessionId === null) {
+    // Claude keeps a conversation under the folder it ran in, so without one it cannot be resumed.
+    if (
+      nativeThreadId === undefined ||
+      nativeThreadId === null ||
+      providerSessionId === null ||
+      input.cwd === null
+    ) {
       return yield* new ThreadContextBreakdownError({
         threadId: input.threadId,
         reason: "no_session",

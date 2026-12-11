@@ -113,7 +113,7 @@ describe("the short-lived Claude process that counts an idle thread's context", 
   it.effect("starts none of the user's MCP servers or hooks, writes nothing, and is closed", () =>
     withAdapter(Effect.succeed(usage), ({ adapter, closed, opened }) =>
       Effect.gen(function* () {
-        const result = (yield* ask(adapter)) as { source: string; mcpTools: unknown[] };
+        const result = (yield* ask(adapter)) as unknown as { source: string; mcpTools: unknown[] };
         assert.equal(result.source, "resumed");
         // Nothing of MCP is reported, so no number can contradict the note that it was not counted.
         assert.deepEqual(result.mcpTools, []);
