@@ -1,11 +1,17 @@
 import type { AnyRouter } from "@tanstack/react-router";
 
 import type { ThreadRouteTarget } from "../threadRoutes";
+import { targetKey } from "./chatTabs.logic";
 import { navigateToTabTarget } from "./chatTabsNavigation";
 import { useChatTabsStore } from "./chatTabsStore";
 
-const go = (router: AnyRouter, target: ThreadRouteTarget | null, newTab = false) => {
-  if (target !== null) void navigateToTabTarget(router, target, { newTab });
+const go = (
+  router: AnyRouter,
+  target: ThreadRouteTarget | null,
+  newTab = false,
+  replace = false,
+) => {
+  if (target !== null) void navigateToTabTarget(router, target, { newTab, replace });
   return target !== null;
 };
 
@@ -35,4 +41,18 @@ export function toggleChatTabsTiled(): boolean {
   if (tabs.length < 2) return false;
   setTiled(!tiled);
   return true;
+}
+
+/**
+ * Takes the tabs showing `targets` out of the list because their conversations no longer exist.
+ * When the current tab goes, the route moves to its neighbor, so a caller that would send the
+ * route elsewhere (a fallback after a delete) must leave that to this. True when it did.
+ */
+export function retireChatTabs(router: AnyRouter, targets: readonly ThreadRouteTarget[]): boolean {
+  const keys = new Set(targets.map(targetKey));
+  const { tabs, close } = useChatTabsStore.getState();
+  const ids = tabs.filter((tab) => keys.has(targetKey(tab.target))).map((tab) => tab.id);
+  if (ids.length === 0) return false;
+  // A conversation that is gone is not worth reopening, so it is not remembered.
+  return go(router, close(ids, false), false, true);
 }

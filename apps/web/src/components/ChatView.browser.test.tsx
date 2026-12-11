@@ -14,6 +14,8 @@ import { AppRoot } from "~/AppRoot";
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import { EMPTY_TABS } from "~/fork/chatTabs.logic"; // fork: chat tabs
+import { useChatTabsStore } from "~/fork/chatTabsStore"; // fork: chat tabs
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -822,6 +824,8 @@ it("pastes oversized local files as path chips in full access and keeps the limi
 });
 
 it("leaves a deleted thread's link when the environment has no other threads", async () => {
+  // fork: chat tabs. Tabs left by earlier tests would give the deleted thread a neighbor to go to.
+  useChatTabsStore.setState({ ...EMPTY_TABS });
   const deleted = { ...threadWithHistory("thread-deleted", 1), deleted: true as const };
   using _environment = installFakeEnvironment([deleted]);
   __setClientSettingsForTests({

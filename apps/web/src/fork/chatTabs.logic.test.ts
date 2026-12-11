@@ -53,6 +53,10 @@ describe("chat tabs", () => {
     const removal = removeTabs(selected, [first], true);
     expect(titles(removal.data)).toEqual(["b", "c"]);
     expect(removal.next).toEqual(thread("b"));
+    // A tab that is not the current one leaves without moving the current tab or the route.
+    const other = removeTabs(data, [data.tabs[0]!.id], false);
+    expect(other.data.activeId).toBe(data.activeId);
+    expect(other.next).toBeNull();
     const reopened = takeClosed(removal.data);
     expect(reopened.target).toEqual(thread("a"));
     expect(reopened.data.closed).toEqual([]);

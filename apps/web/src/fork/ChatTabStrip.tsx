@@ -6,6 +6,7 @@ import { use, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
@@ -14,7 +15,7 @@ import { useQuietThreadShell } from "../state/entities";
 import { navigateToTabTarget } from "./chatTabsNavigation";
 import { ChatTabsPaneContext } from "./chatTabsPane";
 import { useChatTabsStore } from "./chatTabsStore";
-import type { ChatTab } from "./chatTabs.logic";
+import { targetKey, type ChatTab } from "./chatTabs.logic";
 
 function useTabTitle(tab: ChatTab): string {
   const gt = useGT();
@@ -91,23 +92,26 @@ function ChatTabItem(props: {
   );
 }
 
-/**
- * The open conversations as tabs. In the single view it sits under the chat header and a lone
- * conversation shows no strip, so the chat looks as it always did. `tiled` draws it once at the
- * top of the pane grid, where `shownIds` are the tabs that have a pane.
- */
-export function ChatTabStrip(props: {
-  readonly tiled?: boolean;
-  readonly shownIds?: ReadonlySet<string>;
+const COMPOSER_INPUT = '[data-workspace-area="composer"] [contenteditable="true"]';
+
+/** Puts the cursor in the current conversation's message box, in its pane when tiled. */
+function focusCurrentComposer() {
+  const input =
+    document.querySelector<HTMLElement>(`[data-chat-tile][data-active="true"] ${COMPOSER_INPUT}`) ??
+    document.querySelector<HTMLElement>(COMPOSER_INPUT);
+  input?.focus();
+}
+
+function ChatTabStripBar(props: {
+  readonly tiled: boolean;
+  readonly shownIds: ReadonlySet<string> | undefined;
 }) {
   const gt = useGT();
-  const inPane = use(ChatTabsPaneContext);
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
   const tiled = useChatTabsStore((state) => state.tiled);
-  const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread } =
+  const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread, routeDraftId } =
     useHandleNewThread();
-  if (inPane !== null || tabs.length < 2) return null;
 
   const projectRef = activeThread
     ? scopeProjectRef(activeThread.environmentId, activeThread.projectId)
@@ -116,8 +120,22 @@ export function ChatTabStrip(props: {
       : defaultProjectRef;
   const newTab = () => {
     if (projectRef === null) return;
-    useChatTabsStore.getState().requestNewTab();
-    void handleNewThread(projectRef);
+    // An empty draft is already the current tab, so there is nothing new to open: show where it is.
+    if (
+      routeDraftId !== null &&
+      !composerDraftHasUserContent(useComposerDraftStore.getState().getComposerDraft(routeDraftId))
+    ) {
+      focusCurrentComposer();
+      return;
+    }
+    const store = useChatTabsStore.getState();
+    const current = store.tabs.find((tab) => tab.id === store.activeId);
+    store.requestNewTab(current ? targetKey(current.target) : null);
+    // The new conversation can open without the router changing anything for a moment, so the
+    // request outlives the call by a couple of frames and is then dropped.
+    void handleNewThread(projectRef).finally(() => {
+      requestAnimationFrame(() => requestAnimationFrame(store.cancelNewTabRequest));
+    });
   };
   const toggleTiled = () => useChatTabsStore.getState().setTiled(!tiled);
   const toggleLabel = tiled ? gt`Restore to tabs` : gt`Tile`;
@@ -130,7 +148,7 @@ export function ChatTabStrip(props: {
         "flex shrink-0 items-center gap-1 border-b border-border/60",
         props.tiled
           ? cn(
-              "h-10 pr-3 wco:pr-(--workspace-native-controls-inset) pl-3",
+              "h-[var(--workspace-topbar-height)] pr-3 wco:pr-(--workspace-native-controls-inset) pl-3",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
               isElectron && "drag-region",
             )
@@ -175,4 +193,19 @@ export function ChatTabStrip(props: {
       </Button>
     </div>
   );
+}
+
+/**
+ * The open conversations as tabs. In the single view it sits under the chat header and a lone
+ * conversation shows no strip, so the chat looks as it always did. `tiled` draws it once at the
+ * top of the pane grid, where `shownIds` are the tabs that have a pane.
+ */
+export function ChatTabStrip(props: {
+  readonly tiled?: boolean;
+  readonly shownIds?: ReadonlySet<string>;
+}) {
+  const inPane = use(ChatTabsPaneContext);
+  const tabCount = useChatTabsStore((state) => state.tabs.length);
+  if (inPane !== null || tabCount < 2) return null;
+  return <ChatTabStripBar tiled={props.tiled ?? false} shownIds={props.shownIds} />;
 }

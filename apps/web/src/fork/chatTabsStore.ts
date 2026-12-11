@@ -36,8 +36,12 @@ function persist(data: ChatTabsData) {
 interface ChatTabsState extends ChatTabsData {
   /** The route moved to `target`; `newTab` asks for a new tab instead of replacing the current one. */
   readonly follow: (target: ThreadRouteTarget, newTab: boolean) => void;
-  /** The next route change opens a new tab; it lapses if no navigation follows soon. */
-  readonly requestNewTab: () => void;
+  /**
+   * The next route change to another conversation opens a new tab. The request lapses after a few
+   * seconds, and `cancelNewTabRequest` ends it once the navigation that was asked for is over.
+   */
+  readonly requestNewTab: (fromKey: string | null) => void;
+  readonly cancelNewTabRequest: () => void;
   readonly retargetTab: (id: string, target: ThreadRouteTarget) => void;
   /** Closes tabs and returns where the route should go, or null when it stays. */
   readonly close: (ids: readonly string[], remember?: boolean) => ThreadRouteTarget | null;
@@ -57,8 +61,8 @@ const dataOf = (state: ChatTabsState): ChatTabsData => ({
   seq: state.seq,
 });
 
-const NEW_TAB_REQUEST_MS = 3000;
-let newTabRequestedAt = 0;
+const NEW_TAB_REQUEST_MS = 5000;
+let newTabRequest: { readonly at: number; readonly fromKey: string | null } | null = null;
 // Cmd+Shift+T reopens whichever was closed last, a chat tab or a panel view.
 let chatTabClosedAt = 0;
 let panelViewClosedAt = 0;
@@ -81,12 +85,19 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
   return {
     ...(typeof window === "undefined" ? EMPTY_TABS : readPersisted()),
     follow: (target, newTab) => {
-      const requested = Date.now() - newTabRequestedAt < NEW_TAB_REQUEST_MS;
-      newTabRequestedAt = 0;
+      // A route that did not move to another conversation is not the one the request waits for.
+      const requested =
+        newTabRequest !== null &&
+        Date.now() - newTabRequest.at < NEW_TAB_REQUEST_MS &&
+        targetKey(target) !== newTabRequest.fromKey;
+      if (requested) newTabRequest = null;
       commit(followRoute(dataOf(get()), target, newTab || requested));
     },
-    requestNewTab: () => {
-      newTabRequestedAt = Date.now();
+    requestNewTab: (fromKey) => {
+      newTabRequest = { at: Date.now(), fromKey };
+    },
+    cancelNewTabRequest: () => {
+      newTabRequest = null;
     },
     retargetTab: (id, target) => commit(retarget(dataOf(get()), id, target)),
     close: (ids, remember = true) => {
@@ -117,8 +128,12 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
   };
 });
 
+// A closed view enters at the front. Comparing lengths would miss it once the list is full.
 useClosedViewStore.subscribe((state, previous) => {
-  if (state.entries.length > previous.entries.length) panelViewClosedAt = Date.now();
+  const newest = state.entries[0];
+  if (newest !== undefined && !previous.entries.some((entry) => entry.id === newest.id)) {
+    panelViewClosedAt = Date.now();
+  }
 });
 
 /** Whether a reopen should bring back a closed chat tab rather than a closed panel view. */
