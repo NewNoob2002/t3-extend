@@ -954,9 +954,11 @@ GitHub Actions 在这个仓库里是开着的，但上游的 27 个 workflow 都
 
 会话区顶部有一条标签栏，同时开着的会话各占一个标签；点"平铺"把它们摆成并排的窗格。只开一个会话时没有标签栏，界面和以前一样。手机端不做。
 
-- 打开规则：点侧栏里没打开的会话，替换当前标签；中键点击、Alt+点击、右键菜单"在新标签页中打开"、标签栏右侧的"＋"都是新开一个标签；已经打开的会话直接切过去，同一个会话不会有两个标签。规则的判断在路由同步里：`ChatTabsSync` 看路由目标，路由状态里的 `chatTabNew` 或 store 的 `requestNewTab()` 说明这一次要新开。
-- 状态：`fork/chatTabsStore.ts`，每台设备一份，存在 localStorage（读写都包了 try/catch），不跨设备同步。标签的 id 在目标变化时不变（替换会话、草稿升成正式会话），所以窗格里的 ChatView 不会被重新挂载。会话被删除、归档、所在环境被移除，或草稿被丢弃，标签自动移出；没有出现过的会话（壳列表还没到）不会被当成"已删除"。纯逻辑（打开、关闭、重开、窗格数量、列宽的清洗）在 `fork/chatTabs.logic.ts`，有单测。
-- 平铺：`fork/ChatTilesView.tsx`。路由还是当前会话的真相，窗格里 `ThreadRouteView` 带 `pane` 参数渲染：不再套 `SidebarInset`，不是当前窗格的那几格是"安静"的（`BackgroundThreadContext` 为真，快捷键、粘贴到输入框、跳转都不响应；缺失会话也不会把路由带走）。点哪一格，哪一格就是当前会话：路由、侧栏高亮、右侧面板、快捷键都跟它走。右侧面板在窗格里一律以抽屉形式打开，且只在当前窗格里渲染。
+- 打开规则：点侧栏里没打开的会话，替换当前标签；中键点击、Alt+点击、右键菜单"在新标签页中打开"、标签栏右侧的"＋"都是新开一个标签；已经打开的会话直接切过去，同一个会话不会有两个标签。规则的判断在路由同步里：`ChatTabsSync` 看路由目标（依赖的是目标的文本 key，不是对象），路由状态里的 `chatTabNew` 或 store 的 `requestNewTab(fromKey)` 说明这一次要新开。`requestNewTab` 只在路由真的去了另一个会话时才生效（`fromKey` 是发起时的会话），5 秒后失效，「＋」在导航结束两帧后主动撤销，所以导航没发生时不会把之后的一次侧栏点击变成新开。「＋」时当前已经是一个空草稿，就把光标放进它的输入框，不新开。
+- 状态：`fork/chatTabsStore.ts`，每台设备一份，存在 localStorage（读写都包了 try/catch），不跨设备同步。标签的 id 在目标变化时不变（替换会话、草稿升成正式会话），所以窗格里的 ChatView 不会被重新挂载。会话被删除、归档、所在环境被移除，或草稿被丢弃，标签自动移出；没有出现过的会话（壳列表还没到）不会被当成"已删除"。移出统一走 `retireChatTabs`：被移出的是非当前标签，只是从列表里拿掉；是当前标签，就关掉它并导航到相邻标签（`replace`）。上游的删除和归档流程（`hooks/useThreadActions.ts`，各一处 `// fork:`）在命令成功后先调用它，返回 true 就跳过自己的回退导航，所以上游挑的回退会话不会被 `follow` 当成"侧栏点了一个新会话"而改写某个标签；`ThreadRouteView` 发现会话缺失时也走它（别处删除、重开一个已不存在的会话留下的幽灵标签），没有标签可去才回首页。撤销归档时把会话作为新标签打开。纯逻辑（打开、关闭、重开、窗格数量、列宽的清洗）在 `fork/chatTabs.logic.ts`，有单测。
+- 平铺：`fork/ChatTilesView.tsx`。路由还是当前会话的真相，窗格里 `ThreadRouteView` 带 `pane` 参数渲染：不再套 `SidebarInset`，不是当前窗格的那几格是"安静"的（`BackgroundThreadContext` 为真，快捷键、粘贴到输入框、跳转都不响应；缺失会话也不会把路由带走）。点哪一格，哪一格就是当前会话：路由、侧栏高亮、右侧面板、快捷键都跟它走。只有指针按下会切换当前窗格，焦点移动不会（输入框发送后拿回焦点、对话框还焦点都不该换会话）；非当前窗格的 × 只关它自己，不切换。右侧面板在窗格里一律以抽屉形式打开，且只在当前窗格里渲染；抽屉的外层视口盖住所有窗格，`ChatTilesView` 在捕获阶段把落在它上面的按下转给下面的窗格，所以点另一格一次就是关抽屉并切过去。
+  - 命令面板在应用外层给所有聊天提供**同一个** composer 句柄，每个 ChatView 都往里注册，平铺时最后挂载的那格会拿走所有"聚焦输入框"。`TilePane` 给当前格用共享句柄，其余格各用自己的。各处"自动聚焦输入框"（打开会话、窗口重新获得焦点、截屏事件）只在当前格做；刚被点中的那格不再自动聚焦，免得抢走用户点的位置（`panePointerActivationRecent`）。
+  - 窗格的标题行（`ChatView` 的 header，`compact`）：不留给窗口控件的右边距，窗格里不是 Electron 的拖动区，内边距一律 12px；项目名在标题行宽度不到 300px 时收起（容器查询）；产出按钮只剩图标和数字；当前格的面板开关收进「⋯」菜单（终端、右侧面板，勾选后关闭菜单），只留"对话详情"一个图标，因为它的弹层锚在这个按钮上；然后是「还原」「关闭」。1280×800 下当前格也能看到约 9 个汉字或 20 个英文字符的标题。
 - 窗格数：2 个左右分、3 个三列、4 个田字、5–6 个 3×2，上限 6。窗口放不下时（每格最小 300×280）自动减格，放不下的标签留在标签栏里，当前标签始终有窗格。只为可见窗格挂载 ChatView，订阅也只为它们建立；没有新的持续重绘动画。
 - 分隔条复用 `RightPanelSplitDivider`（拖动时改容器上的 CSS 变量，松手才写 store；双击等分；键盘方向键微调），为三列加了 `neighbors`（相邻分隔条的位置，防止交叉）和 `onReset`（三列时双击两条一起复位）。
 - 快捷键：Cmd+W 关当前标签、Ctrl+Tab / Ctrl+Shift+Tab 切换、Alt+1…6 跳到第 N 个标签（平铺时也就是第 N 格，不计被折叠的）、Cmd+Shift+T 重开最近关闭的标签。新命令：`chatTab.close/next/previous/toggleTiled/jump.1..6`，在 `packages/contracts/src/keybindings.ts` 和 `packages/shared/src/keybindings.ts` 里，也在命令面板和快捷键设置里。条件：至少两个标签（`chatTabsOpen`）。
@@ -964,4 +966,10 @@ GitHub Actions 在这个仓库里是开着的，但上游的 27 个 workflow 都
   - Cmd+Shift+T 与"重新打开关闭的视图"是同一个键。哪个是最近关闭的就重开哪个（`chatTabReopenPending`，用关闭时间比较）；`components/ReopenClosedViewShortcut.tsx` 里加了两处 `// fork:`。
   - 网页版里 Ctrl+Tab、Cmd+W 被浏览器占用，页面收不到；桌面版没有这个问题（菜单里没有 Close Window 的 Cmd+W）。
 - 上游文件里的接线（都带 `// fork:`）：`routes/_chat.tsx`（挂 `ChatTabsSync`，平铺时渲染 `ChatTilesView`）、`components/ChatView.tsx`（标签栏、窗格里的标题行控件、窗格里右侧面板强制抽屉、窗格里不留 macOS 红绿灯的缩进）、`components/ThreadRouteView.tsx`（`pane`）、`components/Sidebar.tsx` 和 `components/sidebar/SidebarThreadRow.tsx`（中键、Alt+点击、右键菜单）、`components/threadActionMenu.logic.ts`、`components/CommandPalette.tsx`、`components/ReopenClosedViewShortcut.tsx`、`components/settings/KeybindingsSettings.logic.ts`。同步上游时 `ThreadRouteView.tsx` 的返回结构改过（`content` 抽出来、`pane` 分支），最容易冲突。
+- 已知限制：
+  - 同一台设备开两个浏览器窗口（桌面版多窗口同理）时，两边共用 localStorage 里的一份标签状态，后写的覆盖先写的，刷新后以最后一次写入为准。每个窗口各有自己的当前会话，所以没有去监听 `storage` 事件同步。
+  - 非当前窗格不跟随重定向：它的会话被移交到别的环境时，这一格停在旧内容，直到被点中。
+  - 右侧面板的抽屉贴着窗口右边，不在当前窗格里，会盖住右边的窗格；某个会话持久化的 `isOpen` 为真时，它变成当前格会弹出抽屉。
+  - Cmd+Shift+T 比较"最近关闭的是标签还是面板视图"用的时间戳只在内存里，刷新页面后面板视图优先。
+  - 平铺时顶部标签栏高度跟 `--workspace-topbar-height`，在 macOS 红绿灯和 Windows 控件覆盖区下的对齐只按上游的变量推断，没有在真机上验证。
 - 没做：标签拖动排序、标签上显示运行状态点、跨设备同步标签。
