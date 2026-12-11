@@ -132,6 +132,20 @@ describe("codexContextBreakdown", () => {
     const tools = tokensOf(run(rebuilt), "system_tools") ?? 0;
     assert.isAbove(tools, 0);
     assert.isBelow(tools, 14_100);
+    // The history the file lacks is shown as its own row, not pinned on the parts that are here.
+    const lacking = run(resumed);
+    assert.equal(
+      tokensOf(lacking, "earlier_history"),
+      514_100 - (tokensOf(lacking, "system_prompt") ?? 0) - (tokensOf(lacking, "messages") ?? 0),
+    );
+    assert.isBelow(tokensOf(lacking, "messages") ?? 0, 100);
+    const used = lacking?.categories.filter((category) => category.kind === "used") ?? [];
+    assert.equal(
+      used.reduce((sum, category) => sum + category.tokens, 0),
+      514_100,
+    );
+    // After a compaction the file holds it all again, and there is nothing left to name.
+    assert.isUndefined(tokensOf(run(rebuilt), "earlier_history"));
     // A remainder no tool list could be is still not shown as tools.
     const absurd = [sessionMeta(), message("user", "hi"), tokenCount(900_000, 100, 0)].join("\n");
     assert.isUndefined(tokensOf(run(absurd), "system_tools"));

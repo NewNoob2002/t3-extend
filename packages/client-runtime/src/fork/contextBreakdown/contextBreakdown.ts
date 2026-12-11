@@ -96,6 +96,7 @@ const TONES: Readonly<Record<ContextBreakdownCategoryId, ContextCategoryTone>> =
   messages: "blue",
   tool_calls: "teal",
   reasoning: "red",
+  earlier_history: "slate",
   autocompact_buffer: "slate",
   compact_buffer: "slate",
   free_space: "slate",
@@ -147,6 +148,8 @@ export interface ContextBreakdownView {
   readonly estimated: boolean;
   /** A short-lived copy of the session counted this, which holds no MCP tools. */
   readonly mcpNotCounted: boolean;
+  /** The session continues an earlier one whose parts are not known, only their total. */
+  readonly hasEarlierHistory: boolean;
 }
 
 /**
@@ -245,5 +248,6 @@ export function buildContextBreakdownView(
     reserve: reserveTokens > 0 ? { widthPercent: widthOf(reserveTokens) } : null,
     estimated: breakdown.basis === "estimated",
     mcpNotCounted,
+    hasEarlierHistory: rows.some((row) => row.id === "earlier_history"),
   };
 }

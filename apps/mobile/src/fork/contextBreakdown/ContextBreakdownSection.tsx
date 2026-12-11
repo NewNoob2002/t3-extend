@@ -7,6 +7,7 @@ import {
   type ContextCategoryTone,
 } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
 import {
+  breakdownEarlierHistoryLabel,
   breakdownFailureLabel,
   breakdownMcpNotCountedLabel,
   breakdownSourceLabel,
@@ -41,9 +42,12 @@ const TONE_CLASS_NAME: Readonly<Record<ContextCategoryTone, string>> = {
 const ThemedSvg = withUniwind(Svg);
 
 /** The room kept for auto-compact: diagonal stripes, so it reads as reserved, not as used. */
-function ReserveStripes(props: { readonly widthPercent: number }) {
+function ReserveStripes(props: { readonly className?: string; readonly widthPercent?: number }) {
   return (
-    <View className="h-full" style={{ width: `${props.widthPercent}%` }}>
+    <View
+      className={props.className ?? "h-full"}
+      style={props.widthPercent === undefined ? undefined : { width: `${props.widthPercent}%` }}
+    >
       <ThemedSvg width="100%" height="100%" colorClassName="accent-icon-muted">
         <Defs>
           <Pattern id="reserve" width={4} height={4} patternUnits="userSpaceOnUse">
@@ -68,17 +72,19 @@ function BreakdownRow(props: { readonly row: ContextBreakdownRow; readonly estim
   const shownItems = row.items.slice(0, MAX_LIST_ROWS);
   const moreItems = row.moreItems + (row.items.length - shownItems.length);
   const label = rowLabel(t, row);
-  const swatch = (
-    <View
-      className={cn(
-        "size-2.5 rounded-sm",
-        row.kind === "used" && TONE_CLASS_NAME[row.tone],
-        row.kind === "buffer" && "bg-subtle-strong",
-        row.kind === "free" && "border border-foreground-muted",
-        row.kind === "deferred" && "border border-dashed border-foreground-muted",
-      )}
-    />
-  );
+  const swatch =
+    row.kind === "buffer" ? (
+      <ReserveStripes className="size-2.5 overflow-hidden rounded-sm border border-foreground-muted" />
+    ) : (
+      <View
+        className={cn(
+          "size-2.5 rounded-sm",
+          row.kind === "used" && TONE_CLASS_NAME[row.tone],
+          row.kind === "free" && "border border-foreground-muted",
+          row.kind === "deferred" && "border border-dashed border-foreground-muted",
+        )}
+      />
+    );
   const figures = (
     <>
       <Text
@@ -204,6 +210,9 @@ export function ContextBreakdownSection(props: {
               <BreakdownRow key={row.key} row={row} estimated={view.estimated} />
             ))}
           </View>
+          {view.hasEarlierHistory ? (
+            <Text className="text-xs text-foreground-muted">{breakdownEarlierHistoryLabel(t)}</Text>
+          ) : null}
           {view.mcpNotCounted ? (
             <Text className="text-xs text-foreground-muted">{breakdownMcpNotCountedLabel(t)}</Text>
           ) : null}

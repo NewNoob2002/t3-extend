@@ -36,6 +36,8 @@ function categoryLabel(t: Translator, id: ContextBreakdownCategoryId): string {
       return t("Tool calls and results");
     case "reasoning":
       return t("Reasoning");
+    case "earlier_history":
+      return t("Earlier history (not recorded)");
     case "autocompact_buffer":
       return t("Auto-compact reserve");
     case "compact_buffer":
@@ -61,7 +63,7 @@ export function breakdownFailureLabel(
     case "starting":
       return t("The agent is still starting. Try again in a few seconds.");
     case "too_large":
-      return t("This conversation's session file is too large to read.");
+      return t("The conversation's record is too long to estimate its parts.");
     case "timeout":
       return t("Reading the context took too long.");
     case "failed":
@@ -75,12 +77,18 @@ export function breakdownSourceLabel(t: Translator, estimated: boolean): string 
         "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file. Tool definitions are what is left of a request's input, and show only when the file holds the whole history.",
       )
     : t(
-        "Numbers from Claude Code. Its /context command counts tool definitions under messages; here they are listed on their own, so the parts differ and the total is the same.",
+        "Numbers from Claude Code. Its /context command counts tool definitions under messages; here they are listed on their own. On-demand rows read higher than a standalone /context because T3 sessions also load T3's own MCP tools. The total is the same.",
       );
 }
 
 export function breakdownMcpNotCountedLabel(t: Translator): string {
   return t(
     "MCP tools weren't counted, because this session has been idle. Send a message, then look again for the full number.",
+  );
+}
+
+export function breakdownEarlierHistoryLabel(t: Translator): string {
+  return t(
+    "This conversation continues an earlier one. Only the total is known for the earlier part, so it can't be split.",
   );
 }

@@ -8,6 +8,7 @@ import {
   type ContextCategoryTone,
 } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
 import {
+  breakdownEarlierHistoryLabel,
   breakdownFailureLabel,
   breakdownMcpNotCountedLabel,
   breakdownSourceLabel,
@@ -38,6 +39,11 @@ const TONE_CLASS_NAME: Readonly<Record<ContextCategoryTone, string>> = {
   slate: "bg-muted-foreground/50",
 };
 
+/** Static diagonal stripes in the text color: the room kept for auto-compact, in the bar and the legend. */
+const RESERVE_STRIPES = {
+  backgroundImage: "repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 4px)",
+} as const;
+
 function Swatch(props: { readonly row: ContextBreakdownRow }) {
   const { row } = props;
   return (
@@ -47,9 +53,10 @@ function Swatch(props: { readonly row: ContextBreakdownRow }) {
         "size-2.5 shrink-0 rounded-xs",
         row.kind === "free" && "border border-muted-foreground/50",
         row.kind === "deferred" && "border border-dashed border-muted-foreground/60",
-        row.kind === "buffer" && "border border-muted-foreground/60 bg-muted-foreground/30",
+        row.kind === "buffer" && "border border-muted-foreground/60 text-muted-foreground/70",
         row.kind === "used" && TONE_CLASS_NAME[row.tone],
       )}
+      style={row.kind === "buffer" ? RESERVE_STRIPES : undefined}
     />
   );
 }
@@ -138,6 +145,9 @@ function SourceNote(props: { readonly view: ContextBreakdownView; readonly t: Tr
   const { view, t } = props;
   return (
     <div className="flex flex-col gap-1 text-muted-foreground" data-context-breakdown-source="">
+      {view.hasEarlierHistory ? (
+        <span data-context-breakdown-earlier-note="">{breakdownEarlierHistoryLabel(t)}</span>
+      ) : null}
       {view.mcpNotCounted ? (
         <span data-context-breakdown-mcp-note="">{breakdownMcpNotCountedLabel(t)}</span>
       ) : null}
@@ -192,11 +202,7 @@ export function ContextBreakdownSection(props: {
               <span
                 aria-hidden
                 className="ms-auto h-full text-muted-foreground/70"
-                style={{
-                  width: `${view.reserve.widthPercent}%`,
-                  backgroundImage:
-                    "repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 4px)",
-                }}
+                style={{ ...RESERVE_STRIPES, width: `${view.reserve.widthPercent}%` }}
               />
             )}
           </div>

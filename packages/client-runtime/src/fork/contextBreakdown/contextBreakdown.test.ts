@@ -144,6 +144,21 @@ describe("buildContextBreakdownView", () => {
     expect(view.mcpNotCounted).toBe(false);
   });
 
+  it("flags a session whose earlier history is only a total, and counts it as used", () => {
+    const view = buildContextBreakdownView({
+      ...breakdown,
+      source: "transcript",
+      categories: [
+        { id: "skills", kind: "used", tokens: 3_000 },
+        { id: "earlier_history", kind: "used", tokens: 97_000 },
+        { id: "free_space", kind: "free", tokens: 900_000 },
+      ],
+    });
+    expect(view.hasEarlierHistory).toBe(true);
+    expect(view.segments.map((segment) => segment.id)).toEqual(["skills", "earlier_history"]);
+    expect(buildContextBreakdownView(breakdown).hasEarlierHistory).toBe(false);
+  });
+
   it("marks an estimate", () => {
     expect(
       buildContextBreakdownView({ ...breakdown, basis: "estimated", source: "transcript" }),

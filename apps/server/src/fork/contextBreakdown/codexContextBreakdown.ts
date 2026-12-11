@@ -371,13 +371,24 @@ export function createCodexRolloutReducer(options: {
     ];
     const estimatedSum = estimated.reduce((acc, [, tokens]) => acc + tokens, 0);
     const totalTokens = reported === undefined ? estimatedSum : reported.total;
+    // A file that lacks the start of its conversation holds only part of the text. Scaling that
+    // part to the whole total would pin the missing history on whatever is biggest here, so the
+    // parts stay as sized and what is left over is shown as its own row.
+    const budget = Math.max(0, totalTokens - reasoning);
+    const earlierHistory =
+      historyComplete || reported === undefined ? 0 : Math.max(0, budget - estimatedSum);
     const scaled =
       reported === undefined
         ? estimated.map(([, tokens]) => tokens)
-        : distributeTokens(
-            Math.max(0, totalTokens - reasoning),
-            estimated.map(([, tokens]) => tokens),
-          );
+        : historyComplete
+          ? distributeTokens(
+              budget,
+              estimated.map(([, tokens]) => tokens),
+            )
+          : distributeTokens(
+              Math.min(budget, estimatedSum),
+              estimated.map(([, tokens]) => tokens),
+            );
 
     const items = (part: Part) => {
       const own = pieces.flatMap((piece) =>
@@ -406,6 +417,11 @@ export function createCodexRolloutReducer(options: {
       kind: "used",
       tokens: reasoning,
     };
+    const earlierCategory: ContextBreakdownCategory = {
+      id: "earlier_history",
+      kind: "used",
+      tokens: earlierHistory,
+    };
     const used: Array<ContextBreakdownCategory> = [
       ...estimated.map(([id], index): ContextBreakdownCategory => {
         const count = counts.get(id);
@@ -417,6 +433,7 @@ export function createCodexRolloutReducer(options: {
         };
       }),
       reasoningCategory,
+      earlierCategory,
     ].filter((category) => category.tokens > 0);
 
     const maxTokens = window > 0 ? window : 0;

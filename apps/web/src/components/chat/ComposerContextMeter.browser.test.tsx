@@ -222,3 +222,73 @@ it("offers no breakdown for a provider that cannot give one", async () => {
   expect(page.getByRole("button", { name: "View breakdown" }).query()).toBeNull();
   expect(page.getByText("Cache hit rate").query()).toBeNull();
 });
+
+const codexDetails: ContextDetails = {
+  driver: "codex",
+  promptTokens: 9_000,
+  cacheReadTokens: 6_000,
+  cacheWriteTokens: null,
+  uncachedTokens: 3_000,
+  hitPercent: 66.6,
+};
+
+const renderMeter = () =>
+  render(
+    <ComposerContextMeter
+      environmentId={environmentId}
+      threadId={threadId}
+      compact={false}
+      compactBlocker={null}
+      onCompact={vi.fn()}
+    />,
+    { router: false }, // no navigation; the meter only renders popovers
+  );
+
+async function openBreakdown(screen: Awaited<ReturnType<typeof renderMeter>>) {
+  await screen.getByRole("button", { name: "Context usage 44%" }).click();
+  // The open state is remembered on the device, so an earlier test may have left it open.
+  const view = page.getByRole("button", { name: "View breakdown" });
+  if (view.query() !== null) await view.click();
+}
+
+it("says a Codex conversation is too long to break down, and still shows the total and cache", async () => {
+  setup(44);
+  state.details = codexDetails;
+  state.breakdown = { status: "error", reason: "too_large" };
+  await using screen = await renderMeter();
+  await openBreakdown(screen);
+  await expect
+    .element(page.getByText("The conversation's record is too long to estimate its parts."))
+    .toBeVisible();
+  await expect.element(page.getByText("97,807 / 272,000 tokens")).toBeVisible();
+  await expect.element(page.getByText("66.6%")).toBeVisible();
+});
+
+it("names what a continued Codex conversation's file lacks instead of spreading it over the parts", async () => {
+  setup(44);
+  state.details = codexDetails;
+  state.breakdown = {
+    status: "ready",
+    breakdown: {
+      basis: "estimated",
+      source: "transcript",
+      model: null,
+      totalTokens: 97_807,
+      maxTokens: 272_000,
+      categories: [
+        { id: "skills", kind: "used", tokens: 3_000 },
+        { id: "earlier_history", kind: "used", tokens: 94_807 },
+        { id: "free_space", kind: "free", tokens: 174_193 },
+      ],
+      memoryFiles: [],
+      skills: [],
+      agents: [],
+      mcpTools: [],
+      generatedAt: "2026-12-11T10:00:00.000Z",
+    },
+  };
+  await using screen = await renderMeter();
+  await openBreakdown(screen);
+  await expect.element(page.getByText("Earlier history (not recorded)")).toBeVisible();
+  await expect.element(page.getByText("only the total is known", { exact: false })).toBeVisible();
+});

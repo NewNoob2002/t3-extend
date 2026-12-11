@@ -15,7 +15,10 @@ export const FORK_CONTEXT_BREAKDOWN_WS_METHODS = {
 /** The most rows one list (skills, MCP tools, ...) carries; the rest are counted, not sent. */
 export const CONTEXT_BREAKDOWN_MAX_ITEMS = 300;
 
-/** `other` stands for a row a newer provider version adds. */
+/**
+ * `earlier_history` is what a continued session's file does not hold: the total minus the parts
+ * sized from the file. `other` stands for a row a newer provider version adds.
+ */
 export const ContextBreakdownCategoryId = Schema.Literals([
   "system_prompt",
   "system_tools",
@@ -29,6 +32,7 @@ export const ContextBreakdownCategoryId = Schema.Literals([
   "messages",
   "tool_calls",
   "reasoning",
+  "earlier_history",
   "autocompact_buffer",
   "compact_buffer",
   "free_space",

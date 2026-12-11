@@ -37,7 +37,7 @@ export default {
   "This agent can't break its context down.": "这个 Agent 不能拆分上下文。",
   "Could not read what the context is made of.": "没能读到上下文的组成。",
   "The agent is still starting. Try again in a few seconds.": "Agent 还在启动，几秒后再试。",
-  "This conversation's session file is too large to read.": "这段对话的会话记录太大，读不了。",
+  "The conversation's record is too long to estimate its parts.": "会话记录太长，没法估算组成。",
   "Reading the context took too long.": "读取上下文花的时间太长。",
   "System prompt": "系统提示词",
   "System tools": "系统工具",
@@ -59,8 +59,11 @@ export default {
   "And {count} more": "还有 {count} 项",
   "MCP tools weren't counted, because this session has been idle. Send a message, then look again for the full number.":
     "这次没算上 MCP 工具，因为会话闲置久了。发一条消息后再看，就是完整数字。",
-  "Numbers from Claude Code. Its /context command counts tool definitions under messages; here they are listed on their own, so the parts differ and the total is the same.":
-    "数字来自 Claude Code。它的 /context 命令把工具定义算进会话消息，这里单独列出，所以分项不同，总数一致。",
+  "Numbers from Claude Code. Its /context command counts tool definitions under messages; here they are listed on their own. On-demand rows read higher than a standalone /context because T3 sessions also load T3's own MCP tools. The total is the same.":
+    "数字来自 Claude Code。它的 /context 命令把工具定义算进会话消息，这里单独列出。按需加载的几行比单独运行 /context 多，是因为 T3 会话还注入了自己的 MCP 工具。总数一致。",
+  "Earlier history (not recorded)": "更早的历史（未记录）",
+  "This conversation continues an earlier one. Only the total is known for the earlier part, so it can't be split.":
+    "这个会话是从更早的会话接着来的，更早的部分只知道总数，拆不开。",
   "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file. Tool definitions are what is left of a request's input, and show only when the file holds the whole history.":
     "约数。总数和推理是 Codex 自己报的最近一次请求的数字；其余各项按它会话记录里内容的长度估算。工具定义是一次请求的输入减去其他内容后剩下的部分，只有会话记录里有完整历史时才显示。",
   "Not counted": "未计入",
