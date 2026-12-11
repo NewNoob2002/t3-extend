@@ -93,6 +93,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as ThreadRelationGraph from "../src/orchestration-v2/ThreadRelationGraph.ts"; // fork:
+import * as ContextBreakdown from "../src/fork/contextBreakdown/ContextBreakdown.ts"; // fork: context breakdown
 import * as PushNotifier from "../src/fork/push/PushNotifier.ts"; // fork:
 import * as PushRegistrations from "../src/fork/push/PushRegistrations.ts"; // fork:
 import * as DeviceKeysService from "../src/fork/deviceKeys/DeviceKeysService.ts"; // fork:
@@ -1314,6 +1315,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const layerUnusedServices = Layer.mergeAll(
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(ThreadRelationGraph.ThreadRelationGraph)({}), // fork: thread graph
+        Layer.mock(ContextBreakdown.ContextBreakdown)({}), // fork: context breakdown
         Layer.mock(PushNotifier.PushNotifier)({}), // fork: UnifiedPush notifications
         Layer.mock(PushRegistrations.PushRegistrations)({}), // fork: UnifiedPush notifications
         Layer.mock(DeviceKeysService.DeviceKeysService)({}), // fork: self-hosted pairing

@@ -16,6 +16,7 @@ import {
 import { FORK_PUSH_GUARDED_RPC_SCOPES } from "./forkPush.ts"; // fork: UnifiedPush registrations
 import { FORK_DEVICE_KEYS_GUARDED_RPC_SCOPES } from "./forkDeviceKeys.ts"; // fork: self-hosted pairing
 import { FORK_THEME_BACKGROUND_GUARDED_RPC_SCOPES } from "./forkThemeBackground.ts"; // fork: theme background upload
+import { FORK_CONTEXT_BREAKDOWN_GUARDED_RPC_SCOPES } from "./forkContextBreakdown.ts"; // fork: context breakdown
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -116,6 +117,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   ...FORK_PUSH_GUARDED_RPC_SCOPES, // fork: UnifiedPush registrations
   ...FORK_DEVICE_KEYS_GUARDED_RPC_SCOPES, // fork: self-hosted pairing
   ...FORK_THEME_BACKGROUND_GUARDED_RPC_SCOPES, // fork: theme background upload
+  ...FORK_CONTEXT_BREAKDOWN_GUARDED_RPC_SCOPES, // fork: context breakdown
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Moving a thread ends its work here and starts it on the linked environment.

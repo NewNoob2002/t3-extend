@@ -64,6 +64,7 @@ import {
 import { FORK_PUSH_RPCS } from "./forkPush.ts"; // fork: UnifiedPush registrations
 import { FORK_DEVICE_KEYS_RPCS } from "./forkDeviceKeys.ts"; // fork: self-hosted pairing
 import { FORK_THEME_BACKGROUND_RPCS } from "./forkThemeBackground.ts"; // fork: theme background upload
+import { FORK_CONTEXT_BREAKDOWN_RPCS } from "./forkContextBreakdown.ts"; // fork: context breakdown
 import { FORK_THREAD_RELATION_GRAPH_RPCS } from "./threadRelationGraph.ts"; // fork: thread graph
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
@@ -3049,6 +3050,7 @@ export const WsRpcGroup = RpcGroup.make(
   ...FORK_PUSH_RPCS, // fork: UnifiedPush registrations
   ...FORK_DEVICE_KEYS_RPCS, // fork: self-hosted pairing
   ...FORK_THEME_BACKGROUND_RPCS, // fork: theme background upload
+  ...FORK_CONTEXT_BREAKDOWN_RPCS, // fork: context breakdown
   ...FORK_THREAD_RELATION_GRAPH_RPCS, // fork: thread graph
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);

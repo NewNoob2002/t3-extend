@@ -40,6 +40,7 @@ import {
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
+import { claudeContextBreakdown } from "../../fork/contextBreakdown/claudeContextBreakdown.ts"; // fork: context breakdown
 import {
   type CanUseTool,
   type ElicitationRequest,
@@ -64,6 +65,7 @@ import {
   type SpawnedProcess as ClaudeSpawnedProcess,
   type SDKAssistantMessage,
   type SDKAPIRetryMessage,
+  type SDKControlGetContextUsageResponse, // fork: context breakdown
   type SDKMessage,
   type SDKRateLimitInfo,
   type SDKResultMessage,
@@ -907,6 +909,11 @@ export interface ClaudeAgentSdkQuerySession {
   }) => Effect.Effect<unknown, ClaudeAgentSdkQueryRunnerError>;
   readonly listPermissionRules: Effect.Effect<
     ReadonlyArray<ClaudePermissionRule>,
+    ClaudeAgentSdkQueryRunnerError
+  >;
+  /** fork: Claude's `/context` data, counted per category; absent where a test double has none. */
+  readonly getContextUsage?: Effect.Effect<
+    SDKControlGetContextUsageResponse,
     ClaudeAgentSdkQueryRunnerError
   >;
   readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
@@ -2342,6 +2349,11 @@ export const layerQueryRunner: Layer.Layer<
           Effect.map(({ state }) => state.rules),
           Effect.mapError((cause) => queryRunnerError(cause, "listPermissionRules")),
         ),
+        // fork: context breakdown
+        getContextUsage: Effect.tryPromise({
+          try: () => queryRuntime.getContextUsage({ detail: "full" }),
+          catch: (cause) => queryRunnerError(cause, "getContextUsage"),
+        }),
         interrupt: Effect.tryPromise({
           try: () => queryRuntime.interrupt(),
           catch: (cause) => queryRunnerError(cause, "interrupt"),
@@ -6748,9 +6760,89 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const mcpSignInKey = (nativeThreadId: string, server: string) =>
     `${nativeThreadId}\u0000${server}`;
 
+  // fork: context breakdown. With no process for the thread, a short-lived one resumes its
+  // conversation without writing to it. It never gets T3's MCP servers, so the answer leaves
+  // the MCP tools out and says so (`source: "resumed"`).
+  const idleContextBreakdown = Effect.fn("ClaudeAdapterV2.contextBreakdown")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly modelSelection: ModelSelection;
+    readonly cwd: string | null;
+  }) {
+    const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId;
+    const providerSessionId = input.providerThread.providerSessionId;
+    if (nativeThreadId === undefined || providerSessionId === null) {
+      return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+        driver: CLAUDE_PROVIDER,
+        detail: "This thread has no Claude conversation to read.",
+      });
+    }
+    const catalog = yield* loadModelCatalog;
+    const options: ClaudeAgentSdkQueryOptions = {
+      ...makeClaudeQueryOptions({
+        modelSelection: input.modelSelection,
+        modelCatalog: catalog,
+        nativeThreadId,
+        resume: true,
+        cwd: input.cwd,
+        attachmentsDir,
+        settings: adapterOptions.settings,
+        environment: adapterOptions.environment,
+      }),
+      persistSession: false,
+    };
+    const openQueryRuntime = queryRunner.open({
+      threadId: input.threadId,
+      providerSessionId,
+      options,
+    });
+    const usage = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* Effect.acquireRelease(
+          adapterOptions.installationGate === undefined
+            ? openQueryRuntime
+            : adapterOptions.installationGate.execute(adapterOptions.instanceId, openQueryRuntime),
+          (opened) => opened.close.pipe(Effect.ignore),
+        );
+        if (session.getContextUsage === undefined) {
+          return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+            driver: CLAUDE_PROVIDER,
+            detail: "This Claude process cannot report its context.",
+          });
+        }
+        // The CLI answers control requests while its output is being read.
+        yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+        return yield* session.getContextUsage.pipe(
+          Effect.timeoutOrElse({
+            duration: "90 seconds",
+            orElse: () =>
+              Effect.fail(
+                new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CLAUDE_PROVIDER,
+                  detail: "Claude took too long to report its context.",
+                }),
+              ),
+          }),
+        );
+      }),
+    ).pipe(
+      Effect.mapError((cause) =>
+        Predicate.isTagged(cause, "ProviderAdapterProtocolError")
+          ? (cause as ProviderAdapter.ProviderAdapterProtocolError)
+          : new ProviderAdapter.ProviderAdapterProtocolError({
+              driver: CLAUDE_PROVIDER,
+              detail: "Failed to read Claude's context.",
+              cause,
+            }),
+      ),
+    );
+    return claudeContextBreakdown(usage, "resumed", DateTime.formatIso(yield* DateTime.now));
+  });
+
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
     driver: CLAUDE_PROVIDER,
+    contextBreakdown: idleContextBreakdown, // fork: context breakdown
     getCapabilities: Effect.fn("ClaudeAdapterV2.getCapabilities")(function () {
       return Effect.succeed(ClaudeProviderCapabilitiesV2);
     }),
@@ -16578,6 +16670,26 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 Effect.logWarning("orchestration-v2.claude-live-selection-failed", { cause }),
               ),
             );
+          }),
+          // fork: context breakdown
+          contextBreakdown: Effect.fn("ClaudeAdapterV2.sessionContextBreakdown")(function* ({
+            providerThread,
+          }) {
+            const live = Option.getOrUndefined(
+              yield* liveQueryForThread(providerThread).pipe(Effect.option),
+            );
+            if (live?.query.getContextUsage === undefined || !live.receivedInit) return undefined;
+            const usage = yield* live.query.getContextUsage.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: CLAUDE_PROVIDER,
+                    detail: "Failed to read Claude's context.",
+                    cause,
+                  }),
+              ),
+            );
+            return claudeContextBreakdown(usage, "live", DateTime.formatIso(yield* DateTime.now));
           }),
           applyThreadTitle: Effect.fn("ClaudeAdapterV2.applyThreadTitle")(function* ({
             providerThread,
