@@ -233,6 +233,11 @@ export const THEME_CSS_HOOKS = [
   },
   { selector: "[data-chat-tab-title]", styles: "a tab's title text" },
   {
+    selector: "[data-chat-tab-status]",
+    styles:
+      'the conversation\'s status icon at the left of a tab, inside [data-chat-tab], the same icon and color as the sidebar row; absent while the conversation is idle; its color is the text color of the [role="img"] box inside it, so set size, margin or a ring there and leave color alone',
+  },
+  {
     selector: "[data-chat-tiles]",
     styles: "the tiled view of conversations, a scroller holding the grid",
   },
