@@ -75,8 +75,8 @@ const CSS = `:root {
 }
 [data-slot="composer-host"]:focus-within { outline: 1px dashed #ffd27a; outline-offset: 2px; }
 
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
   border: 1px solid var(--t3x-bp-ink) !important;
   box-shadow: 0 0 0 4px #173d72, 0 0 0 5px var(--t3x-bp-line) !important;
 }

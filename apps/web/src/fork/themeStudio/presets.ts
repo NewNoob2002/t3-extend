@@ -7,6 +7,7 @@ import { BROADSHEET_SEED } from "./presetStyles/broadsheet";
 import { DOCS_SEED } from "./presetStyles/docs";
 import { EDITOR_SEED } from "./presetStyles/editor";
 import { GITHUB_SEED } from "./presetStyles/github";
+import { ISLAND_SEED } from "./presetStyles/island";
 import { MOCHI_SEED } from "./presetStyles/mochi";
 import { NORD_SEED } from "./presetStyles/nord";
 import { OMP_SEED } from "./presetStyles/omp";
@@ -17,6 +18,7 @@ import { MANUSCRIPT_SEED } from "./presetStyles/manuscript";
 import { NEON_SEED } from "./presetStyles/neon";
 import { QUIET_SEED } from "./presetStyles/quiet";
 import { RETRO_SEED } from "./presetStyles/retro";
+import { SKETCHBOOK_SEED } from "./presetStyles/sketchbook";
 import { SWISS_SEED } from "./presetStyles/swiss";
 
 // fork: presets for the theme studio. They are data only; themePalette.ts builds the palettes.
@@ -160,7 +162,7 @@ body, button, input, textarea, select {
 [data-thread-item][data-active="true"], [data-thread-item][aria-current="page"] { border-left: 2px solid var(--term-green); }
 
 [data-slot="button"] { text-transform: lowercase; }
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"] { border: 1px solid var(--term-green) !important; }
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"], [data-slot="combobox-surface"] { border: 1px solid var(--term-green) !important; }
 
 [data-workspace-area="conversation"] {
   background-image: repeating-linear-gradient(0deg, rgba(62, 226, 122, 0.018) 0 1px, transparent 1px 3px);
@@ -216,5 +218,7 @@ export const THEME_PRESET_SEEDS: ReadonlyArray<ThemePresetSeed> = [
   GITHUB_SEED,
   NORD_SEED,
   MOCHI_SEED,
+  SKETCHBOOK_SEED,
+  ISLAND_SEED,
   OMP_SEED,
 ];

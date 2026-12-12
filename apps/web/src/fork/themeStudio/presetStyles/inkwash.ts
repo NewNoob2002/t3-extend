@@ -71,8 +71,8 @@ const CSS = `:root { --t3x-ink: #1d1b18; --t3x-ink-soft: #5e5849; --t3x-paper: #
   box-shadow: none !important;
 }
 [data-slot="button"] { border-radius: 2px; }
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"] {
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"] {
   border: 1px solid rgba(29, 27, 24, 0.55) !important;
   border-radius: 2px !important;
   box-shadow: 0 6px 18px rgba(29, 27, 24, 0.14) !important;

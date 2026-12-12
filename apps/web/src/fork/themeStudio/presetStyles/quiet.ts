@@ -63,8 +63,8 @@ const CSS = `:root {
   border-radius: 0 !important;
   box-shadow: none !important;
 }
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"] {
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"] {
   border: 1px solid var(--t3x-q-rule) !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08) !important;
 }

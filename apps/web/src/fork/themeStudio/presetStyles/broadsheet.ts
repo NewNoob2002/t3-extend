@@ -108,8 +108,8 @@ const CSS = `:root {
 }
 .composer-tiptap { font-style: italic; }
 
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"] {
   border: 1px solid var(--t3x-ink) !important;
   box-shadow: 3px 3px 0 var(--t3x-ink) !important;
 }

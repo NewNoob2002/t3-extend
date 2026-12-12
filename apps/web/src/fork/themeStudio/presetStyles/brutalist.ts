@@ -67,8 +67,8 @@ const CSS = `:root { --t3x-yellow: #ffe500; --t3x-pink: #ff5ca8; --t3x-mint: #7c
   font-weight: 700;
 }
 [data-slot="button"]:not(:disabled):hover { box-shadow: 3px 3px 0 #000; transform: translate(-1px, -1px); }
-[data-slot="dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
-[data-slot="select-popup"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"],
+[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="popover-popup"], [data-slot="menu-popup"],
+[data-slot="select-popup"], [data-slot="combobox-surface"], [data-slot="alert-dialog-popup"], [data-slot="toast-popup"],
 [data-slot="tooltip-popup"] {
   border: 3px solid #000 !important;
   border-radius: 0 !important;
