@@ -632,7 +632,7 @@ if (hasBash) {
       assert.equal(off.status, 0, off.stderr);
       assert.equal(NodeFS.existsSync(join(dir, "ntfy-id")), false, "the container is gone");
       assert.equal(calls(off, /--profile ntfy rm -sf ntfy$/).length, 1);
-      assert.doesNotMatch(off.calls.join("\\n"), /down|volume|rm .*-v/);
+      assert.deepEqual(calls(off, / (?:down|volume|--volumes)\b| rm\b.* -[a-z]*v/), []);
       assert.doesNotMatch(confFile(off, "ntfy.caddy"), /reverse_proxy/);
       assert.equal(reloads(off).length, 1);
       assert.match(off.stdout, /数据卷 ntfy_data 和 ntfy_cache 保留/);
