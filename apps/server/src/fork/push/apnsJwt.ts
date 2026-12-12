@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Signing uses node:crypto; Effect has no ES256 primitive.
+// oxlint-disable effecttsgo/node-builtin-import -- Signing uses node:crypto; Effect has no ES256 primitive.
 import * as NodeCrypto from "node:crypto";
 
 import type { ApnsCredentials } from "./apnsConfig.ts";

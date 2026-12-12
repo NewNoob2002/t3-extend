@@ -1,10 +1,5 @@
-// @effect-diagnostics globalTimers:off -- The scheduler takes its timers from the caller.
-// fork: desktop pet. The orb's little bit of life, for a pack that ships an orb animation: it
-// rests on the strip's first cell (eyes open) and now and then plays the rest of the strip once,
-// which is the blink, before resting again. Whatever the pet's state, the orb plays only this;
-// the ring and the badge carry the state. Between two plays it has one timer set and draws
-// nothing, so an orb costs next to nothing; stopped, or under reduced motion, it has no timer at
-// all.
+// fork: the ring and badge show state, so the orb only blinks. One timer runs between
+// blinks, and reduced motion leaves the orb on its first frame with no timer.
 
 export interface OrbLifeHost {
   /** Draws one cell of the strip. */

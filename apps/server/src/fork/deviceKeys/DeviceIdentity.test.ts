@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- File modes are the point of the permissions test.
+// oxlint-disable effecttsgo/node-builtin-import -- File modes are the point of the permissions test.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

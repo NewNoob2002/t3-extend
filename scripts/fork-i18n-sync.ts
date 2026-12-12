@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot maintainer script; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot maintainer script; synchronous Node APIs keep it small.
 // fork: keeps upstream's GT catalogs in step with T3 Extend's source. Run after every upstream sync,
 // once conflicts in apps/*/src/i18n/translations are resolved by taking upstream's side.
 //

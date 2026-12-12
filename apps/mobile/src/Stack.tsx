@@ -84,6 +84,7 @@ import {
 } from "./features/threads/ThreadRouteScreen";
 import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
+import { WelcomeRouteScreen } from "./features/connection/WelcomeRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import {
@@ -137,7 +138,10 @@ import {
   ScheduledTaskThreadPickerRouteScreen,
 } from "./features/settings/ScheduledTaskPickerScreens";
 import { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
-import { SettingsVoiceRouteScreen } from "./features/settings/SettingsVoiceRouteScreen";
+import {
+  SettingsVoiceAdvancedRouteScreen,
+  SettingsVoiceRouteScreen,
+} from "./features/settings/SettingsVoiceRouteScreen";
 import { SettingsVoiceModelsRouteScreen } from "./features/settings/SettingsVoiceModelsRouteScreen";
 import {
   SettingsOpenSourceLicenseRouteScreen,
@@ -203,6 +207,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProjectOverview: msg("Projects"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
+  SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
@@ -373,6 +378,11 @@ const SETTINGS_SCREENS = {
   SettingsVoice: createNativeStackScreen({
     screen: SettingsVoiceRouteScreen,
     linking: { path: "settings/voice", alias: ["settings/microphone"] },
+    options: settingsPage(),
+  }),
+  SettingsVoiceAdvanced: createNativeStackScreen({
+    screen: SettingsVoiceAdvancedRouteScreen,
+    linking: "settings/voice/advanced",
     options: settingsPage(),
   }),
   SettingsVoiceModels: createNativeStackScreen({
@@ -881,6 +891,14 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: sheetRoute({ detent: 0.55, maxDetent: 0.7, androidFit: true }),
     }),
     ...SETTINGS_SCREENS,
+    Welcome: createNativeStackScreen({
+      screen: WelcomeRouteScreen,
+      options: {
+        ...immersiveRoute({ fullWidth: true }),
+        animation: "none",
+        statusBarStyle: "light",
+      },
+    }),
     ConnectOnboarding: createNativeStackScreen({
       screen: ConnectOnboardingRouteScreen,
       linking: "connect-onboarding",
@@ -899,7 +917,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ConnectionsNewRouteScreen,
       // fork: `<scheme>://pair?pairingUrl=…`, the App link the CLI prints, opens the same form.
       linking: { path: "connections/new", alias: ["pair"] },
-      options: sheetRoute({ detent: 0.55, maxDetent: 0.7 }),
+      options: ({ route }) =>
+        route.params?.mode === "direct"
+          ? sheetRoute({ detent: "full" })
+          : sheetRoute({ detent: 0.55, maxDetent: 0.7 }),
     }),
     NotFound: createNativeStackScreen({
       screen: NotFoundScreen,

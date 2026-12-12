@@ -1,5 +1,5 @@
 // `t3x devices` as a process on a temp home: the state directory is opened in-process, no server runs.
-// @effect-diagnostics nodeBuiltinImport:off -- Subprocess and the files it leaves behind.
+// oxlint-disable effecttsgo/node-builtin-import -- Subprocess and the files it leaves behind.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

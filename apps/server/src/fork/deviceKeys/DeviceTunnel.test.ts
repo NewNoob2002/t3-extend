@@ -2,7 +2,7 @@
 // sentence makes it do, the back-off and rotation clock, and what happens when the computer leaves.
 // Virtual time is the TestClock; the fake is a real subprocess, so every wait is on an event
 // (a status change), never on the clock.
-// @effect-diagnostics nodeBuiltinImport:off -- Real files and a real child process.
+// oxlint-disable effecttsgo/node-builtin-import -- Real files and a real child process.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -103,10 +103,9 @@ const arrange = Effect.fn("arrange")(function* (input: {
   );
   yield* Deferred.await(subscribed);
   const until = (
-    label: string,
     predicate: (status: DeviceTunnelStatus) => boolean,
   ): Effect.Effect<DeviceTunnelStatus> =>
-    Queue.take(queue).pipe(Effect.filterOrElse(predicate, () => until(label, predicate)));
+    Queue.take(queue).pipe(Effect.filterOrElse(predicate, () => until(predicate)));
 
   const join = joinThisComputer().pipe(Effect.provideContext(context));
   const ticketOf = (record: { readonly config: string }) =>
@@ -135,7 +134,7 @@ type Arranged = Effect.Success<ReturnType<typeof arrange>>;
 const afterBackoff = (arranged: Arranged, seconds: number) =>
   Effect.gen(function* () {
     const spawned = arranged.fake.records().length;
-    yield* arranged.until("the tunnel to stop", stopped);
+    yield* arranged.until(stopped);
     yield* TestClock.adjust(Duration.millis(seconds * 1000 - 1));
     // One millisecond short of the delay: nothing has been started.
     assert.equal(arranged.fake.records().length, spawned, `no restart ${seconds}s - 1ms in`);
@@ -148,7 +147,7 @@ describe("the frpc process", () => {
       Effect.gen(function* () {
         const t = yield* arrange({ control: { version: FRP_VERSION, scripts: [[CONNECTED]] } });
         yield* t.join;
-        yield* t.until("connected", connected);
+        yield* t.until(connected);
 
         const [record] = t.fake.records();
         assert.isDefined(record);
@@ -214,7 +213,7 @@ describe("the frpc process", () => {
             env: { T3X_TEST_TICKET_LIFETIME_SECONDS: value },
           });
           yield* t.join;
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           const payload = decodeJws(t.ticketOf(t.fake.records()[0] ?? { config: "" })).payload;
           return Number(payload.exp) - Number(payload.iat);
         });
@@ -234,7 +233,7 @@ describe("the frpc process", () => {
           trustedCaFile: "/tmp/test-ca/root.crt",
         });
         yield* t.join;
-        yield* t.until("connected", connected);
+        yield* t.until(connected);
         assert.include(
           t.fake.records()[0]?.config ?? "",
           'transport.tls.trustedCaFile = "/tmp/test-ca/root.crt"',
@@ -267,10 +266,10 @@ describe("the frpc process", () => {
           yield* t.join;
           const delays = [1, 2, 4, 8, 16, 32, 60, 60];
           for (const delay of delays) {
-            yield* t.until("connected", connected);
+            yield* t.until(connected);
             yield* afterBackoff(t, delay);
           }
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
 
           const records = t.fake.records();
           assert.equal(records.length, 9);
@@ -292,11 +291,11 @@ describe("the frpc process", () => {
       Effect.gen(function* () {
         const t = yield* arrange({ control: { version: FRP_VERSION, scripts: [[CONNECTED]] } });
         yield* t.join;
-        yield* t.until("connected", connected);
+        yield* t.until(connected);
         yield* TestClock.adjust(Duration.millis(12 * 3600 * 1000 - 1));
         assert.equal(t.fake.records().length, 1);
         yield* TestClock.adjust(Duration.millis(1));
-        yield* t.until("connected again", connected);
+        yield* t.until(connected);
         const [first, second] = t.fake.records();
         const iat = (record: typeof first) =>
           Number(decodeJws(t.ticketOf(record ?? { config: "" })).payload.iat);
@@ -325,7 +324,7 @@ describe("status.json", () => {
           const first = read();
           assert.equal(first.updatedAt, NOW_MS);
           yield* t.join;
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           const connectedAt = read();
           assert.equal(connectedAt.status, "connected");
           assert.equal(connectedAt.serverPid, process.pid);
@@ -362,9 +361,7 @@ describe("status.json", () => {
             },
           });
           yield* t.join;
-          const shown = yield* t.until("an unknown rejection", (status) =>
-            (status.lastError ?? "").startsWith("frpc:"),
-          );
+          const shown = yield* t.until((status) => (status.lastError ?? "").startsWith("frpc:"));
           const ticket = t.ticketOf(t.fake.records()[0] ?? { config: "" });
           assert.notEqual(ticket, "");
           assert.notInclude(shown.lastError ?? "", ticket);
@@ -396,9 +393,9 @@ describe("what a rejection makes it do", () => {
           },
         });
         yield* t.join;
-        yield* t.until("connected", connected);
+        yield* t.until(connected);
         yield* afterBackoff(t, 1);
-        yield* t.until("connected", connected);
+        yield* t.until(connected);
         assert.equal(t.fake.records().length, 2, "bad-ticket restarted it once; busy did nothing");
       }),
     ),
@@ -416,13 +413,13 @@ describe("what a rejection makes it do", () => {
             },
           });
           yield* t.join;
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           const pid = t.fake.records()[0]?.pid ?? 0;
           assert.isTrue(NodeFS.existsSync(t.configFile));
 
           t.registry.state.forgetCaller = true;
           process.kill(pid, "SIGUSR1");
-          yield* t.until("disabled", (status) => status.status === "disabled");
+          yield* t.until((status) => status.status === "disabled");
 
           assert.equal((yield* t.directory.status).state, "removed");
           assert.isFalse(aliveCheck(pid), "frpc is gone");
@@ -453,13 +450,13 @@ describe("what a rejection makes it do", () => {
             },
           });
           yield* t.join;
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           const listings = t.registry.callsTo("listDevices");
           const pid = t.fake.records()[0]?.pid ?? 0;
           process.kill(pid, "SIGUSR1");
           // The bad-ticket line after it is the positive control: one restart, and only one.
           yield* afterBackoff(t, 1);
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
 
           assert.equal(t.fake.records().length, 2);
           assert.equal(t.registry.callsTo("listDevices"), listings + 1);
@@ -498,11 +495,11 @@ describe("what a rejection makes it do", () => {
             },
           });
           yield* t.join;
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           const listings = t.registry.callsTo("listDevices");
           process.kill(t.fake.records()[0]?.pid ?? 0, "SIGUSR1");
           yield* afterBackoff(t, 1);
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
 
           assert.equal(t.fake.records().length, 2, "only the control restarted it");
           assert.equal(t.registry.callsTo("listDevices"), listings, "nothing asked the registry");
@@ -556,7 +553,7 @@ describe("membership and the binary", () => {
           const file = `${t.config.stateDir}/${DEVICE_PUBLIC_URL_FILE}`;
           assert.isFalse(NodeFS.existsSync(file));
           yield* t.join;
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           assert.equal(
             NodeFS.readFileSync(file, "utf8"),
             JSON.stringify({ url: "https://studio.t3.example.test" }),
@@ -565,7 +562,7 @@ describe("membership and the binary", () => {
           assert.isTrue(aliveCheck(pid));
 
           yield* t.service.leave;
-          yield* t.until("disabled", (status) => status.status === "disabled");
+          yield* t.until((status) => status.status === "disabled");
 
           assert.isFalse(NodeFS.existsSync(file));
           assert.isFalse(NodeFS.existsSync(t.configFile));
@@ -584,7 +581,7 @@ describe("membership and the binary", () => {
             offerFake: false,
           });
           yield* t.join;
-          const failed = yield* t.until("an error", (status) => status.status === "error");
+          const failed = yield* t.until((status) => status.status === "error");
           assert.include(failed.lastError ?? "", "t3x devices tunnel install");
           assert.equal(t.fake.records().length, 0);
 
@@ -592,7 +589,7 @@ describe("membership and the binary", () => {
           NodeFS.mkdirSync(NodePath.dirname(home), { recursive: true });
           NodeFS.symlinkSync(t.fake.path, home);
           yield* TestClock.adjust(Duration.seconds(1));
-          yield* t.until("connected", connected);
+          yield* t.until(connected);
           assert.equal(t.fake.records().length, 1);
         }),
       ),
@@ -603,7 +600,7 @@ describe("membership and the binary", () => {
       Effect.gen(function* () {
         const t = yield* arrange({ control: { version: "0.70.0", scripts: [[CONNECTED]] } });
         yield* t.join;
-        const failed = yield* t.until("an error", (status) => status.status === "error");
+        const failed = yield* t.until((status) => status.status === "error");
         assert.include(failed.lastError ?? "", "0.70.0");
         assert.equal(t.fake.records().length, 0);
       }),

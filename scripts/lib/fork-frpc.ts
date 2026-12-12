@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - build tooling around the shared pinned download.
+// oxlint-disable effecttsgo/node-builtin-import -- build tooling around the shared pinned download.
 // T3 Extend: the pinned frpc for this machine, for the packaging script and the end-to-end script.
 // The release archive is cached in `release/fork-cache/` (gitignored, this fork's alone) and used only
 // if its bytes hash to the SHA-256 pinned in forkFrp.ts at that moment; frpc is unpacked from it anew on
@@ -25,7 +25,7 @@ async function requireVersion(filePath: string): Promise<void> {
 /** Where a downloaded frpc is kept between runs. */
 export const frpcCacheDirectory = (
   platform = HostProcess.Platform.defaultValue(),
-  arch = HostProcess.Architecture.defaultValue(),
+  arch: string = HostProcess.Architecture.defaultValue(),
 ): string =>
   NodePath.join(repoRoot, "release/fork-cache/frp", `v${FRP_VERSION}`, `${platform}-${arch}`);
 

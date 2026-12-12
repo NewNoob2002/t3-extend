@@ -10,7 +10,10 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
-import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
+import {
+  resolveScopedNewThreadProjectRef,
+  shouldCreateNewThreadInCurrentProject,
+} from "../components/Sidebar.logic";
 import {
   createNewThreadHandler,
   readLastUsedProjectKey,
@@ -19,10 +22,18 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
+import { readSidebarEnvironmentScope } from "../components/sidebar/environmentScope"; // fork: environment scope
+import {
+  pickableProjectGroups,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import {
+  buildSidebarProjectSnapshots,
+  resolveSidebarProjectScopeKeys,
+} from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -143,7 +154,33 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        // fork: a machine filter only narrows browsing, just as for the sidebar button.
+        if (readSidebarEnvironmentScope() !== null) {
+          claim(event);
+          openCommandPalette({ open: "new-thread-in" });
+          return;
+        }
         const groups = readProjectGroups();
+        const settings = getClientSettings();
+        const scopeKeys = resolveSidebarProjectScopeKeys({
+          groups,
+          keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+          settings: selectProjectGroupingSettings(settings),
+        });
+        const { activeThread, activeDraftThread } = readThreadContext();
+        const scopedProjectRef = resolveScopedNewThreadProjectRef({
+          shiftKey: false,
+          // The folder sidebar's header button always opens the picker.
+          scopedProjectGroups: settings.boringSidebarEnabled
+            ? []
+            : pickableProjectGroups(groups).filter((group) => scopeKeys.includes(group.projectKey)),
+          viewed: activeThread ?? activeDraftThread,
+        });
+        if (scopedProjectRef) {
+          claim(event);
+          void openNewThreadAsPicked(() => handleNewThread(scopedProjectRef)); // fork: chat tabs
+          return;
+        }
         if (
           !shouldCreateNewThreadInCurrentProject(
             false,
@@ -204,6 +241,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
             : false,
           rightPanelOpen: isRightPanelOpen(threadRef),
           previewOpen: readPreviewOpen(),
+          draftThreadRoute: readRouteTarget()?.kind === "draft",
         };
       },
       onKeyDown: (event) => {

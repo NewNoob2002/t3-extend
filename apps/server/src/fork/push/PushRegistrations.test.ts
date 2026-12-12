@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The test generates a receiver key pair.
+// oxlint-disable effecttsgo/node-builtin-import -- The test generates a receiver key pair.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";

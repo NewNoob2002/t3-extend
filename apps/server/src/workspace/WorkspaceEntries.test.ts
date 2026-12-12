@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The symlink fixtures exercise native directory entries.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { FileFinder } from "@ff-labs/fff-node";
@@ -644,8 +644,8 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         for (const { directoryPath, ignored, except } of [
           { directoryPath: "node_modules", ignored: true, except: [] },
           { directoryPath: "dist", ignored: true, except: ["dist/kept.js", "dist/vendored"] },
-          // git reads `[id]/page.tsx` as a pathspec, which matches the tracked `i/page.tsx`.
-          { directoryPath: "[id]", ignored: true, except: ["[id]/page.tsx"] },
+          // A tracked i/page.tsx must not count as a tracked file in the literal [id] folder.
+          { directoryPath: "[id]", ignored: true, except: [] },
           { directoryPath: "src", ignored: false, except: ["src/bundle.map"] },
           ...(platform !== "win32"
             ? [
@@ -846,6 +846,24 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(paths).not.toContain("configured-excluded.txt");
         expect(paths.some((entryPath) => entryPath.startsWith(".convex/"))).toBe(false);
         expect(paths.some((entryPath) => entryPath.startsWith("convex/"))).toBe(false);
+      }),
+    );
+
+    it.effect("excludes the .git file of a linked worktree or submodule", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTempDir({ prefix: "t3code-workspace-gitfile-" });
+        const gitDirs = yield* makeTempDir({ prefix: "t3code-workspace-gitdirs-" });
+        yield* git(cwd, ["init", `--separate-git-dir=${gitDirs}/root`]);
+        yield* git(cwd, ["init", `--separate-git-dir=${gitDirs}/sub`, "vendor/sub"]);
+        yield* writeTextFile(cwd, ".gitmodules", "");
+        yield* writeTextFile(cwd, "vendor/sub/lib.ts", "export {};");
+
+        const result = yield* searchWorkspaceEntries({ cwd, query: "git", limit: 100 });
+        const paths = result.entries.map((entry) => entry.path);
+
+        expect(paths).toContain(".gitmodules");
+        expect(paths).not.toContain(".git");
+        expect(paths).not.toContain("vendor/sub/.git");
       }),
     );
 

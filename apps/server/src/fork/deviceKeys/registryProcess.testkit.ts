@@ -1,6 +1,6 @@
 // The real 8.1 registry (`infra/self-host/registry/server.mjs`) as a subprocess on loopback ports and a
 // temp data directory, plus an HttpClient that sends the `https://` registry origin to that port.
-// @effect-diagnostics nodeBuiltinImport:off -- Subprocess, temp files and loopback sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Subprocess, temp files and loopback sockets.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

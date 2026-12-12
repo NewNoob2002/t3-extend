@@ -81,10 +81,8 @@ const make = Effect.gen(function* () {
   const list = fs.readFileString(filePath).pipe(
     Effect.map(parsePublicUrlsDocument),
     Effect.orElseSucceed((): ReadonlyArray<string> => []),
-    Effect.flatMap((saved) =>
-      Effect.map(readDevice, (device) =>
-        normalizePublicUrls([...fromEnvironment, ...saved, ...device]),
-      ),
+    Effect.zipWith(readDevice, (saved, device) =>
+      normalizePublicUrls([...fromEnvironment, ...saved, ...device]),
     ),
     Effect.withSpan("PublicUrls.list"),
   );

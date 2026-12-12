@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off globalFetch:off - a test driver around real processes and sockets.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- a test driver around real processes and sockets.
 // T3 Extend self-host end-to-end: shared helpers. Waiting is on events (process output, RPC
 // snapshots); `until` is for the few states that raise none and always has a total time limit.
 import * as NodeChildProcess from "node:child_process";
@@ -14,7 +14,7 @@ export const say = (message: string): void => {
   process.stdout.write(`${new Date().toISOString().slice(11, 23)} ${message}\n`);
 };
 
-// @effect-diagnostics-next-line extendsNativeError:off - fork: e2e script, runs without an Effect runtime.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- fork: e2e script, runs without an Effect runtime.
 export class E2eFailure extends Error {
   constructor(message: string) {
     super(message);

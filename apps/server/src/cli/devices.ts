@@ -1,6 +1,5 @@
 // fork: `t3x devices`, the headless face of the device-key service. Like `t3 auth`, it opens the
 // state directory in-process, so owning the files is the permission; no HTTP and no session.
-// @effect-diagnostics nodeBuiltinImport:off -- The computer's host name is its default device name.
 import * as NodeOS from "node:os";
 
 import { DeviceKeysError } from "@t3tools/contracts";

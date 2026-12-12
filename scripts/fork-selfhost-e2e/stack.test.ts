@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the work directory the stack writes its files into.
+// oxlint-disable effecttsgo/node-builtin-import -- the work directory the stack writes its files into.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

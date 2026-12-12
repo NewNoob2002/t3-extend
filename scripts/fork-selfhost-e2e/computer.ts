@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - real server processes on temporary homes.
+// oxlint-disable effecttsgo/node-builtin-import -- real server processes on temporary homes.
 // One "computer": this checkout's server on its own home and free port, started the way the desktop
 // app starts it (bootstrap credential on fd 3), with an owner session got through the real
 // POST /oauth/token. Nothing here knows about ~/.t3 or the fork's real home.

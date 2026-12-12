@@ -1,5 +1,5 @@
 // A T3 home on disk as a join leaves it: device key, membership, device list and environment id.
-// @effect-diagnostics nodeBuiltinImport:off -- Temp directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Temp directories.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

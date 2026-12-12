@@ -1,7 +1,7 @@
 // An HTTP server with the production routes a device touches (`/oauth/token`, `/oauth/t3x-device`,
 // `/api/auth/*`), real session storage and the real DeviceDirectory/DeviceKeysService, over a fake
 // registry. Time is the TestClock: tests set it, then sign everything from it.
-// @effect-diagnostics nodeBuiltinImport:off -- Real loopback sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Real loopback sockets.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 

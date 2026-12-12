@@ -1,5 +1,5 @@
 import { pickOpensNewTab } from "./chatTabs.logic";
-import { cancelNewChatTabRequest, readChatTabOpenMode, requestNewChatTab } from "./chatTabsProbes";
+import { readChatTabOpenMode, requestNewChatTab } from "./chatTabsProbes";
 
 /**
  * Runs `open`, which starts a new conversation, so that the conversation takes a tab of its own
@@ -8,11 +8,12 @@ import { cancelNewChatTabRequest, readChatTabOpenMode, requestNewChatTab } from 
  * dropped a couple of frames after `open` ends.
  */
 export async function openInNewChatTab<T>(open: () => Promise<T>): Promise<T> {
-  requestNewChatTab();
+  const cancel = requestNewChatTab();
+  if (!cancel) return open();
   try {
     return await open();
   } finally {
-    requestAnimationFrame(() => requestAnimationFrame(cancelNewChatTabRequest));
+    requestAnimationFrame(() => requestAnimationFrame(cancel));
   }
 }
 

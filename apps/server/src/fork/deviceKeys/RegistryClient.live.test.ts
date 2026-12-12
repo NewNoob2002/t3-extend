@@ -1,6 +1,6 @@
 // The computer's side of the protocol against the real registry process: the signing, the Content-Length
 // rule, the pinned registry, and what a removal looks like from both ends.
-// @effect-diagnostics nodeBuiltinImport:off -- A raw chunked request, which no HTTP client will send.
+// oxlint-disable effecttsgo/node-builtin-import -- A raw chunked request, which no HTTP client will send.
 import * as NodeHttp from "node:http";
 
 import {

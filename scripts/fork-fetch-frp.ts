@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a command-line wrapper around the shared download.
 // T3 Extend: download the pinned frpc for a platform, check its SHA-256, and put it in a directory.
 // The packaging script uses this to bundle frpc; `t3x devices tunnel install` does the same on a headless machine.
 //   node scripts/fork-fetch-frp.ts --output-dir <dir> [--platform darwin] [--arch arm64] [--base-url <mirror>]

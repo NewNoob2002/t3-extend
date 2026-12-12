@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnv:off - A dependency-free step of the release workflow: it runs before any install.
+// oxlint-disable effecttsgo/node-builtin-import -- A dependency-free step of the release workflow: it runs before any install.
 // T3 Extend: decide what fork-release.yml publishes. See FORK.md "打包与签名".
 //
 // Versions: `<upstream>-<fork>`, like `0.1.11-1.0`. The first half is the upstream release the

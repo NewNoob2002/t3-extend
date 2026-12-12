@@ -1,9 +1,5 @@
-// @effect-diagnostics globalTimers:off -- The controller is plain code behind a host port; the Electron host owns the real timers.
-// fork: desktop pet. Decides where the pet window is and which form (pet or orb) it shows. One
-// window carries both forms: a second renderer process costs hundreds of megabytes, and with
-// click-through already in place a swap is only a resize around the same bottom center. It talks
-// to the window through a small port, so the rules (mode changes, anchoring, drag, edge docking,
-// the stroll) are tested with fakes; the Electron adapter lives in DesktopPet.ts.
+// fork: a single renderer holds the pet and its orb to avoid the cost of a second window.
+// Both forms share a bottom-center anchor when resized.
 import {
   clampPetScale,
   type PetResizeGrab,

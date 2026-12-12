@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- parseEnv is the parser the service uses for the same file.
 import * as NodeUtil from "node:util";
 
 // fork: the background service reads `<T3 home>/service.env`; the app's own backend must see the

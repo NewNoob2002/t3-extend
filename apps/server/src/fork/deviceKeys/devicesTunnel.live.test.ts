@@ -1,6 +1,6 @@
 // `t3x devices tunnel` as a process on a temp home: where frpc is looked for, what status says,
 // and that a download that does not match the pinned SHA-256 installs nothing.
-// @effect-diagnostics nodeBuiltinImport:off -- Subprocess, files, a local HTTP server.
+// oxlint-disable effecttsgo/node-builtin-import -- Subprocess, files, a local HTTP server.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -74,7 +74,7 @@ describe("t3x devices tunnel", () => {
         const old = yield* makeFakeFrpc({ version: "0.70.0", scripts: [] });
 
         const onPathOnly = yield* status(baseDir, {
-          // @effect-diagnostics-next-line processEnvInEffect:off - fork: the real CLI under test inherits the host PATH; a test fixture.
+          // oxlint-disable-next-line effecttsgo/process-env-in-effect -- fork: the real CLI under test inherits the host PATH; a test fixture.
           PATH: `${good.dir}${NodePath.delimiter}${process.env.PATH ?? ""}`,
         });
         assert.equal(onPathOnly.frpc.ok, false);

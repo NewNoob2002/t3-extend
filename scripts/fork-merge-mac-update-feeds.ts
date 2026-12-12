@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A dependency-free step of the release workflow.
+// oxlint-disable effecttsgo/node-builtin-import -- A dependency-free step of the release workflow.
 // T3 Extend: the arm64 and x64 DMG jobs each write their own macOS manifest; an installed app reads one
 // `latest-mac.yml`, and electron-updater on an Intel Mac skips the files whose name contains "arm64".
 // The release job has no node_modules, so this uses the dependency-free manifest helpers directly.

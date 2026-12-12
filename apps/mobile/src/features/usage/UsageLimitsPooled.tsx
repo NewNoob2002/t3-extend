@@ -1,3 +1,4 @@
+import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -10,6 +11,7 @@ import {
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
@@ -21,7 +23,7 @@ import {
   usageWindowLabel, // fork:
 } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
-import { Fragment, type ReactNode, use, useId, useState } from "react";
+import { type ReactNode, use, useId, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -144,11 +146,14 @@ function AccountSegment({
   remaining,
   color,
   refillPercent,
+  solid = false,
 }: {
   readonly remaining: number;
   readonly color: string;
   readonly refillPercent: number;
+  readonly solid?: boolean;
 }) {
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const patternId = useId().replace(/:/g, "");
   const [size, setSize] = useState({ width: 0, height: 0 });
   return (
@@ -170,27 +175,33 @@ function AccountSegment({
               <Path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" stroke={color} strokeWidth={1} opacity={0.22} />
             </Pattern>
           </Defs>
+          <Rect
+            width={`${usageLimitDisplayPercent(remaining, showUsed)}%`}
+            height="100%"
+            fill={color}
+            opacity={solid ? 0.85 : 0.35}
+          />
           {refillPercent > 0 ? (
             <Rect
-              x={`${100 - Math.min(100 - remaining, refillPercent)}%`}
+              x={`${showUsed ? Math.max(0, 100 - remaining - refillPercent) : 100 - Math.min(100 - remaining, refillPercent)}%`}
               width={`${Math.min(100 - remaining, refillPercent)}%`}
               height="100%"
               fill={`url(#${patternId})`}
             />
           ) : null}
-          <Rect width={`${remaining}%`} height="100%" fill={color} opacity={0.35} />
         </Svg>
       ) : null}
     </View>
   );
 }
 
-function PoolWindowCard({
+function PoolWindowRow({
   pool,
   color,
   now,
   environmentIds,
   label,
+  accountLabel,
   description,
   wide,
 }: {
@@ -199,9 +210,11 @@ function PoolWindowCard({
   readonly now: number;
   readonly environmentIds: readonly string[] | null;
   readonly label?: string | null;
+  readonly accountLabel: string;
   readonly description?: string;
   readonly wide: boolean;
 }) {
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -219,38 +232,88 @@ function PoolWindowCard({
       windowKind: pool.kind,
       environmentIds,
     });
+  const single = pool.columns.length === 1 ? pool.members[0] : undefined;
+  const refill = nextRefill
+    ? refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)
+    : null;
+  const reset = refill ?? (single && resetLabels(single.window, now, m)?.full);
+  const timeLeft =
+    single && paceIsMeaningful(single.account, now)
+      ? paceRemainingPercent(single.window, now)
+      : null; // fork: stale snapshots have no pace
+  const windowLabel = label === null ? null : (label ?? usageWindowLabel(pool.label, m));
+  const quotaLabel = showUsed
+    ? gt`${{ used: usageLimitDisplayPercent(pool.remainingPercent, true) }}% used`
+    : gt`${{ remaining: pool.remainingPercent }}% left`;
   const summary = (
-    <>
-      <View className={wide ? "gap-1" : "flex-row items-start justify-between gap-3"}>
-        <View className="gap-1">
-          {label !== null ? (
-            <Text className="text-sm font-t3-medium text-foreground">
-              {label ?? usageWindowLabel(pool.label, m) /* fork: */}
-            </Text>
-          ) : null}
-          <View className="flex-row items-baseline gap-1.5">
-            <Text className="text-sm leading-(--text-3xl--line-height) text-foreground-muted">
-              <T>
-                <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
-                  <Var>{pool.remainingPercent}</Var>%
-                </Text>{" "}
-                left
-              </T>
-            </Text>
-          </View>
-        </View>
-        {pool.pace ? (
-          <Text className="text-xs text-foreground-tertiary">{m(PACE_LABEL[pool.pace])}</Text>
+    <View className="gap-1.5">
+      <View className="flex-row items-center gap-2">
+        {windowLabel !== null ? (
+          <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
+            {windowLabel}
+          </Text>
+        ) : null}
+        <Text className="text-base font-t3-medium tabular-nums text-foreground">{quotaLabel}</Text>
+        {single ? (
+          <SymbolView
+            name="chevron.right"
+            size={12}
+            tintColorClassName="accent-foreground-tertiary"
+          />
         ) : null}
       </View>
-      {description ? <Text className="text-xs text-foreground-muted">{description}</Text> : null}
-      {nextRefill ? (
-        <Text className="text-xs tabular-nums text-foreground-muted">
-          {refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)}
-        </Text>
+      {description ? <Text className="text-sm text-foreground-muted">{description}</Text> : null}
+      {single ? (
+        <View className="h-2.5">
+          <PaceGap
+            timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+          >
+            <View className="absolute inset-0 overflow-hidden rounded-full bg-subtle">
+              <AccountSegment
+                remaining={pool.remainingPercent}
+                color={normalizeProviderAccentColor(single.account.accentColor) ?? color}
+                refillPercent={single.window.resetsAt ? single.refillPercent : 0}
+                solid
+              />
+            </View>
+          </PaceGap>
+        </View>
       ) : null}
-    </>
+      {reset || pool.pace ? (
+        <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {reset ? (
+            <Text className="text-sm tabular-nums text-foreground-muted">{reset}</Text>
+          ) : null}
+          {pool.pace ? (
+            <Text className="text-sm text-foreground-muted">{m(PACE_LABEL[pool.pace])}</Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
+  if (single) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[
+          accountLabel,
+          windowLabel,
+          description,
+          quotaLabel,
+          timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
+          reset,
+          pool.pace && m(PACE_LABEL[pool.pace]),
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        accessibilityHint={gt`Show account details`}
+        onPress={() => openAccount(single.account)}
+        className="min-h-[44px] justify-center active:opacity-60"
+      >
+        {summary}
+      </Pressable>
+    );
+  }
   const bar = (
     <View
       className="flex-row gap-1"
@@ -265,6 +328,8 @@ function PoolWindowCard({
             />
           );
         const { account, window } = member;
+        const remaining = remainingPercent(window);
+        const used = usageLimitDisplayPercent(remaining, true);
         const timeLeft = paceRemainingPercent(window, now);
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const resetsIn = resetLabels(window, now, m)?.compact;
@@ -273,15 +338,21 @@ function PoolWindowCard({
             key={account.key}
             accessibilityRole="button"
             accessibilityLabel={
-              timeLeft === null
-                ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingPercent(window) }}% left`
-                : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingPercent(window) }}% left, ${{ timeLeft }}% of the window left`
+              showUsed
+                ? timeLeft === null
+                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used`
+                  : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${{ timeLeft }}% of the window left`
+                : timeLeft === null
+                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left`
+                  : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ timeLeft }}% of the window left`
             }
             accessibilityHint={gt`Show account details`}
             onPress={() => openAccount(account)}
             className={wide ? "h-9 min-w-0 flex-1 rounded-md" : "h-7 min-w-0 flex-1 rounded-md"}
           >
-            <PaceGap timeLeft={timeLeft}>
+            <PaceGap
+              timeLeft={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+            >
               <View className="absolute inset-0 rounded-md bg-subtle" />
               <View className="absolute inset-0 overflow-hidden rounded-md">
                 <AccountSegment
@@ -307,7 +378,7 @@ function PoolWindowCard({
                     </Text>
                   )}
                   <Text className="text-sm font-t3-bold tabular-nums text-foreground">
-                    {remainingPercent(window)}%
+                    {usageLimitDisplayPercent(remainingPercent(window), showUsed)}%
                   </Text>
                 </View>
                 {inlineReset && (resetsIn || credits) ? (
@@ -358,6 +429,8 @@ function PoolWindowCard({
       {pool.columns.map(({ account, window }, index) => {
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
+        const remaining = remainingPercent(window);
+        const used = usageLimitDisplayPercent(remaining, true);
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const reset = resetLabels(window, now, m);
         const resetsIn = reset?.full;
@@ -366,25 +439,45 @@ function PoolWindowCard({
             key={account.key}
             accessibilityRole="button"
             accessibilityLabel={
-              resetsIn && credits
-                ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingPercent(window) }}% left, ${{ resetsIn }}, ${plural(
-                    { credits },
-                    {
-                      one: part`${{ credits }} reset credit banked`,
-                      other: part`${{ credits }} reset credits banked`,
-                    },
-                  )}`
-                : resetsIn
-                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingPercent(window) }}% left, ${{ resetsIn }}`
-                  : credits
-                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingPercent(window) }}% left, ${plural(
-                        { credits },
-                        {
-                          one: part`${{ credits }} reset credit banked`,
-                          other: part`${{ credits }} reset credits banked`,
-                        },
-                      )}`
-                    : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingPercent(window) }}% left`
+              showUsed
+                ? resetsIn && credits
+                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${{ resetsIn }}, ${plural(
+                      { credits },
+                      {
+                        one: part`${{ credits }} reset credit banked`,
+                        other: part`${{ credits }} reset credits banked`,
+                      },
+                    )}`
+                  : resetsIn
+                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${{ resetsIn }}`
+                    : credits
+                      ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used, ${plural(
+                          { credits },
+                          {
+                            one: part`${{ credits }} reset credit banked`,
+                            other: part`${{ credits }} reset credits banked`,
+                          },
+                        )}`
+                      : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ used }}% used`
+                : resetsIn && credits
+                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ resetsIn }}, ${plural(
+                      { credits },
+                      {
+                        one: part`${{ credits }} reset credit banked`,
+                        other: part`${{ credits }} reset credits banked`,
+                      },
+                    )}`
+                  : resetsIn
+                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${{ resetsIn }}`
+                    : credits
+                      ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left, ${plural(
+                          { credits },
+                          {
+                            one: part`${{ credits }} reset credit banked`,
+                            other: part`${{ credits }} reset credits banked`,
+                          },
+                        )}`
+                      : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining }}% left`
             }
             accessibilityHint={gt`Show account details`}
             onPress={() => openAccount(account)}
@@ -407,7 +500,7 @@ function PoolWindowCard({
               {accountName(account, m)}
             </Text>
             <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-              {remainingPercent(window)}%
+              {usageLimitDisplayPercent(remainingPercent(window), showUsed)}%
             </Text>
             <View className="flex-row items-center gap-1">
               {resetsIn ? (
@@ -439,7 +532,7 @@ function PoolWindowCard({
   );
   if (wide) {
     return (
-      <View className="flex-row items-center gap-6 rounded-[24px] border-continuous bg-grouped-card p-4">
+      <View className="flex-row items-center gap-6">
         <View className="w-44 gap-1">{summary}</View>
         <View className="min-w-0 flex-1 gap-1">
           {bar}
@@ -449,7 +542,7 @@ function PoolWindowCard({
     );
   }
   return (
-    <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
+    <View className="gap-2">
       {summary}
       {bar}
       {legend}
@@ -468,6 +561,7 @@ export function UsageLimitsSection({
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
 }) {
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValueWhileVisible(
     environmentPresentations.presentationsWithProvidersAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
@@ -485,7 +579,7 @@ export function UsageLimitsSection({
   const gt = useGT();
   const { collapsed: collapsedKeys, toggle: toggleFold } = useUsageCollapse(); // fork:
   return (
-    <View className="gap-6">
+    <View className="gap-4">
       {pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
@@ -504,6 +598,7 @@ export function UsageLimitsSection({
             <View key={account.id} className="gap-1">
               <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
               {account.windows.map((window) => {
+                const remaining = remainingPercent(window);
                 const reset = resetLabels(window, now, m);
                 return (
                   <View key={window.id} className="flex-row justify-between gap-3">
@@ -511,7 +606,9 @@ export function UsageLimitsSection({
                       {usageWindowLabel(window.label, m) /* fork: */}
                     </Text>
                     <Text className="text-sm text-foreground-muted">
-                      {gt`${{ remaining: remainingPercent(window) }}% left`}
+                      {showUsed
+                        ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+                        : gt`${{ remaining }}% left`}
                       {reset ? ` · ${reset.compact}` : ""}
                     </Text>
                   </View>
@@ -523,96 +620,121 @@ export function UsageLimitsSection({
       ))}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
-        const foldKey = usageProviderCollapseKey(pool.driver); // fork:
-        const folded = collapsedKeys.includes(foldKey); // fork:
-        const providerLabel = providerClients.get(pool.driver)?.label ?? pool.driver;
-        return (
-          <Fragment key={pool.driver}>
-            <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                {/* fork: the name row is one button that folds the block */}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={providerLabel}
-                  accessibilityState={{ expanded: !folded }}
-                  hitSlop={8}
-                  onPress={() => toggleFold(foldKey)}
-                  className="min-h-8 shrink-0 flex-row items-center gap-2"
-                >
-                  <FoldChevron open={!folded} />
-                  <ProviderIcon provider={pool.driver} size={18} />
-                  <Text className="text-base font-t3-medium text-foreground">{providerLabel}</Text>
-                  {listsAccountUsage(pool) ? (
-                    <Text className="text-xs tabular-nums text-foreground-muted">
-                      {gt`${plural({ count: pool.accounts.length }, { one: part`${{ count: pool.accounts.length }} account`, other: part`${{ count: pool.accounts.length }} accounts` })}`}
-                    </Text>
+        const single = pool.accounts.length === 1 ? pool.accounts[0] : undefined;
+        const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
+        // fork: show which saved Google account the single reading belongs to.
+        const currentEmail = pool.driver === "antigravity" ? single?.email : undefined;
+        const account = currentEmail ?? (single && accountName(single, m));
+        const currentLabel = currentEmail ? gt({ context: "the account in use" })`Current` : null;
+        const readAgo =
+          currentEmail && single?.snapshot
+            ? formatReadAgo(Math.max(0, now - Date.parse(single.limits.checkedAt)), m)
+            : null;
+        const listed = listsAccountUsage(pool);
+        const accountCount = listed
+          ? gt`${plural({ count: pool.accounts.length }, { one: part`${{ count: pool.accounts.length }} account`, other: part`${{ count: pool.accounts.length }} accounts` })}`
+          : null;
+        const count = single?.limits.resetCredits?.availableCount ?? 0;
+        const credits =
+          count > 0
+            ? gt`${plural({ count }, { one: part`${{ count }} reset credit banked`, other: part`${{ count }} reset credits banked` })}`
+            : undefined;
+        const accountLabel = [
+          provider,
+          account === provider ? null : account,
+          currentLabel,
+          readAgo,
+          accountCount,
+          credits,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        const foldKey = usageProviderCollapseKey(pool.driver); // fork: usage groups
+        const folded = collapsedKeys.includes(foldKey);
+        const heading = (
+          <Pressable
+            className="min-h-11 min-w-0 flex-row items-center gap-2"
+            accessibilityRole="button"
+            accessibilityLabel={accountLabel}
+            accessibilityState={{ expanded: !folded }}
+            onPress={() => toggleFold(foldKey)}
+          >
+            <FoldChevron open={!folded} />
+            <ProviderIcon provider={pool.driver} size={20} />
+            <View className="min-w-0 flex-1">
+              <Text className="text-base font-t3-medium text-foreground">{provider}</Text>
+              {currentEmail ? (
+                <View className="flex-row items-center gap-1.5">
+                  <AccountChip email={currentEmail} />
+                  <Text numberOfLines={1} className="min-w-0 shrink text-sm text-foreground-muted">
+                    {currentEmail}
+                  </Text>
+                  <Text className="text-xs font-t3-medium text-foreground">{currentLabel}</Text>
+                  {readAgo ? (
+                    <Text className="text-xs text-foreground-muted">{readAgo}</Text>
                   ) : null}
-                </Pressable>
-                {!listsAccountUsage(pool) && // fork:
-                pool.driver === "antigravity" &&
-                pool.accounts[0]?.email ? (
-                  <View className="min-w-0 shrink flex-row items-center gap-1.5">
-                    <AccountChip email={pool.accounts[0].email} />
-                    <Text
-                      numberOfLines={1}
-                      className="min-w-0 shrink text-xs text-foreground-muted"
-                    >
-                      {pool.accounts[0].email}
-                    </Text>
-                    <View className="rounded bg-subtle-strong px-1.5 py-0.5">
-                      <Text className="text-xs font-t3-medium text-foreground">
-                        {gt({ context: "the account in use" })`Current`}
-                      </Text>
-                    </View>
-                    {pool.accounts[0].snapshot ? (
-                      <Text className="text-xs text-foreground-muted">
-                        {formatReadAgo(
-                          Math.max(0, now - Date.parse(pool.accounts[0].limits.checkedAt)),
-                          m,
-                        )}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : null}
-                {folded ? <FoldSummary summary={poolUsageSummary(pool)} /> : null}
-              </View>
-              {folded ? null : listsAccountUsage(pool) ? (
-                <AccountUsageList
-                  pool={pool}
-                  color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                  now={now}
-                  environmentIds={
-                    selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                  }
-                />
+                </View>
+              ) : account && account !== provider ? (
+                <Text numberOfLines={1} className="text-sm text-foreground-muted">
+                  {account}
+                </Text>
+              ) : accountCount ? (
+                <Text className="text-xs tabular-nums text-foreground-muted">{accountCount}</Text>
               ) : null}
-              {(folded || listsAccountUsage(pool) ? [] : windows).map((window) => {
-                // fork:
-                const details =
-                  pool.driver === "cursor"
-                    ? cursorUsageWindowDetails(window.id, pool, m)
-                    : undefined;
-                return (
-                  <PoolWindowCard
-                    key={`${window.kind}:${window.id}`}
-                    pool={window}
-                    color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                    now={now}
-                    environmentIds={
-                      selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                    }
-                    label={details?.label}
-                    description={details?.description}
-                    wide={wide}
-                  />
-                );
-              })}
             </View>
-          </Fragment>
+            {count > 0 ? (
+              <View className="flex-row items-center gap-1" accessible accessibilityLabel={credits}>
+                <SymbolView name="ticket" size={13} tintColorClassName="accent-icon" />
+                <Text className="text-sm font-t3-medium tabular-nums text-foreground">{count}</Text>
+              </View>
+            ) : null}
+            {folded ? <FoldSummary summary={poolUsageSummary(pool)} /> : null}
+          </Pressable>
+        );
+        const rows = windows.map((window) => ({
+          window,
+          details:
+            pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined,
+        }));
+        return (
+          <View
+            key={pool.driver}
+            className="gap-4 rounded-[24px] border-continuous bg-grouped-card p-4"
+          >
+            {heading}
+            {!folded && listed ? (
+              <AccountUsageList
+                pool={pool}
+                color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                now={now}
+                environmentIds={
+                  selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                }
+              />
+            ) : null}
+            {(folded || listed ? [] : rows).map(({ window, details }) => (
+              <PoolWindowRow
+                key={`${window.kind}:${window.id}`}
+                pool={window}
+                color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                now={now}
+                environmentIds={
+                  selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                }
+                accountLabel={accountLabel}
+                label={details?.label}
+                description={details?.description}
+                wide={wide}
+              />
+            ))}
+          </View>
         );
       })}
       {externalLinks.map((link) => (
-        <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
+        <View
+          key={`${link.driver}:${link.url}`}
+          className="gap-3 rounded-xl border border-border-subtle p-4"
+        >
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
           <Text className="text-xs text-foreground-muted">{link.accounts.join(", ")}</Text>
           {link.message ? (
@@ -671,6 +793,7 @@ type AccountScreenProps = StaticScreenProps<{
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const insets = useSafeAreaInsets();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const { accountKey, windowId, windowKind, environmentIds } = route.params;
   const now = useNowMinuteMs();
@@ -750,9 +873,15 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                 {usageWindowLabel(window.label, m) /* fork: */}
               </Text>
               <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
-                <T>
-                  <Var>{remainingPercent(window)}</Var>% left
-                </T>
+                {showUsed ? (
+                  <T>
+                    <Var>{usageLimitDisplayPercent(remainingPercent(window), true)}</Var>% used
+                  </T>
+                ) : (
+                  <T>
+                    <Var>{remainingPercent(window)}</Var>% left
+                  </T>
+                )}
               </Text>
               {window.resetsAt ? (
                 <Text selectable className="text-sm text-foreground-muted">
@@ -769,9 +898,15 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               ) : null}
               {evenPace !== null ? (
                 <Text className="text-sm text-foreground-muted">
-                  <T>
-                    Even pace: <Var>{evenPace}</Var>% left by now
-                  </T>
+                  {showUsed ? (
+                    <T>
+                      Even pace: <Var>{usageLimitDisplayPercent(evenPace, true)}</Var>% used by now
+                    </T>
+                  ) : (
+                    <T>
+                      Even pace: <Var>{evenPace}</Var>% left by now
+                    </T>
+                  )}
                 </Text>
               ) : null}
               {reset && reset.restoresPercent > 0 ? (

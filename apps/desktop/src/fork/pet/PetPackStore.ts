@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Packs are plain folders: paths are joined and folder times are read.
+// oxlint-disable effecttsgo/node-builtin-import -- Packs are plain folders: paths are joined and folder times are read.
 // fork: desktop pet. The packs the app can offer: the one built in, and those the user imported.
 import type {
   PetImportResult,

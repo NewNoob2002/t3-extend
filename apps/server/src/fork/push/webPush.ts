@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- RFC 8291 needs ECDH and HKDF, which Effect's Crypto does not offer.
+// oxlint-disable effecttsgo/node-builtin-import -- RFC 8291 needs ECDH and HKDF, which Effect's Crypto does not offer.
 import * as NodeCrypto from "node:crypto";
 
 // fork: Web Push message encryption (RFC 8291, aes128gcm content coding from RFC 8188).

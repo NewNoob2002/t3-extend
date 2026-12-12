@@ -5,7 +5,8 @@ import * as Schema from "effect/Schema";
 import { useEffect } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { readLocalStorageValue, useLocalStorage } from "../../hooks/useLocalStorage";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { expectsPrimaryEnvironment } from "../../state/shell";
 
 const STORAGE_KEY = "t3code:sidebar-environment-scope:v1";
@@ -19,6 +20,17 @@ export function resolveSidebarEnvironmentScope(
   const environmentId =
     savedId !== null && enabledIds.length > 1 && enabledIds.includes(savedId) ? savedId : null;
   return { environmentId, discardSavedScope: catalogReady && savedId !== environmentId };
+}
+
+export function readSidebarEnvironmentScope() {
+  const savedId = readLocalStorageValue(STORAGE_KEY, null, EnvironmentScope);
+  if (savedId === null) return null;
+  const catalog = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+  return resolveSidebarEnvironmentScope(
+    savedId,
+    [...enabledEnvironmentIds(catalog)],
+    catalog.isReady,
+  ).environmentId;
 }
 
 export function useSidebarEnvironmentScope() {

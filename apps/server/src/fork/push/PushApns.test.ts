@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The test checks the JWT signature with node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- The test checks the JWT signature with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";

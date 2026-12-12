@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The built-in pack test reads the shipped files directly.
+// oxlint-disable effecttsgo/node-builtin-import -- The built-in pack test reads the shipped files directly.
 import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a build-time image pipeline, not server code.
+// oxlint-disable effecttsgo/node-builtin-import -- a build-time image pipeline, not server code.
 // T3 Extend: render the fork's brand icons from assets/fork/mark.svg. Upstream's `vp run
 // icons:export` drives Icon Composer on macOS and never exports the macOS preset from its CLI, so
 // the fork composes the same tracked outputs itself: each variant's own icon.json layers, the fork

@@ -1,5 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The check plays the phone, which holds raw P-256 keys.
-// @effect-diagnostics *:off -- A throwaway check that prints what it sees.
+// oxlint-disable effecttsgo/node-builtin-import -- The check plays the phone, which holds raw P-256 keys.
+// oxlint-disable effecttsgo/global-console, effecttsgo/global-json-in-effect -- Report the test payloads as plain JSON on the command line.
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/global-fetch-in-effect, effecttsgo/abort-controller-in-effect -- This client checks the native Fetch stream and its cancellation as seen by the distributor.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date, effecttsgo/global-date-in-effect -- The external notification server and its deadline use wall time.
 // fork: end-to-end check of the push path against a real ntfy server.
 //
 //   # server.yml needs /var/cache/ntfy and /var/lib/ntfy, which the image lacks; compose mounts volumes there too.
@@ -147,12 +149,19 @@ const program = Effect.gen(function* () {
   const auth = NodeCrypto.randomBytes(16);
 
   const values = new Map<string, Uint8Array>();
+  const write = Effect.fn("verifyPush.write")((name: string, value: Uint8Array) =>
+    Effect.sync(() => void values.set(name, value)),
+  );
   const secrets = ServerSecretStore.ServerSecretStore.of({
-    get: (name) => Effect.sync(() => Option.fromUndefinedOr(values.get(name))),
-    create: (name, value) => Effect.sync(() => void values.set(name, value)),
-    set: (name, value) => Effect.sync(() => void values.set(name, value)),
-    remove: (name) => Effect.sync(() => void values.delete(name)),
-    getOrCreateRandom: () => Effect.die("unused"),
+    get: Effect.fn("verifyPush.read")((name: string) =>
+      Effect.sync(() => Option.fromUndefinedOr(values.get(name))),
+    ),
+    create: write,
+    set: write,
+    remove: Effect.fn("verifyPush.remove")((name: string) =>
+      Effect.sync(() => void values.delete(name)),
+    ),
+    getOrCreateRandom: Effect.fn("verifyPush.getOrCreateRandom")(() => Effect.die("unused")),
   });
   const registrations = yield* PushRegistrations.make({ allowInsecure: true }).pipe(
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
@@ -174,7 +183,7 @@ const program = Effect.gen(function* () {
     streamDomainEvents: Stream.fromQueue(events),
   } as unknown as ThreadManagement.ThreadManagementService["Service"];
   const projects = {
-    getById: () => Effect.succeed(Option.some({ id: PROJECT_ID, title: "Web app" })),
+    getById: () => Effect.succeedSome({ id: PROJECT_ID, title: "Web app" }),
     snapshot: Effect.succeed({ projects: [{ id: PROJECT_ID, title: "Web app" }] }),
   } as unknown as ProjectService.ProjectService["Service"];
   const sessions = {
@@ -295,12 +304,12 @@ const program = Effect.gen(function* () {
   );
   const wrongKey = NodeCrypto.createECDH("prime256v1");
   wrongKey.generateKeys();
-  let leaked = true;
-  try {
-    decryptWebPush(received[0]!, wrongKey.getPrivateKey(), auth);
-  } catch {
-    leaked = false;
-  }
+  const leaked = yield* Effect.isSuccess(
+    Effect.try({
+      try: () => decryptWebPush(received[0]!, wrongKey.getPrivateKey(), auth),
+      catch: () => "decryption failed" as const,
+    }),
+  );
   check("another key cannot decrypt what the push server stored", !leaked);
   check(
     "the push server never saw the plaintext",

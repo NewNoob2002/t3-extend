@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Pack folders are plain directory trees read and copied with Node's fs.
+// oxlint-disable effecttsgo/node-builtin-import -- Pack folders are plain directory trees read and copied with Node's fs.
 // fork: desktop pet. Reads a pet pack from a folder and installs one into the app's pets folder.
 // The source folder is only ever read: importing a Codex pack never touches ~/.codex.
 import * as NodeFS from "node:fs";

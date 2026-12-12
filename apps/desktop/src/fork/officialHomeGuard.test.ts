@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The guard is tested with native path resolution.
 import * as NodePath from "node:path";
 import { assert, it } from "vite-plus/test";
 

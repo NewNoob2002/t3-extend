@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A stub MCP server needs node:http, and the transcript goes to a file.
+// oxlint-disable effecttsgo/node-builtin-import -- A stub MCP server needs node:http, and the transcript goes to a file.
 // Runs the adapter against the real omp binary and a real model, so CI skips it. To run it, point
 // OMP_LIVE_AGENT_DIR at an omp agent directory (PI_CODING_AGENT_DIR) with a cheap default
 // model, and optionally OMP_LIVE_LOG at a file that receives the event transcript:
@@ -6,6 +6,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   NodeId,
@@ -41,11 +42,10 @@ const HOST_PATH = process.env["PATH"] ?? "";
 const HOST_HOME = process.env["HOME"] ?? "";
 
 const layerTest = Layer.mergeAll(
-  NodeServices.layer,
   IdAllocator.layer,
   McpProviderSessions.layer,
-  TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
-);
+  TestProviderHost.layer(),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const INSTANCE_ID = ProviderInstanceId.make("omp");
 const modelSelection = (): ModelSelection => ({ instanceId: INSTANCE_ID, model: "default" });

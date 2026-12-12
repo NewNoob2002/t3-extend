@@ -187,7 +187,7 @@ export const make = Effect.fn("desktop.backgroundService.make")(function* (input
       Effect.gen(function* () {
         const temp = yield* fs.makeTempFileScoped({ directory, prefix: ".resume-failed-" });
         yield* fs.chmod(temp, 0o600);
-        // @effect-diagnostics-next-line globalJsonInEffect:off - a fixed two-field record.
+        // oxlint-disable-next-line effecttsgo/global-json-in-effect -- a fixed two-field record.
         yield* fs.writeFileString(temp, `${JSON.stringify({ at, reason })}\n`);
         yield* fs.rename(temp, failurePath);
       }),

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - Requests carry the abort signal of the Effect fiber that awaits them.
+// oxlint-disable effecttsgo/global-fetch -- Requests carry the abort signal of the Effect fiber that awaits them.
 // A minimal MCP client for T3's own per-session HTTP server (initialize, tools/list, tools/call).
 import * as Schema from "effect/Schema";
 

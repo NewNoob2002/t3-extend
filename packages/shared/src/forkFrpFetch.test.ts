@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A local HTTP server stands in for the release host.
+// oxlint-disable effecttsgo/node-builtin-import -- A local HTTP server stands in for the release host.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

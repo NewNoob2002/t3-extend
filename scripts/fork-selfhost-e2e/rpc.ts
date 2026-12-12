@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off anyUnknownInErrorContext:off - a promise-shaped wrapper that calls RPC methods by name, so their errors are untyped here.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/any-unknown-in-error-context -- a promise-shaped wrapper that calls RPC methods by name, so their errors are untyped here.
 // The same WebSocket RPC a desktop renderer or phone uses, driven from plain async code.
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -21,7 +21,7 @@ type CallMethod = (payload: unknown) => Effect.Effect<unknown, unknown>;
 type StreamMethod = (payload: unknown) => Stream.Stream<unknown, unknown>;
 
 /** A failed RPC, with the typed error's `reason` (`not_local_owner`, `registry_unreachable`, ...) when it has one. */
-// @effect-diagnostics-next-line extendsNativeError:off - fork: e2e script, runs without an Effect runtime.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- fork: e2e script, runs without an Effect runtime.
 export class RpcFailure extends Error {
   readonly reason: string | undefined;
   readonly tag: string;

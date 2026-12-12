@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A short stable digest for alert ids, not random bytes.
+// oxlint-disable effecttsgo/node-builtin-import -- A short stable digest for alert ids, not random bytes.
 import * as NodeCrypto from "node:crypto";
 
 import type {

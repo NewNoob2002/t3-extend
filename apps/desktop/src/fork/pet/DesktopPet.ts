@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off globalRandom:off -- The Electron host for the pet's window rules supplies plain timers, the clock and randomness.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date, effecttsgo/global-random -- The Electron host for the pet's window rules supplies plain timers, the clock and randomness.
 // fork: desktop pet. The service that owns the pet's windows, tray, menus, saved settings, and
 // the IPC its windows and the settings page use. Window rules live in PetWindowController.
 import {

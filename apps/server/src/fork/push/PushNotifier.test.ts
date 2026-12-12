@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The receiver side of the test replays raw ECDH keys.
+// oxlint-disable effecttsgo/node-builtin-import -- The receiver side of the test replays raw ECDH keys.
 import * as NodeCrypto from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";

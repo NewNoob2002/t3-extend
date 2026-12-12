@@ -2,7 +2,7 @@
 // table, and put the executable where the caller asks. Plain async so `t3x devices tunnel install` and
 // `scripts/fork-fetch-frp.ts` share it. A mirror (T3X_FRP_BASE_URL) changes where the bytes come
 // from, never whether they are checked.
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - a one-shot download and an unpack with `tar`.
+// oxlint-disable effecttsgo/node-builtin-import -- a one-shot download and an unpack with `tar`.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -33,7 +33,7 @@ export type FrpFetchProblem =
   | "checksum-mismatch"
   | "extract-failed";
 
-// @effect-diagnostics-next-line extendsNativeError:off - fork: thrown from the plain-promise frpc downloader that the `t3x` launcher also runs outside Effect.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- fork: thrown from the plain-promise frpc downloader that the `t3x` launcher also runs outside Effect.
 export class FrpFetchError extends Error {
   readonly problem: FrpFetchProblem;
   constructor(problem: FrpFetchProblem, message: string) {

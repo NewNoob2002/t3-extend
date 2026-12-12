@@ -1,5 +1,5 @@
 // Replacing a file whole: no half file, no shared temporary name, nothing left behind after a failure.
-// @effect-diagnostics nodeBuiltinImport:off -- Looks at the directory the way another process would.
+// oxlint-disable effecttsgo/node-builtin-import -- Looks at the directory the way another process would.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

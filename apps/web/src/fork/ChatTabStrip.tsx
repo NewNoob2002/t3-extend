@@ -13,6 +13,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { isElectron } from "../env";
+import { useOwnerWindow } from "../lib/ownerWindow";
 import { cn } from "../lib/utils";
 import { useQuietThreadShell } from "../state/entities";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
@@ -261,11 +262,11 @@ function ChatTabStripBar(props: ChatTabStripProps) {
   );
 }
 
-/** Whether the strip is drawn here: two or more conversations, and not inside a tiled pane. */
+/** A pop-out stays pinned to one thread, and each tiled pane has its own header. */
 export function useChatTabStripShown(): boolean {
   const inPane = use(ChatTabsPaneContext);
   const tabCount = useChatTabsStore((state) => state.tabs.length);
-  return inPane === null && tabCount >= 2;
+  return useOwnerWindow() === window && inPane === null && tabCount >= 2;
 }
 
 /**

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the server source on disk to list its reasons.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the server source on disk to list its reasons.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

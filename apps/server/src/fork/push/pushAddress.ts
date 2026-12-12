@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Address parsing and the host's own interfaces come from the OS.
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 

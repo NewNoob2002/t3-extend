@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The address check hooks the socket's DNS lookup, which Effect does not expose.
 import * as NodeDns from "node:dns";
 import * as NodeModule from "node:module";
 import type * as NodeNet from "node:net";

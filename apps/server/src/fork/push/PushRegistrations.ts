@@ -259,7 +259,7 @@ export const make = Effect.fn("PushRegistrations.make")(function* (options: {
         previous !== undefined && registrationIdentity(previous) === registrationIdentity(next)
           ? previous.lastDelivery
           : null;
-      const prepared: Prepared = yield* Effect.gen(function* () {
+      const prepare = Effect.fnUntraced(function* () {
         if ("kind" in registration) {
           if (options.apnsConfigured !== true) {
             return yield* new PushRegistrationError({
@@ -320,6 +320,7 @@ export const make = Effect.fn("PushRegistrations.make")(function* (options: {
           }),
         } satisfies Prepared;
       });
+      const prepared: Prepared = yield* prepare();
       const now = DateTime.formatIso(yield* DateTime.now);
       const stored = yield* mutate((current) => {
         const previous = current.find((entry) => entry.sessionId === sessionId);

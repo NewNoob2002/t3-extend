@@ -1,7 +1,7 @@
 // The whole server as shipped (`bin.ts`, the real `server.ts` assembly with `withTunnel`) in a
 // subprocess on a temp home: a paired device exchanges a pass on the tunnel listener, opens a
 // WebSocket there and makes RPC calls. The membership is seeded on disk the way a join leaves it.
-// @effect-diagnostics nodeBuiltinImport:off -- Subprocess and loopback sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Subprocess and loopback sockets.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";

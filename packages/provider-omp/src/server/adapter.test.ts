@@ -1,5 +1,6 @@
 // Drives the Pi adapter through omp's dialect against frames recorded from `omp --mode rpc` 18.20.2.
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   NodeId,
@@ -39,11 +40,10 @@ import { OMP_PROVIDER } from "./dialect.ts";
 import { type FakeOmp, makeFakeOmp } from "./fakeOmp.testkit.ts";
 
 const layerTest = Layer.mergeAll(
-  NodeServices.layer,
   IdAllocator.layer,
   McpProviderSessions.layer,
-  TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
-);
+  TestProviderHost.layer(),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const INSTANCE_ID = ProviderInstanceId.make("omp");
 const THREAD_ID = ThreadId.make("thread-omp-test");

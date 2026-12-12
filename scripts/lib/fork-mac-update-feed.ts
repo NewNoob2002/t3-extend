@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - build tooling that hashes a file on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- build tooling that hashes a file on disk.
 // T3 Extend: fork-dist-mac.ts signs the .app itself and never runs electron-builder's zip target, so
 // the zip Squirrel.Mac installs from, the `latest-mac.yml` that names it and the `app-update.yml` inside
 // the app (electron-builder writes that one only for dmg and zip targets) are written here, in the shape

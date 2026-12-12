@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off
+// oxlint-disable effecttsgo/global-timers -- A hung lookup keeps its slot past the lifetime of its caller.
 // A lookup that hangs outlives the request that started it, so its slot cannot be tied to a fiber.
 
 /** The lookup timed out, or never got a turn. Nothing is known about the target. */

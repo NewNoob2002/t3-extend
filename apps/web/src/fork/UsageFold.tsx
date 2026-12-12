@@ -1,4 +1,6 @@
 // fork: the pieces a folded part of Usage > Limits is made of: the arrow, and what it still says.
+import { useClientSettings } from "../hooks/useSettings";
+import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import {
   usageTone,
   type UsageSummary,
@@ -30,8 +32,11 @@ export function FoldChevron({ open }: { readonly open: boolean }) {
 export function FoldSummary({ summary }: { readonly summary: UsageSummary | null }) {
   const gt = useGT();
   const m = useMessages();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   if (summary === null) return null;
-  const text = gt`${{ remaining: summary.remaining }}% left`;
+  const text = showUsed
+    ? gt`${{ used: usageLimitDisplayPercent(summary.remaining, showUsed) }}% used`
+    : gt`${{ remaining: summary.remaining }}% left`;
   return (
     <span className="ml-auto flex min-w-0 shrink-0 items-baseline gap-1.5 text-xs font-normal tabular-nums">
       <span className="hidden max-w-64 truncate text-2xs text-muted-foreground @sm/usage:inline">

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off - The MCP client under test uses the global fetch, so the test stubs it.
 import { assert, describe, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";

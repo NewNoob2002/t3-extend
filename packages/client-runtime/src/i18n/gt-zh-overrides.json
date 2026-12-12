@@ -23,6 +23,7 @@
   },
   "messages": {
     "(optional)": "（可选）",
+    "On desktop, open Sharing & access or run the pair command.": "在桌面打开「共享与访问」，或运行配对命令。",
     "{branch} · from origin": "{branch} · 来自 origin",
     "{count, plural, one {{count} account} other {{count} accounts}}": "{count, plural, other {{count} 个账号}}",
     "{count} more": "还有 {count} 条",
@@ -30,6 +31,7 @@
     "{from} used its Antigravity quota (resets {reset}). Switched to {to} and continued this turn.": "{from} 用完了 Antigravity 额度（{reset} 恢复），已切换到 {to} 并继续本回合。",
     "{host} token": "{host} 令牌",
     "{name}: {remaining}% left": "{name}：剩余 {remaining}%",
+    "{name}: {used}% used": "{name}：已用 {used}%",
     "{product} for Android, built on NitroUI. It shares {package} with the other clients.": "{product} 的 Android 版，基于 NitroUI 构建，与其他客户端共用 {package}。",
     "{provider} token": "{provider} 令牌",
     "{source}: No accounts reported.": "{source}：未报告任何账号。",

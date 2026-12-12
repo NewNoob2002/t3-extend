@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a linear build pipeline of external tools.
+// oxlint-disable effecttsgo/node-builtin-import -- a linear build pipeline of external tools.
 // T3 Extend: build a release APK signed with the fork's own keystore. The signing config is
 // injected through Gradle properties, so build.gradle, app.config.ts and the native fingerprint
 // stay untouched. See FORK.md "打包与签名".

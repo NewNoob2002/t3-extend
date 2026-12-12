@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnv:off - A dependency-free step of the release workflow.
+// oxlint-disable effecttsgo/node-builtin-import -- A dependency-free step of the release workflow.
 // T3 Extend: the changelog a release carries. A published tag needs a finished docs/fork/changelog/<version>.md,
 // which the plan job checks before any long build starts; a test build uses that file when it exists and
 // otherwise a fresh draft, so the release pipeline can be tried without writing one.

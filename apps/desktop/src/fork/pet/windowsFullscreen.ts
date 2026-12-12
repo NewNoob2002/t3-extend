@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- A plain polling loop around one native call.
+// oxlint-disable effecttsgo/global-timers -- A plain polling loop around one native call.
 // fork: desktop pet. Whether another program is running fullscreen on Windows, which has no
 // Electron API for it. macOS needs none: its pet window is a plain window (not a panel) while
 // the pet is meant to hide there, and a plain window stays out of other apps' fullscreen spaces.

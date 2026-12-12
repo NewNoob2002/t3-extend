@@ -1,9 +1,5 @@
-// @effect-diagnostics globalTimers:off -- The animator takes its timers from the caller.
-// fork: desktop pet. Plays a pack's states one frame at a time. It sets a timer for the next
-// frame and draws only when the frame changes, so a still pet costs nothing and a hidden or
-// reduced-motion pet never wakes up. Every presented frame costs the window a fixed amount of CPU
-// whatever it shows, so a state that has gone on for a while with nothing happening stops on its
-// first frame and its timers, until something wakes the pet.
+// fork: every presented frame costs CPU, even a still image. Draw only on frame changes,
+// stop idle loops on the first frame, and suspend timers while hidden or under reduced motion.
 import type { PetStateId, ResolvedPetState } from "@t3tools/shared/petPack";
 
 export interface PetFrame {

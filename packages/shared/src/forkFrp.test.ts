@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the compose file the pin must agree with.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the compose file the pin must agree with.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

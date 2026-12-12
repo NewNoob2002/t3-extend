@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - a linear build pipeline of external tools.
+// oxlint-disable effecttsgo/node-builtin-import -- a linear build pipeline of external tools.
 // T3 Extend: build the Windows x64 NSIS installer with the repo's packager and check what went in.
 // The installer is unsigned (there is no Windows certificate), so SmartScreen shows "Unknown
 // publisher"; see FORK.md "打包与签名". Identity comes from forkIdentity.ts, and frpc is staged by

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a session file is streamed, with zstd, line by line.
+// oxlint-disable effecttsgo/node-builtin-import -- a session file is streamed, with zstd, line by line.
 // fork: finds the rollout file Codex keeps for a conversation and reads it without holding it.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

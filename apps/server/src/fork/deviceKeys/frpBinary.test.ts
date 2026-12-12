@@ -1,5 +1,5 @@
 // Where frpc is looked for, which version is accepted, and the headless install from a mirror.
-// @effect-diagnostics nodeBuiltinImport:off -- A local HTTP server and `tar` stand in for the release host.
+// oxlint-disable effecttsgo/node-builtin-import -- A local HTTP server and `tar` stand in for the release host.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

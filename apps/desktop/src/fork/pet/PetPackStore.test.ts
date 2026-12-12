@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The store works on real folders, so the tests build real ones.
+// oxlint-disable effecttsgo/node-builtin-import -- The store works on real folders, so the tests build real ones.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -2,6 +2,8 @@
 // Keeps what the segment card has: the pooled share with its pace and next refill, a pace tick on
 // every bar, the refill shading, reset credits, and a tap through to the account's details.
 import { useNavigation } from "@react-navigation/native";
+import { useAtomValue } from "@effect/atom-react";
+import { usageLimitsShowUsedAtom } from "../state/preferences";
 import { formatAntigravityReset } from "@t3tools/client-runtime/fork/antigravityAccounts/accounts";
 import { accountRefreshTarget } from "@t3tools/client-runtime/fork/antigravityAccounts/refresh";
 import {
@@ -17,6 +19,7 @@ import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/prov
 import {
   paceRemainingPercent,
   remainingPercent,
+  usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPool,
   type LimitPoolWindow,
@@ -53,11 +56,13 @@ import {
 
 function Bar({
   remaining,
+  showUsed,
   color,
   refillPercent,
   paceLeft,
 }: {
   readonly remaining: number;
+  readonly showUsed: boolean;
   readonly color: string;
   readonly refillPercent: number;
   /** Where an even pace would stand; null draws no tick. */
@@ -68,12 +73,16 @@ function Bar({
       <View className="absolute inset-0 overflow-hidden rounded-full">
         <View
           className="absolute inset-y-0 left-0 rounded-full"
-          style={{ width: `${remaining}%`, backgroundColor: color }}
+          style={{
+            width: `${usageLimitDisplayPercent(remaining, showUsed)}%`,
+            backgroundColor: color,
+          }}
         />
         {remaining < 100 && refillPercent > 0 ? (
           <View
-            className="absolute inset-y-0 right-0"
+            className="absolute inset-y-0"
             style={{
+              right: `${showUsed ? remaining : 0}%`,
               width: `${Math.min(100 - remaining, refillPercent)}%`,
               backgroundColor: color,
               opacity: 0.35,
@@ -85,7 +94,10 @@ function Bar({
         <View
           pointerEvents="none"
           className="absolute -bottom-0.5 -top-0.5 w-0.5 rounded-full bg-foreground"
-          style={{ left: `${Math.min(Math.max(paceLeft, 3), 97)}%`, marginLeft: -1 }}
+          style={{
+            left: `${Math.min(Math.max(usageLimitDisplayPercent(paceLeft, showUsed), 3), 97)}%`,
+            marginLeft: -1,
+          }}
         />
       )}
     </View>
@@ -136,7 +148,9 @@ function AccountCell({
   const gt = useGT();
   const m = useMessages();
   const { account } = row;
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const remaining = remainingPercent(window);
+  const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = row.paceMeaningful ? paceRemainingPercent(window, now) : null;
   const resets = resetLabels(window, now, m);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
@@ -144,7 +158,9 @@ function AccountCell({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
-        gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ remaining }}% left`,
+        showUsed
+          ? gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ used: displayed }}% used`
+          : gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ remaining }}% left`,
         resets?.full ?? null,
         timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
       ]
@@ -157,12 +173,18 @@ function AccountCell({
       <Text numberOfLines={1} className="w-16 text-xs text-foreground-muted">
         {name}
       </Text>
-      <Bar remaining={remaining} color={color} refillPercent={refillPercent} paceLeft={timeLeft} />
+      <Bar
+        remaining={remaining}
+        showUsed={showUsed}
+        color={color}
+        refillPercent={refillPercent}
+        paceLeft={timeLeft}
+      />
       <Text
         numberOfLines={1}
         className="w-11 text-right text-xs font-t3-medium tabular-nums text-foreground"
       >
-        {remaining}%
+        {displayed}%
       </Text>
       {resets ? (
         <Text
@@ -200,6 +222,7 @@ function PooledBlock({
   const gt = useGT();
   const t = useT();
   const m = useMessages();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const count = accounts.length;
   return (
     <View className="gap-2 bg-subtle px-4 py-3">
@@ -233,6 +256,7 @@ function PooledBlock({
                   </Text>
                   <Bar
                     remaining={window.remainingPercent}
+                    showUsed={showUsed}
                     color={color}
                     refillPercent={0}
                     paceLeft={null}
@@ -241,7 +265,7 @@ function PooledBlock({
                     numberOfLines={1}
                     className="w-11 text-right text-xs font-t3-bold tabular-nums text-foreground"
                   >
-                    {window.remainingPercent}%
+                    {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
                   </Text>
                   {window.pace ? (
                     <Text className="text-xs text-foreground-tertiary">

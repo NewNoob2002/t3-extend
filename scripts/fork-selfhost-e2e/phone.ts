@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - the phone's protocol, without a phone.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- the phone's protocol, without a phone.
 // A phone as the protocol sees it: a P-256 device key (memory only, no SecureStore), the registry
 // requests signed with it, and passes exchanged for DPoP sessions. The same shared library the app uses.
 import * as NodeCrypto from "node:crypto";

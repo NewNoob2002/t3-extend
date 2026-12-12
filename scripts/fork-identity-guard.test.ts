@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises the guard as the standalone script it ships as.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises the guard as the standalone script it ships as.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

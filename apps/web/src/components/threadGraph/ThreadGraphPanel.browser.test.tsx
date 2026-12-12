@@ -336,6 +336,7 @@ it("opens a local thread on click and stays put on the current one", async () =>
   await screen.getByText("Build the panel").click();
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/$environmentId/$threadId",
+    state: { chatTabNew: true },
     params: { environmentId: LOCAL, threadId: "impl" },
   });
 });
@@ -374,6 +375,7 @@ it("opens a remote thread directly when connected to its machine", async () => {
   await screen.getByText("Far worker").click();
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/$environmentId/$threadId",
+    state: { chatTabNew: true },
     params: { environmentId: REMOTE, threadId: "far" },
   });
 });
@@ -604,6 +606,7 @@ it("labels a side chat, and opens the graph on the parent that shows it", async 
   await screen.getByText("A quick question").click();
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/$environmentId/$threadId",
+    state: { chatTabNew: true },
     params: { environmentId: LOCAL, threadId: "b" },
   });
   // The side chat is a tab of that panel too, so it is the one left on show.

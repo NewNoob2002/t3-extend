@@ -1,3 +1,4 @@
+import { FORK } from "@t3tools/shared/forkIdentity"; // fork: isolate the desktop development instance
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
@@ -96,6 +97,9 @@ function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean
     },
   });
 }
+
+// Matches devSupervisedLaunchFlag in apps/desktop/scripts/dev-electron.mjs.
+const DEV_SUPERVISED_LAUNCH_FLAG = `--${FORK.schemeDev}-supervised`;
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -240,6 +244,9 @@ export const make = Effect.gen(function* () {
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(path).href));
       });
       handleSecondInstance = (argv) => {
+        // dev-electron.mjs tags its launches. One that lost the single-instance lock to a
+        // window still running must not pull that window forward.
+        if (argv?.includes(DEV_SUPERVISED_LAUNCH_FLAG)) return;
         if (
           argv?.some(
             (value) =>

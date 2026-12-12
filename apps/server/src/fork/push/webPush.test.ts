@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The test vector replays raw ECDH and HKDF.
+// oxlint-disable effecttsgo/node-builtin-import -- The test vector replays raw ECDH and HKDF.
 import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";

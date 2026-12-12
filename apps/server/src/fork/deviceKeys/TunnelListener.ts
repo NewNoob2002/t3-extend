@@ -1,7 +1,7 @@
 // fork: frpc's dedicated loopback listener (research/self-host-device-keys.md §3.11).
 // The signal that a request came through our own tunnel is the socket it arrived on, which a
 // peer cannot choose; no header or Host value carries that trust.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The tunnel needs the accepted socket and its bound interface.
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 
@@ -85,7 +85,7 @@ export const withTunnel = <A, E, R>(served: Layer.Layer<A, E, R>) =>
       const router = yield* HttpRouter.HttpRouter;
       const origin = yield* TunnelOrigin;
       const port = yield* Deferred.make<number>();
-      // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- asHttpEffect types its failures as unknown; the server turns them into responses.
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- asHttpEffect types its failures as unknown; the server turns them into responses.
       const handler = yield* Effect.cached(Effect.sync(() => router.asHttpEffect()));
       const tunnelServer = yield* NodeHttpServer.make(
         () => rejectRequestsUntilServing(guardHttpResponseWriteErrors(NodeHttp.createServer())),
@@ -106,7 +106,7 @@ export const withTunnel = <A, E, R>(served: Layer.Layer<A, E, R>) =>
         const request = yield* HttpServerRequest.HttpServerRequest;
         const tunnelOrigin = yield* origin.current;
         if (Option.isNone(tunnelOrigin)) return tunnelNotReady;
-        // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- see above.
+        // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- see above.
         return yield* (yield* handler).pipe(
           Effect.provideService(
             HttpServerRequest.HttpServerRequest,
@@ -115,7 +115,7 @@ export const withTunnel = <A, E, R>(served: Layer.Layer<A, E, R>) =>
         );
       });
       // `serveEffect` captures this fiber's context for requests, as `HttpRouter.serve` does.
-      // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- see above.
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- see above.
       yield* HttpServer.serveEffect(app).pipe(
         Effect.provideService(HttpServer.HttpServer, tunnelServer),
       );

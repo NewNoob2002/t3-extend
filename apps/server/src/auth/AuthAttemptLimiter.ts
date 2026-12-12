@@ -44,52 +44,56 @@ interface ClientState {
   readonly lockedUntil: number;
 }
 
-export const make = Effect.fn("AuthAttemptLimiter.make")(function* (
-  limits: AuthAttemptLimits = DEFAULT_AUTH_ATTEMPT_LIMITS,
-) {
-  const windowMs = Duration.toMillis(limits.window);
-  const lockoutMs = Duration.toMillis(limits.lockout);
-  // Insertion order is failure recency: each update re-inserts, so the first key is the oldest.
-  const clients = new Map<string, ClientState>();
-  const nowMs = Clock.currentTimeMillis;
+export const make = Effect.fn("AuthAttemptLimiter.make")(
+  (limits: AuthAttemptLimits = DEFAULT_AUTH_ATTEMPT_LIMITS) =>
+    Effect.sync(() => {
+      const windowMs = Duration.toMillis(limits.window);
+      const lockoutMs = Duration.toMillis(limits.lockout);
+      // Insertion order is failure recency: each update re-inserts, so the first key is the oldest.
+      const clients = new Map<string, ClientState>();
+      const nowMs = Clock.currentTimeMillis;
 
-  // Both run per request, inside the request's own span.
-  const check = (client: string) =>
-    Effect.map(nowMs, (now): AuthAttemptDecision => {
-      const lockedUntil = clients.get(client)?.lockedUntil ?? 0;
-      return lockedUntil > now
-        ? { _tag: "Locked", retryAfterSeconds: Math.max(1, Math.ceil((lockedUntil - now) / 1000)) }
-        : { _tag: "Allowed" };
-    });
+      // Both run per request, inside the request's own span.
+      const check = (client: string) =>
+        Effect.map(nowMs, (now): AuthAttemptDecision => {
+          const lockedUntil = clients.get(client)?.lockedUntil ?? 0;
+          return lockedUntil > now
+            ? {
+                _tag: "Locked",
+                retryAfterSeconds: Math.max(1, Math.ceil((lockedUntil - now) / 1000)),
+              }
+            : { _tag: "Allowed" };
+        });
 
-  const recordFailure = Effect.fnUntraced(function* (client: string) {
-    const now = yield* nowMs;
-    const current = clients.get(client);
-    const failures = [...(current?.failures ?? []).filter((at) => at > now - windowMs), now];
-    // A fresh window after each lockout, so the first failure after it cannot re-lock.
-    const locked = failures.length >= limits.maxFailures;
-    clients.delete(client);
-    clients.set(
-      client,
-      locked
-        ? { failures: [], lockedUntil: now + lockoutMs }
-        : { failures, lockedUntil: current?.lockedUntil ?? 0 },
-    );
-    for (const oldest of clients.keys()) {
-      if (clients.size <= limits.maxClients) break;
-      clients.delete(oldest);
-    }
-    if (locked) {
-      yield* Effect.logWarning("authentication attempts locked after repeated failures", {
-        client,
-        maxFailures: limits.maxFailures,
-        lockoutSeconds: lockoutMs / 1000,
+      const recordFailure = Effect.fnUntraced(function* (client: string) {
+        const now = yield* nowMs;
+        const current = clients.get(client);
+        const failures = [...(current?.failures ?? []).filter((at) => at > now - windowMs), now];
+        // A fresh window after each lockout, so the first failure after it cannot re-lock.
+        const locked = failures.length >= limits.maxFailures;
+        clients.delete(client);
+        clients.set(
+          client,
+          locked
+            ? { failures: [], lockedUntil: now + lockoutMs }
+            : { failures, lockedUntil: current?.lockedUntil ?? 0 },
+        );
+        for (const oldest of clients.keys()) {
+          if (clients.size <= limits.maxClients) break;
+          clients.delete(oldest);
+        }
+        if (locked) {
+          yield* Effect.logWarning("authentication attempts locked after repeated failures", {
+            client,
+            maxFailures: limits.maxFailures,
+            lockoutSeconds: lockoutMs / 1000,
+          });
+        }
       });
-    }
-  });
 
-  return AuthAttemptLimiter.of({ check, recordFailure });
-});
+      return AuthAttemptLimiter.of({ check, recordFailure });
+    }),
+);
 
 export const layer = Layer.effect(AuthAttemptLimiter, make());
 

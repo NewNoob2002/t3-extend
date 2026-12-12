@@ -9,15 +9,13 @@ interface ChatTabProbes {
   readonly isBusy: (target: ThreadRouteTarget) => boolean;
   readonly openMode: () => ChatTabOpenMode;
   /** Asks that the next navigation to another conversation opens a new tab. */
-  readonly requestNewTab: () => void;
-  readonly cancelNewTabRequest: () => void;
+  readonly requestNewTab: () => (() => void) | undefined;
 }
 
 const NO_PROBES: ChatTabProbes = {
   isBusy: () => false,
   openMode: () => "newTab",
-  requestNewTab: () => {},
-  cancelNewTabRequest: () => {},
+  requestNewTab: () => undefined,
 };
 let probes = NO_PROBES;
 
@@ -31,5 +29,4 @@ export function registerChatTabProbes(next: ChatTabProbes): () => void {
 export const isChatTabBusyProbe = (target: ThreadRouteTarget): boolean => probes.isBusy(target);
 /** The "open in" setting as the chat tabs see it. */
 export const readChatTabOpenMode = (): ChatTabOpenMode => probes.openMode();
-export const requestNewChatTab = (): void => probes.requestNewTab();
-export const cancelNewChatTabRequest = (): void => probes.cancelNewTabRequest();
+export const requestNewChatTab = () => probes.requestNewTab();

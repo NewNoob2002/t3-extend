@@ -10,6 +10,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { messageJumpNavigation } from "../../lib/assistantCitationNavigation";
 import { openLinkedThreadRead, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -83,6 +84,7 @@ export function ThreadGraphNodeAccessProvider(props: AccessProps) {
 function LocalNodeAccess({ panelRef, node, children }: AccessProps) {
   const gt = useGT();
   const navigate = useNavigate();
+  const fromPopout = useOwnerWindow() !== window;
   const environment = useEnvironment(panelRef.environmentId);
   const ref = scopeThreadRef(node.environmentId, node.threadId);
   const machine = environment?.label ?? panelRef.environmentId;
@@ -105,7 +107,9 @@ function LocalNodeAccess({ panelRef, node, children }: AccessProps) {
       void navigate({
         to: "/$environmentId/$threadId",
         // A side chat shows as a tab of its parent.
-        params: buildThreadRouteParams(resolveThreadOpenRoute(ref, readThreadShell(ref))),
+        params: buildThreadRouteParams(
+          resolveThreadOpenRoute(ref, readThreadShell(ref), fromPopout),
+        ),
         ...chatTabPickNav(), // fork: chat tabs
       });
     },
@@ -125,6 +129,7 @@ function LocalNodeAccess({ panelRef, node, children }: AccessProps) {
 function RemoteNodeAccess({ panelRef, node, children }: AccessProps) {
   const gt = useGT();
   const navigate = useNavigate();
+  const fromPopout = useOwnerWindow() !== window;
   const ref = scopeThreadRef(node.environmentId, node.threadId);
   const shell = useQuietThreadShell(ref);
   const environment = useEnvironment(node.environmentId);
@@ -143,7 +148,9 @@ function RemoteNodeAccess({ panelRef, node, children }: AccessProps) {
       openGraphBeside(ref);
       void navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(resolveThreadOpenRoute(ref, readThreadShell(ref))),
+        params: buildThreadRouteParams(
+          resolveThreadOpenRoute(ref, readThreadShell(ref), fromPopout),
+        ),
         ...chatTabPickNav(), // fork: chat tabs
       });
       return;

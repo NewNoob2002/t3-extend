@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads preload.ts as text; nothing runs through Effect here.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads preload.ts as text; nothing runs through Effect here.
 import * as NodeFS from "node:fs";
 
 import { SELF_HOST_BRIDGE_GLOBAL as SHARED_SELF_HOST_BRIDGE_GLOBAL } from "@t3tools/shared/selfHost";

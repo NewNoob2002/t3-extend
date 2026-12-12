@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Fixtures on disk for a build-tooling helper.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Fixtures on disk for a build-tooling helper.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

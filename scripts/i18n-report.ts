@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a plain file scan; it must run without the app runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- a plain file scan; it must run without the app runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

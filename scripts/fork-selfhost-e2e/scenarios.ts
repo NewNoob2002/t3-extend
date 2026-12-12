@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - scenarios against a real stack and real servers.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- scenarios against a real stack and real servers.
 // The 14 scenarios of research/self-host-device-keys.md 7.2, in an order that lets each one use what
 // the earlier ones set up (the numbers are the design's), and 18. Every wait is on an event: a process log
 // line, a devices.subscribe snapshot, a socket closing; `until` appears only where nothing raises one.

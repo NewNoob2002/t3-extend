@@ -8,11 +8,8 @@ import {
 } from "@t3tools/contracts/settings";
 
 import { replaceComposerContextReferences } from "./composerContextReferences.ts";
-import {
-  formatProviderSkillDisplayName,
-  SKILL_TOKEN_REGEX,
-  type InlineSkill,
-} from "./inlineSkills.ts";
+import { SKILL_MENTION_PATTERN } from "./composerInlineTokens.ts";
+import { formatProviderSkillDisplayName, type InlineSkill } from "./inlineSkills.ts";
 import {
   insertRankedSearchResult,
   normalizeSearchQuery,
@@ -140,7 +137,7 @@ export function promptShortcutReadableText(
     label.replace(/\\(.)/g, "$1"),
   );
   return withoutLinks.replace(
-    SKILL_TOKEN_REGEX,
+    SKILL_MENTION_PATTERN,
     (_match, lead: string, name: string) => `${lead}${skillDisplayName?.(name) ?? name}`,
   );
 }

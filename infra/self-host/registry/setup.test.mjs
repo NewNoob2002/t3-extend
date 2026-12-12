@@ -373,8 +373,8 @@ if (hasBash) {
     // Each of these used to be read wrongly, or not at all: setup.sh then wrote the wrong .env, and compose failed later.
     for (const [what, makeText, message] of [
       ["an export", () => base().replace("COMPOSE_FILE=", "export COMPOSE_FILE="), /第 6 行看不懂/],
-      ["a trailing comment", () => base().replace(`${HOST}`, `${HOST} # kept`), /第 6 行看不懂/],
-      ["a quoted value", () => base().replace(`${HOST}`, `"${HOST}"`), /第 6 行看不懂/],
+      ["a trailing comment", () => base().replace(HOST, `${HOST} # kept`), /第 6 行看不懂/],
+      ["a quoted value", () => base().replace(HOST, `"${HOST}"`), /第 6 行看不懂/],
       ["a key twice", () => base("COMPOSE_PROJECT_NAME=other"), /COMPOSE_PROJECT_NAME 出现了两次/],
       ["spaces around the equals sign", () => base("T3X_NTFY_ENABLED = 1"), /看不懂/],
     ]) {

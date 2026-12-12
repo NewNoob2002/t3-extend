@@ -28,7 +28,7 @@ const ThinkingConfig = Schema.Struct({
   name: Schema.String,
   description: Schema.optionalKey(Schema.NullOr(Schema.String)),
   category: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  currentValue: Schema.String,
+  currentValue: Schema.optionalKey(Schema.String),
   options: Schema.Union([
     Schema.Array(SelectOption),
     Schema.Array(

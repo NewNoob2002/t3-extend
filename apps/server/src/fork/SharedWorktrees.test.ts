@@ -230,9 +230,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SharedWorktrees"
         cwd: root,
         path: path.join(root, "mine", name),
       });
-      const provide = <A, E>(
-        effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
-      ) => effect.pipe(Effect.provideService(ServerConfig.ServerConfig, guarded.config));
+      const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(Effect.provideService(ServerConfig.ServerConfig, guarded.config));
       return { policy, input, provide, config: guarded.config };
     });
     const refusedNow = (

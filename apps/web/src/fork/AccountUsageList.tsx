@@ -1,6 +1,7 @@
 // fork: Usage > Limits for an Antigravity pool of several Google accounts, one compact row each.
 // Everything the segment card shows is kept: the pooled share with its pace and next refill, a pace
 // tick on every bar, the refill hatching, reset credits, and the segment popover on each cell.
+import { useClientSettings } from "../hooks/useSettings";
 import { formatAntigravityReset } from "@t3tools/client-runtime/fork/antigravityAccounts/accounts";
 import { accountRefreshTarget } from "@t3tools/client-runtime/fork/antigravityAccounts/refresh";
 import {
@@ -17,6 +18,7 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitDisplayPercent,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
@@ -64,17 +66,21 @@ import {
 
 function CellBar({
   remaining,
+  showUsed,
   color,
   refillPercent,
   paceLeft,
 }: {
   readonly remaining: number;
+  readonly showUsed: boolean;
   readonly color: string;
   readonly refillPercent: number;
-  /** Share of the window still to run, where an even pace would stand; null draws no tick. */
+  /** Where an even pace would stand; null draws no tick. */
   readonly paceLeft: number | null;
 }) {
-  const [barRef, paceMark] = usePaceMark(paceLeft);
+  const [barRef, paceMark] = usePaceMark(
+    paceLeft === null ? null : usageLimitDisplayPercent(paceLeft, showUsed),
+  );
   return (
     <div
       ref={barRef}
@@ -84,12 +90,16 @@ function CellBar({
       <div className="absolute inset-0 overflow-hidden rounded-full">
         <div
           className="absolute inset-y-0 left-0 rounded-full"
-          style={{ width: `${remaining}%`, backgroundColor: color }}
+          style={{
+            width: `${usageLimitDisplayPercent(remaining, showUsed)}%`,
+            backgroundColor: color,
+          }}
         />
         {remaining < 100 && refillPercent > 0 ? (
           <div
-            className="absolute inset-y-0 right-0 opacity-60"
+            className="absolute inset-y-0 opacity-60"
             style={{
+              right: `${showUsed ? remaining : 0}%`,
               width: `${Math.min(100 - remaining, refillPercent)}%`,
               backgroundImage: `repeating-linear-gradient(135deg, ${color} 0 1px, transparent 1px 3px)`,
             }}
@@ -131,7 +141,9 @@ function AccountCell({
   const popover = use(SegmentPopoverContext) ?? undefined;
   const { account } = row;
   const { window } = member;
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const remaining = remainingPercent(window);
+  const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = row.paceMeaningful ? paceRemainingPercent(window, now) : null;
   const pace = row.paceMeaningful ? paceOf(window, now) : null;
   const resetsIn = formatResetsIn(window, now, m);
@@ -145,7 +157,9 @@ function AccountCell({
     paceMeaningful: row.paceMeaningful,
   };
   const ariaLabel = [
-    gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ remaining }}% left`,
+    showUsed
+      ? gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ used: displayed }}% used`
+      : gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ remaining }}% left`,
     resetsIn,
     timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
     credits
@@ -171,12 +185,13 @@ function AccountCell({
       >
         <CellBar
           remaining={remaining}
+          showUsed={showUsed}
           color={color}
           refillPercent={window.resetsAt ? member.refillPercent : 0}
           paceLeft={timeLeft}
         />
         <span className="w-9 shrink-0 text-end text-xs font-medium text-foreground tabular-nums">
-          {remaining}%
+          {displayed}%
         </span>
       </PopoverTrigger>
       {pace ? <PaceIcon pace={pace} /> : null}
@@ -267,6 +282,7 @@ function PooledRow({
 }) {
   const gt = useGT();
   const t = useT();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const count = accounts.length;
   return (
     <li className={cn(ROW_GRID, "bg-muted/30")}>
@@ -302,12 +318,13 @@ function PooledRow({
                   </span>
                   <CellBar
                     remaining={window.remainingPercent}
+                    showUsed={showUsed}
                     color={color}
                     refillPercent={0}
                     paceLeft={null}
                   />
                   <span className="w-9 shrink-0 text-end text-xs font-semibold text-foreground tabular-nums">
-                    {window.remainingPercent}%
+                    {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
                   </span>
                   {window.pace ? <PaceIcon pace={window.pace} /> : null}
                   {nextRefill ? (

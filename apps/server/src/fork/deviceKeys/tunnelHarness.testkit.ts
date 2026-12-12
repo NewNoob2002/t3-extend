@@ -1,6 +1,6 @@
 // A real two-listener server for the device-key tests: the routes and global middleware are the
 // production ones where they are importable, composed the way `server.ts` composes them.
-// @effect-diagnostics nodeBuiltinImport:off -- Real loopback sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Real loopback sockets.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Checksums distinguish managed copies from the user's own files.
 import * as NodeCrypto from "node:crypto";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";

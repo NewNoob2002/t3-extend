@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The test writes a real .p8 key file.
+// oxlint-disable effecttsgo/node-builtin-import -- The test writes a real .p8 key file.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

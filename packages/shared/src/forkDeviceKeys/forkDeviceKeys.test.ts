@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Node's own crypto is the independent oracle here.
+// oxlint-disable effecttsgo/node-builtin-import -- Node's own crypto is the independent oracle here.
 import * as NodeCrypto from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";

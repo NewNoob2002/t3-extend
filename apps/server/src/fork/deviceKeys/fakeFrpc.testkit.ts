@@ -1,7 +1,7 @@
 // A stand-in for frpc: a Node script written to a temp directory with a shebang. It answers
 // `-v`, and when started with `-c <file>` records its argv, environment and the config it was
 // given, then prints the lines the test scripted for that run and stays alive until killed.
-// @effect-diagnostics nodeBuiltinImport:off -- The fake is a real executable file.
+// oxlint-disable effecttsgo/node-builtin-import -- The fake is a real executable file.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

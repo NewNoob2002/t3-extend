@@ -1,4 +1,7 @@
 // fork: the pieces a folded part of Usage > Limits is made of: the arrow, and what it still says.
+import { useAtomValue } from "@effect/atom-react";
+import { usageLimitsShowUsedAtom } from "../state/preferences";
+import { usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import {
   usageTone,
   type UsageSummary,
@@ -30,6 +33,7 @@ export function FoldChevron({ open }: { readonly open: boolean }) {
 /** The tightest window a folded part has, with its share left coloured by how tight it is. */
 export function FoldSummary({ summary }: { readonly summary: UsageSummary | null }) {
   const gt = useGT();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   if (summary === null) return null;
   return (
     <View className="ml-auto shrink-0 items-end">
@@ -39,7 +43,9 @@ export function FoldSummary({ summary }: { readonly summary: UsageSummary | null
           TONE_CLASS[usageTone(summary.remaining)],
         )}
       >
-        {gt`${{ remaining: summary.remaining }}% left`}
+        {showUsed
+          ? gt`${{ used: usageLimitDisplayPercent(summary.remaining, showUsed) }}% used`
+          : gt`${{ remaining: summary.remaining }}% left`}
       </Text>
     </View>
   );

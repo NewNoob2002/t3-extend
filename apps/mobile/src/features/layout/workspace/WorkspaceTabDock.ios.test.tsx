@@ -38,7 +38,10 @@ vi.mock("../adaptive-workspace-context", () => ({
   useAdaptiveWorkspaceLayout: () => ({ layout: { variant: "regular", usesSplitView: false } }),
 }));
 vi.mock("./useSelectWorkspaceTab", () => ({ useSelectWorkspaceTab: () => () => {} }));
-vi.mock("./useSystemWorkspaceTabBar", () => ({ useFloatingWorkspaceTabs: () => false }));
+vi.mock("./useSystemWorkspaceTabBar", () => ({
+  useFloatingWorkspaceTabs: () => false,
+  useSidebarWorkspaceTabs: () => null,
+}));
 vi.mock("./useWorkspaceCompose", () => ({
   useWorkspaceCompose: () => ({ label: "compose:New chat", onPress: () => {} }),
 }));

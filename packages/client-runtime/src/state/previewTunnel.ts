@@ -35,10 +35,8 @@ export function createPreviewTunnelUrlReader<R, E>(input: {
         // The proxy cannot send cookies, so only ticketed connections tunnel.
         if (prepared.httpAuthorization === null) return Effect.succeed(null);
         return mintMediaTicket(prepared).pipe(
-          Effect.flatMap((ticket) =>
-            Effect.map(Clock.currentTimeMillis, (receivedAt) => ({ ticket, receivedAt })),
-          ), // fork: clock skew
-          Effect.map(({ ticket, receivedAt }) => {
+          Effect.zipWith(Clock.currentTimeMillis, (ticket, receivedAt) => {
+            // fork: clock skew
             const url = new URL(
               environmentEndpointUrl(prepared.httpBaseUrl, "/api/preview/tunnel").replace(
                 /^http/,

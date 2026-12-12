@@ -1930,49 +1930,50 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
 
     // Under the thread's command lock, which provider events and effects do not take: so the copy must also
     // have no live session, work or effect, checked again in the write transaction. A failure keeps the old copy.
+    const replaceCopy = Effect.fnUntraced(function* (previous: MappedRow) {
+      const waitedFrom = DateTime.toEpochMillis(yield* DateTime.now);
+      return yield* threadCommands.withLock(
+        targetThread as ThreadId,
+        Effect.gen(function* () {
+          const heldFrom = DateTime.toEpochMillis(yield* DateTime.now);
+          // An idle session is closed first, but never one of a thread that is working.
+          if (yield* targetBlocked(targetThread)) return "busy" as const;
+          if (!(yield* closeSessions(targetThread))) return "session" as const;
+          const result = yield* sql.withTransaction(
+            Effect.gen(function* () {
+              if (yield* targetBlocked(targetThread)) return "busy" as const;
+              if (yield* sessionHeld(targetThread)) return "session" as const;
+              // A half-built copy has nothing the review could have named; for a finished one, what the
+              // review told the user goes, and more than that was not agreed to.
+              if (previous.state === "done") {
+                const agreed = analysis.refreshing.get(thread.id);
+                const edits = yield* localEditsOf(previous);
+                if (
+                  (yield* localRunsOf(previous)) > (agreed?.runs ?? 0) ||
+                  edits.some((edit) => !(agreed?.edits ?? []).includes(edit))
+                ) {
+                  return "changed" as const;
+                }
+              }
+              return yield* write;
+            }),
+          );
+          const heldMillis = DateTime.toEpochMillis(yield* DateTime.now) - heldFrom;
+          const waitedMillis = heldFrom - waitedFrom;
+          const detail = { thread: thread.id, outcome: result, heldMillis, waitedMillis };
+          yield* heldMillis >= SLOW_REPLACE_MILLIS
+            ? Effect.logWarning(
+                "T3 Code import held the write lock for a long time while replacing a thread",
+                detail,
+              )
+            : Effect.logDebug("T3 Code import replaced a thread", detail);
+          return result;
+        }),
+      );
+    });
     const outcome =
       previous?.state === "done" || previous?.state === "copying"
-        ? yield* Effect.gen(function* () {
-            const waitedFrom = DateTime.toEpochMillis(yield* DateTime.now);
-            return yield* threadCommands.withLock(
-              targetThread as ThreadId,
-              Effect.gen(function* () {
-                const heldFrom = DateTime.toEpochMillis(yield* DateTime.now);
-                // An idle session is closed first, but never one of a thread that is working.
-                if (yield* targetBlocked(targetThread)) return "busy" as const;
-                if (!(yield* closeSessions(targetThread))) return "session" as const;
-                const result = yield* sql.withTransaction(
-                  Effect.gen(function* () {
-                    if (yield* targetBlocked(targetThread)) return "busy" as const;
-                    if (yield* sessionHeld(targetThread)) return "session" as const;
-                    // A half-built copy has nothing the review could have named; for a finished one, what the
-                    // review told the user goes, and more than that was not agreed to.
-                    if (previous.state === "done") {
-                      const agreed = analysis.refreshing.get(thread.id);
-                      const edits = yield* localEditsOf(previous);
-                      if (
-                        (yield* localRunsOf(previous)) > (agreed?.runs ?? 0) ||
-                        edits.some((edit) => !(agreed?.edits ?? []).includes(edit))
-                      ) {
-                        return "changed" as const;
-                      }
-                    }
-                    return yield* write;
-                  }),
-                );
-                const heldMillis = DateTime.toEpochMillis(yield* DateTime.now) - heldFrom;
-                const waitedMillis = heldFrom - waitedFrom;
-                const detail = { thread: thread.id, outcome: result, heldMillis, waitedMillis };
-                yield* heldMillis >= SLOW_REPLACE_MILLIS
-                  ? Effect.logWarning(
-                      "T3 Code import held the write lock for a long time while replacing a thread",
-                      detail,
-                    )
-                  : Effect.logDebug("T3 Code import replaced a thread", detail);
-                return result;
-              }),
-            );
-          })
+        ? yield* replaceCopy(previous)
         : yield* write;
     if (outcome !== "copied") {
       Object.assign(context.counters, countersBefore);

@@ -25,6 +25,14 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   button[data-type='item']:has(svg[data-icon-name='t3-tree-icon-symlink-cycle']) > [data-item-section='icon']::after {
     content: ''; position: absolute; inset: 0; background-color: var(--trees-fg-muted-override, currentColor);
     mask: url("${FOLDER_ICON_MASK}") center / 14px 14px no-repeat;
+  @media (forced-colors: active) {
+    :host {
+      --trees-selected-bg-override: Highlight;
+      --trees-selected-fg-override: HighlightText;
+      --trees-selected-focused-border-color-override: HighlightText;
+    }
+    button[data-item-selected='true'] { forced-color-adjust: none; }
+    button[data-item-selected='true'] * { color: HighlightText; }
   }
   @media (prefers-reduced-motion: no-preference) {
     svg[data-icon-name='t3-tree-icon-loading'] { animation: t3-tree-spin 1s linear infinite; }

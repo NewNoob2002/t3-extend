@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- The timers come from the caller.
 // fork: desktop pet. A resize by hovering changes the size many times a second, but the saved
 // settings and the settings page should hear of it once, when the gesture has gone quiet.
 

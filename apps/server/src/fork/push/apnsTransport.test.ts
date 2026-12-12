@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A local HTTP/2 server stands in for Apple's gateway.
 import * as NodeHttp2 from "node:http2";
 import * as NodeNet from "node:net";
 

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Pointer handlers outside any Effect runtime.
 // fork: desktop pet. Turns raw pointer events on a pet window into the pet's gestures: hover,
 // click, double click and drag. Each window is click-through except where `isHit` says the
 // pointer is on the pet, so this also tells the desktop process when to start listening. A press

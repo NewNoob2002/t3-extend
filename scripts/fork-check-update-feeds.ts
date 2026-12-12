@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnv:off - A dependency-free step of the release workflow.
+// oxlint-disable effecttsgo/node-builtin-import -- A dependency-free step of the release workflow.
 // T3 Extend: an installed desktop app updates from `latest-mac.yml` / `latest.yml` in the release. They
 // name the files to download by exact asset name and digest, so before anything is attached the release
 // job checks that each name exists beside them with the digest and size the manifest claims.

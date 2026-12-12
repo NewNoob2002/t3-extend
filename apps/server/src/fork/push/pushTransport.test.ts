@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The test runs a real loopback HTTP server.
+// oxlint-disable effecttsgo/node-builtin-import -- The test runs a real loopback HTTP server.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 

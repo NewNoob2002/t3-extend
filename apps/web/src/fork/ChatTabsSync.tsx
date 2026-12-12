@@ -50,9 +50,8 @@ export function ChatTabsSync() {
         requestNewTab: () => {
           const store = useChatTabsStore.getState();
           const current = store.tabs.find((tab) => tab.id === store.activeId);
-          store.requestNewTab(current ? targetKey(current.target) : null);
+          return store.requestNewTab(current ? targetKey(current.target) : null);
         },
-        cancelNewTabRequest: () => useChatTabsStore.getState().cancelNewTabRequest(),
       }),
     [],
   );

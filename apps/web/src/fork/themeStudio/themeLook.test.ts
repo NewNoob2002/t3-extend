@@ -139,7 +139,17 @@ describe("theme presets", () => {
     expect(terminal?.look).toMatchObject({ radius: 0, shadow: 0 });
     expect(terminal?.look?.fontUi).toContain("JetBrains Mono");
     expect(terminal?.css).toContain("user@t3 ~ $");
-    expect(terminal?.css).not.toMatch(/font-family|border-radius|box-shadow/);
+    // The tab, pane ring and context bar draw local outlines. Global shape stays with the look.
+    expect(terminal?.css).not.toMatch(/font-family/);
+    const shapes = terminal?.css
+      ?.split("\n")
+      .filter((line) => /border-radius|box-shadow/.test(line))
+      .map((line) => line.split("{")[0]?.trim());
+    expect(shapes).toEqual([
+      "[data-chat-tab]",
+      "[data-chat-tile-ring]",
+      "[data-context-breakdown-bar]",
+    ]);
     expect(terminal?.colors.accent).toBe(
       parseThemeFile({ ...FILE, colors: { accent: "#3ee27a" } }).colors.accent,
     );
@@ -150,7 +160,8 @@ describe("theme presets", () => {
       expect(`${seed.look.fontUi ?? ""}${seed.look.fontCode ?? ""}`).not.toMatch(
         /url\(|@import|http/,
       );
-      expect(seed.css ?? "").not.toMatch(/@import|@font-face|url\(/);
+      // Sketchbook and Island embed their decorations directly as SVG data.
+      expect(seed.css ?? "").not.toMatch(/@import|@font-face|url\((?!"data:image\/svg\+xml,)/i);
     }
   });
 

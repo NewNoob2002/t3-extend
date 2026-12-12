@@ -1,6 +1,6 @@
 // frpc must not outlive the server (8a): not when the server stops it, and not when the server is
 // killed outright. The fake frpc holds a FIFO open for writing, so its death is the reader's EOF.
-// @effect-diagnostics nodeBuiltinImport:off -- Real subprocesses stand in for the server and for frpc.
+// oxlint-disable effecttsgo/node-builtin-import -- Real subprocesses stand in for the server and for frpc.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -69,7 +69,7 @@ describe.skipIf(PLATFORM === "win32")("frpcCommand", () => {
                 platform: PLATFORM,
                 executable: fake,
                 configFile: fifo,
-                // @effect-diagnostics-next-line processEnvInEffect:off - fork: the fake frpc needs the host PATH to find `sh`; a test fixture.
+                // oxlint-disable-next-line effecttsgo/process-env-in-effect -- fork: the fake frpc needs the host PATH to find `sh`; a test fixture.
                 env: { PATH: process.env.PATH ?? "" },
                 killGrace: "30 seconds",
               }),

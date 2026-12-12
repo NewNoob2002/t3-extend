@@ -1,6 +1,5 @@
 // fork: 8.2's first deliverable. A real main listener and a real tunnel listener over the same
 // router, exercised with plain sockets; every assertion maps to a line of design 3.11 / 8c.
-// @effect-diagnostics nodeBuiltinImport:off -- Real loopback sockets.
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 

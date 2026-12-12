@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - docker compose around the checked-in test stack.
+// oxlint-disable effecttsgo/node-builtin-import -- docker compose around the checked-in test stack.
 // The self-host stack (registry, frps, Caddy) as infra/self-host's docker-compose.test.yml runs it,
 // on a port and a project name of this script's own. The override file lives in the work directory.
 import * as NodeChildProcess from "node:child_process";

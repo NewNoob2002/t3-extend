@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnv:off - A dependency-free release step: it reads git and writes one file.
+// oxlint-disable effecttsgo/node-builtin-import -- A dependency-free release step: it reads git and writes one file.
 // T3 Extend: draft docs/fork/changelog/<version>.md from the first-parent history since the last
 // fork release with a written changelog. The draft has English items and a marked placeholder per Chinese item; a person rewrites both
 // sections in user-facing language before tagging. See deploy/release.md.

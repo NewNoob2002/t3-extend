@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off - an end-to-end driver around Docker and real processes.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- an end-to-end driver around Docker and real processes.
 // T3 Extend: `vp run fork:selfhost:e2e`. Brings up the self-host stack locally (registry, frps, Caddy
 // with its own CA, published only on loopback), starts this checkout's server as two or three
 // "computers" on temporary homes, simulates a phone in Node, and runs research/self-host-device-keys.md 7.2.

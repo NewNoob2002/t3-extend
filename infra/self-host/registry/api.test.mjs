@@ -1068,7 +1068,7 @@ describe("computer visibility", () => {
       { mode: "hidden_from_selected", deviceIds: [mac.id] },
       {
         mode: "hidden_from_selected",
-        deviceIds: Array.from({ length: 65 }, (_, i) => `${String(i).padStart(43, "a")}`),
+        deviceIds: Array.from({ length: 65 }, (_, i) => String(i).padStart(43, "a")),
       },
       { mode: "hidden_from_all", deviceIds: [], extra: 1 },
     ];

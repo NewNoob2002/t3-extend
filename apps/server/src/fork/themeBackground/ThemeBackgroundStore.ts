@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - hashing and exclusive writes are filesystem boundaries Effect does not wrap.
+// oxlint-disable effecttsgo/node-builtin-import -- hashing and exclusive writes are filesystem boundaries Effect does not wrap.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

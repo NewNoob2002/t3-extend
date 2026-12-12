@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A drag is sent on a plain timer in the page.
 // fork: Settings → Desktop pet → Size.
 import { PET_SCALE_MAX, PET_SCALE_MIN, PET_SCALE_STEP } from "@t3tools/shared/desktopPet";
 import { useEffect, useRef, useState, type CSSProperties } from "react";

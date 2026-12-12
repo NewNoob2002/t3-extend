@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - a linear build pipeline of external tools.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- a linear build pipeline of external tools.
 // T3 Extend: build the macOS app with the repo's packager, sign it with the fork's own
 // self-signed identity, and wrap it in a DMG. Upstream's `--signed` path needs an Apple Team ID
 // and a provisioning profile, so this signs after the build instead. `--create-identity` makes

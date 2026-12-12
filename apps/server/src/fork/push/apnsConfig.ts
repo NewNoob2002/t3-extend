@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The .p8 key is parsed with node:crypto; Effect has no key parsing.
+// oxlint-disable effecttsgo/node-builtin-import -- The .p8 key is parsed with node:crypto; Effect has no key parsing.
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";

@@ -41,11 +41,10 @@ interface ChatTabsState extends ChatTabsData {
   /** The route moved to `target`; `newTab` asks for a new tab instead of replacing the current one. */
   readonly follow: (target: ThreadRouteTarget, newTab: boolean) => void;
   /**
-   * The next route change to another conversation opens a new tab. The request lapses after a few
-   * seconds, and `cancelNewTabRequest` ends it once the navigation that was asked for is over.
+   * The next route change to another conversation opens a new tab. The returned callback cancels
+   * only this request, even if another navigation started while the first was finishing.
    */
-  readonly requestNewTab: (fromKey: string | null) => void;
-  readonly cancelNewTabRequest: () => void;
+  readonly requestNewTab: (fromKey: string | null) => () => void;
   readonly retargetTab: (id: string, target: ThreadRouteTarget) => void;
   /** Closes tabs and returns where the route should go, or null when it stays. */
   readonly close: (ids: readonly string[], remember?: boolean) => ThreadRouteTarget | null;
@@ -109,10 +108,11 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       commit(after);
     },
     requestNewTab: (fromKey) => {
-      newTabRequest = { at: Date.now(), fromKey };
-    },
-    cancelNewTabRequest: () => {
-      newTabRequest = null;
+      const request = { at: Date.now(), fromKey };
+      newTabRequest = request;
+      return () => {
+        if (newTabRequest === request) newTabRequest = null;
+      };
     },
     retargetTab: (id, target) => commit(retarget(dataOf(get()), id, target)),
     close: (ids, remember = true) => {

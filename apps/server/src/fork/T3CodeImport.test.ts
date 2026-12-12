@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - fixtures build a real git repository to prove ref copies.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures build a real git repository to prove ref copies.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a plain file scan; it must run without the app runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- a plain file scan; it must run without the app runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -133,17 +133,6 @@ const ALLOWED: ReadonlyArray<Allowed> = [
       "Runs on a remote SSH device host; its scratch directory there never touches this machine.",
   },
   {
-    path: "apps/desktop/scripts/dev-electron.mjs",
-    line: "-root=",
-    reason:
-      "Process marker scoped by the desktop directory path; matches only this checkout's Electron.",
-  },
-  {
-    path: "apps/desktop/scripts/electron-launcher.mjs",
-    line: "-root=",
-    reason: "Same process marker, written by the dev launcher.",
-  },
-  {
     path: "apps/desktop/src/preview/BrowserSession.ts",
     line: "t3code-preview-",
     reason: "Browser partition names inside the fork's own userData directory.",
@@ -266,6 +255,12 @@ const BRAND_SKIPPED_FILE = /(?:^|\/)i18n\/(?:catalogs|translations)\//u;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/u;
 
 const ALLOWED_BRAND: ReadonlyArray<Allowed> = [
+  {
+    path: "apps/server/src/orchestration-v2/Adapters/claudePreparedCompaction.ts",
+    line: "T3 Code (background compaction)",
+    reason:
+      "Claude session files use the same marker as upstream to hide prepared compactions from import.",
+  },
   {
     path: "apps/server/src",
     line: "official T3 Code",
