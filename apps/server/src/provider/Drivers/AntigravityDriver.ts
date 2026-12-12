@@ -169,11 +169,6 @@ const manualAntigravityMaintenance = makeManualOnlyProviderMaintenanceCapabiliti
   packageName: null,
 });
 
-// fork: T3 does not update an agy it did not install (`antigravityExternalAgy.ts` says when a newer
-// one exists): an agy upgraded under T3 has left it signed out before. Upstream offers a one-click
-// `agy update` for a standalone PATH install; `true` takes that offer.
-const OFFER_PATH_AGY_UPDATE: boolean = false;
-
 // The runner extends the host env, so the key must be present as undefined to be removed.
 function antigravityPathUpdateEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const next: NodeJS.ProcessEnv = { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: undefined };
@@ -266,7 +261,6 @@ const resolveAntigravityPathMaintenance = Effect.fn(
   if (realCommandPath === null) {
     return manual(input.executablePath);
   }
-  if (!OFFER_PATH_AGY_UPDATE) return manual(realCommandPath); // fork:
   const commandPaths = [input.executablePath, realCommandPath];
   if (
     commandPaths.some(isNixStoreCommandPath) ||
@@ -365,8 +359,6 @@ function withVersionAdvisory(input: {
   const { snapshot, state, manifestLatestVersion, activeObservation } = input;
   if (state === undefined) return snapshot;
   if (activeObservation?.executable.source === "path") {
-    // fork: the provider's own notice (`externalUpdate`) is already on the draft.
-    if (!OFFER_PATH_AGY_UPDATE) return snapshot;
     const currentVersion = activeObservation.executable.version ?? snapshot.version;
     if (!currentVersion || manifestLatestVersion === null) return snapshot;
     return {
