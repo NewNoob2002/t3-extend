@@ -93,14 +93,14 @@ svg.lucide { stroke-width: 1.25; }
 [data-chat-tab]:hover { border-color: var(--t3x-bp-line); background: rgba(232, 241, 255, 0.05); }
 [data-chat-tab][aria-selected="true"] { border: 1px solid var(--t3x-bp-ink); background: rgba(232, 241, 255, 0.1); }
 [data-chat-tile] [data-chat-header]::before { display: none; }
-[data-chat-tile][data-active="true"] [data-chat-header] { border-bottom: 1px solid var(--t3x-bp-ink) !important; background-color: rgba(232, 241, 255, 0.07); }
-[data-chat-tile][data-active="false"] [data-chat-header] { border-bottom: 1px dashed var(--t3x-bp-line) !important; background-color: transparent; }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 1px var(--t3x-bp-ink), inset 0 0 0 3px #173d72, inset 0 0 0 4px var(--t3x-bp-line); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { border-bottom: 1px solid var(--t3x-bp-ink) !important; background-color: rgba(232, 241, 255, 0.07); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { border-bottom: 1px dashed var(--t3x-bp-line) !important; background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 1px var(--t3x-bp-ink), inset 0 0 0 3px #173d72, inset 0 0 0 4px var(--t3x-bp-line); }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: none; border: 0 dashed var(--t3x-bp-line); }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 0; border-left-width: 1px; }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 0; border-top-width: 1px; }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { border-color: #ffd27a; }
-[data-context-meter-details] { letter-spacing: 0.03em; }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px dashed var(--t3x-bp-line); padding-top: 0.25rem; }
 [data-context-breakdown] { border-top: 1px dashed var(--t3x-bp-line); }
 [data-context-breakdown-bar] { border: 1px solid var(--t3x-bp-line); border-radius: 0; }
 `;

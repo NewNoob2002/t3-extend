@@ -77,21 +77,25 @@ const CSS = `:root { --t3x-yellow: #ffe500; --t3x-pink: #ff5ca8; --t3x-mint: #7c
 svg.lucide { stroke-width: 2.5; stroke-linecap: square; stroke-linejoin: miter; }
 
 /* Chat tabs and tiled panes: stickers with black frames. Shadows are drawn inside; the tab list and the panes clip what lies outside them. */
-[data-chat-tab-strip] { border-bottom: 3px solid #000; gap: 6px; font-weight: 700; }
+[data-chat-tab-strip] { border-bottom: 3px solid #000; gap: 10px; font-weight: 700; }
+[data-chat-tab-list] { gap: 6px; }
 [data-chat-tab] { border: 2px solid #000; border-radius: 0; background: ${fill("#fff")}; }
 [data-chat-tab]:hover { background: ${fill("var(--t3x-mint)")}; }
 [data-chat-tab][aria-selected="true"] { background: ${fill("var(--t3x-pink)")}; box-shadow: inset -3px -3px 0 #000; }
-[data-chat-tab] [data-slot="button"] { border-width: 0 !important; background: transparent !important; }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-yellow); }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: #fff; }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 3px #000; }
-[data-chat-tile-controls] [data-slot="button"] { border-width: 0 !important; background: transparent !important; transform: none !important; box-shadow: none !important; }
-[data-chat-tile-controls] [data-slot="button"]:hover { background: #000 !important; color: #fff !important; --control-icon-color: #fff; }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-yellow); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: #fff; }
+[data-chat-tile-ring] { inset: 2px; z-index: 30; box-shadow: inset 0 0 0 3px #000; }
+[data-chat-tab] [data-slot="button"], [data-chat-tile-controls] [data-slot="button"] { border-width: 0 !important; background: transparent !important; transform: none !important; box-shadow: none !important; }
+[data-chat-tab] [data-slot="button"]:hover, [data-chat-tile-controls] [data-slot="button"]:hover { background: #000 !important; color: #fff !important; --control-icon-color: #fff; }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: #000; }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 3px; }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 3px; }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-pink); }
 [data-context-meter-details] { font-weight: 600; }
+[data-chat-tile] [data-slot="composer-context-strip"] { padding-top: 0.5rem; }
+[data-chat-tile] [data-slot="composer-host"] { box-shadow: 3px 3px 0 #000 !important; }
+/* The popover is wider than its viewport by the border beyond 1px, which clips the list on the right. */
+[data-context-meter-details] { margin-right: 4px; }
 [data-context-breakdown] { border-top: 3px solid #000; }
 [data-context-breakdown-bar] { height: 0.75rem; border: 2px solid #000; border-radius: 0; }
 `;

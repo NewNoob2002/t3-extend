@@ -326,9 +326,9 @@ svg.lucide { stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; 
 [data-chat-tab]:hover { border: 1.5px dashed var(--t3x-sk-line); }
 [data-chat-tab][aria-selected="true"] { background: ${fill("var(--t3x-sk-note)")}; border: 1.5px solid var(--t3x-sk-line); box-shadow: inset -2px -2px 0 var(--t3x-sk-shade); }
 [data-chat-tab] [data-slot="button"], [data-chat-tile-controls] [data-slot="button"] { border-radius: 50% !important; }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: ${fill("var(--t3x-sk-note)")}; }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; }
-[data-chat-tile-ring] { outline: 2px dashed var(--t3x-sk-line); outline-offset: -4px; box-shadow: none; }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: ${fill("var(--t3x-sk-note)")}; }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { z-index: 30; outline: 2px dashed var(--t3x-sk-line); outline-offset: -4px; box-shadow: none; }
 :root [data-chat-tile] [data-workspace-area="conversation"] {
   background-image: var(--t3x-sk-d-star), var(--t3x-sk-d-arrow), radial-gradient(circle at 1px 1px, var(--t3x-sk-dot) 1px, transparent 1.4px);
   background-repeat: no-repeat, no-repeat, repeat;
@@ -339,6 +339,9 @@ svg.lucide { stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; 
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 0; border-left-width: 1.5px; }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 0; border-top-width: 1.5px; }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { border-color: var(--t3x-sk-link); }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1.5px dashed var(--t3x-sk-soft); padding-top: 0.25rem; }
+/* The popover is wider than its viewport by the border beyond 1px, which clips the list on the right. */
+[data-context-meter-details] { margin-right: 1px; }
 [data-context-breakdown] { border-top: 1.5px dashed var(--t3x-sk-line); }
 [data-context-breakdown-bar] { height: 0.75rem; border: 1.5px solid var(--t3x-sk-line); border-radius: var(--t3x-sk-wobble-sm); }
 `;

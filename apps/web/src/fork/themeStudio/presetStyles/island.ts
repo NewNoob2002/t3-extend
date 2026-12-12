@@ -346,9 +346,9 @@ svg.lucide { stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; 
   transform: none !important;
 }
 [data-chat-tab] [data-slot="button"]:hover, [data-chat-tile-controls] [data-slot="button"]:hover { background: var(--t3x-is-sage) !important; }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-is-pale); }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 2px var(--t3x-is-line); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-is-pale); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { inset: 2px; z-index: 30; box-shadow: inset 0 0 0 2px var(--t3x-is-line); }
 :root [data-chat-tile] [data-workspace-area="conversation"] {
   background-image: var(--t3x-is-o-leaf), var(--t3x-is-o-flower), radial-gradient(circle at 8% 6%, var(--t3x-is-pale) 0, transparent 34%);
   background-repeat: no-repeat;
@@ -359,6 +359,10 @@ svg.lucide { stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; 
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 0; border-left-width: 3px; }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 0; border-top-width: 3px; }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { border-color: var(--t3x-is-line); }
+[data-chat-tile] [data-slot="composer-context-strip"] { padding-top: 0.5rem; }
+[data-chat-tile] [data-slot="composer-host"] { box-shadow: 0 3px 0 var(--t3x-is-sage) !important; }
+/* The popover is wider than its viewport by the border beyond 1px, which clips the list on the right. */
+[data-context-meter-details] { margin-right: 2px; }
 [data-context-breakdown] { border-top: 2px dotted var(--t3x-is-margin); }
 [data-context-breakdown-bar] { height: 0.75rem; border: 2px solid var(--t3x-is-edge); border-radius: 999px; }
 `;

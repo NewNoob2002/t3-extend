@@ -90,8 +90,9 @@ const COMPOSER_INPUT = '[data-workspace-area="composer"] [contenteditable="true"
 /** Puts the cursor in the current conversation's message box, in its pane when tiled. */
 function focusCurrentComposer() {
   const input =
-    document.querySelector<HTMLElement>(`[data-chat-tile][data-active="true"] ${COMPOSER_INPUT}`) ??
-    document.querySelector<HTMLElement>(COMPOSER_INPUT);
+    document.querySelector<HTMLElement>(
+      `[data-chat-tile][data-chat-tile-active="true"] ${COMPOSER_INPUT}`,
+    ) ?? document.querySelector<HTMLElement>(COMPOSER_INPUT);
   input?.focus();
 }
 
@@ -140,6 +141,7 @@ function ChatTabStripBar() {
     >
       <div
         // The strip drags the window by its empty space; the tabs themselves do not.
+        data-chat-tab-list=""
         data-drag-region-clipped-no-drag=""
         className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
       >

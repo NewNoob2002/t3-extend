@@ -91,18 +91,22 @@ const CSS = `:root { --t3x-red: #e30613; --t3x-black: #111111; }
 svg.lucide { stroke-width: 2; stroke-linecap: butt; stroke-linejoin: miter; }
 
 /* Chat tabs and tiled panes: black rules, red for the one that is open. */
-[data-chat-tab-strip] { border-bottom: 2px solid var(--t3x-black); gap: 0; font-weight: 600; letter-spacing: -0.01em; }
+[data-chat-tab-strip] { border-bottom: 2px solid var(--t3x-black); font-weight: 600; letter-spacing: -0.01em; }
+[data-chat-tab-list] { gap: 0; }
 [data-chat-tab] { border: 0; border-radius: 0; background: transparent; }
 [data-chat-tab]:hover { box-shadow: inset 0 -2px 0 var(--t3x-black); }
 [data-chat-tab][aria-selected="true"], [data-chat-tab][aria-selected="true"] * { background-color: var(--t3x-red); color: #fff !important; --control-icon-color: #fff; }
 [data-chat-tab][aria-selected="true"] [data-slot="button"]:hover { background-color: rgba(0, 0, 0, 0.25); }
-[data-chat-tile][data-active="true"] [data-chat-header] { border-bottom-color: var(--t3x-red) !important; box-shadow: inset 4px 0 0 var(--t3x-red); }
-[data-chat-tile][data-active="false"] [data-chat-header] { border-bottom-width: 2px !important; background-color: transparent; }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 2px var(--t3x-red); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { border-bottom-color: var(--t3x-red) !important; box-shadow: inset 4px 0 0 var(--t3x-red); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { border-bottom-width: 2px !important; background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 2px var(--t3x-red); }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-black); }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 2px; }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 2px; }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-red); }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px solid var(--t3x-black); padding-top: 0.25rem; }
+/* The popover is wider than its viewport by the border beyond 1px, which clips the list on the right. */
+[data-context-meter-details] { margin-right: 2px; }
 [data-context-breakdown] { border-top: 2px solid var(--t3x-black); }
 [data-context-breakdown-bar] { border-radius: 0; }
 `;

@@ -128,11 +128,12 @@ const CSS = `:root {
 [data-chat-tab] { border: 1px solid transparent; border-radius: 3px; background: transparent; }
 [data-chat-tab]:hover { background: var(--t3x-omp-widget); }
 [data-chat-tab][aria-selected="true"] { background: var(--t3x-omp-widget); border-color: var(--t3x-omp-border); box-shadow: inset 0 -2px 0 var(--t3x-omp-accent); }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-omp-widget); border-bottom-color: var(--t3x-omp-accent) !important; box-shadow: inset 2px 0 0 var(--t3x-omp-accent); }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; border-color: var(--t3x-omp-border-muted); }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 1px var(--t3x-omp-accent); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-omp-widget); border-bottom-color: var(--t3x-omp-accent) !important; box-shadow: inset 2px 0 0 var(--t3x-omp-accent); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; border-color: var(--t3x-omp-border-muted); }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 1px var(--t3x-omp-accent); }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-omp-border); }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-omp-accent); }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px solid var(--t3x-omp-border-muted); padding-top: 0.25rem; }
 [data-context-breakdown] { border-top-color: var(--t3x-omp-border); }
 [data-context-breakdown-bar] { border: 1px solid var(--t3x-omp-border); border-radius: 2px; }
 `;

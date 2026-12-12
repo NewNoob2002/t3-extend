@@ -227,6 +227,10 @@ export const THEME_CSS_HOOKS = [
     styles:
       'one tab in that bar; ="…" holds its id, [aria-selected="true"] is the open one, its close button is a button inside it',
   },
+  {
+    selector: "[data-chat-tab-list]",
+    styles: "the scrolling row that holds the tabs, inside the strip; gaps between tabs go here",
+  },
   { selector: "[data-chat-tab-title]", styles: "a tab's title text" },
   {
     selector: "[data-chat-tiles]",
@@ -239,14 +243,14 @@ export const THEME_CSS_HOOKS = [
       "one pane of the tiled view; its title bar is a [data-chat-header] inside it, its composer is the usual one",
   },
   {
-    selector: "[data-active]",
+    selector: "[data-chat-tile-active]",
     styles:
-      'on [data-chat-tile]: ="true" for the pane that is current, ="false" for the others; write [data-chat-tile][data-active="true"]',
+      'on [data-chat-tile]: ="true" for the pane that is current, ="false" for the others; write [data-chat-tile][data-chat-tile-active="true"]',
   },
   {
     selector: "[data-chat-tile-ring]",
     styles:
-      "outline drawn over the current pane, an empty overlay (no layout) that sits above its content",
+      "outline drawn over the current pane, an empty overlay (no layout) that sits above its content; a pane clips what lies outside it, so draw the frame inside (inset box-shadow, or outline with a negative offset) and keep clear of the bars between panes, which cover half their width over each shared edge",
   },
   {
     selector: "[data-chat-tile-controls]",

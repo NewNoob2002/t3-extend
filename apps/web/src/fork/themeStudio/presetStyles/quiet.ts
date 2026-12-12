@@ -76,9 +76,9 @@ svg.lucide { stroke-width: 1.5; }
 [data-chat-tab]:hover { background: var(--t3x-q-faint); }
 [data-chat-tab][aria-selected="true"] { background: transparent; color: var(--t3x-q-head); font-weight: 500; box-shadow: inset 0 -1px 0 var(--t3x-q-head); }
 [data-chat-tile] [data-chat-header] { justify-content: flex-start; }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-q-faint); }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 1px var(--t3x-q-rule); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-q-faint); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 1px var(--t3x-q-rule); }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-q-rule); }
 [data-context-breakdown] { border-top-color: var(--t3x-q-faint); }
 [data-context-breakdown-bar] { border-radius: 2px; }

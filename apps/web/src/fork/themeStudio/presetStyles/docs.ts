@@ -92,11 +92,12 @@ svg.lucide { stroke-width: 1.75; }
 [data-chat-tab] { border: 0; border-radius: 6px; background: transparent; }
 [data-chat-tab]:hover { background: var(--t3x-d-head); }
 [data-chat-tab][aria-selected="true"] { border-radius: 0; background: transparent; font-weight: 600; box-shadow: inset 0 -2px 0 var(--t3x-d-mark); }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-d-head); box-shadow: inset 0 2px 0 var(--t3x-d-mark); }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 1px var(--t3x-d-link); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-d-head); box-shadow: inset 0 2px 0 var(--t3x-d-mark); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 1px var(--t3x-d-link); }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-d-line); }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-d-link); }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px solid var(--t3x-d-line); padding-top: 0.25rem; }
 [data-context-breakdown] { border-top-color: var(--t3x-d-line); }
 [data-context-breakdown-bar] { border: 1px solid var(--t3x-d-line); border-radius: 6px; }
 [data-context-cache] { font-variant-numeric: tabular-nums; }

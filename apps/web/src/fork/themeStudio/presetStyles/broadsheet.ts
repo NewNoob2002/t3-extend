@@ -117,17 +117,19 @@ const CSS = `:root {
 svg.lucide { stroke-width: 1.5; }
 
 /* Chat tabs and tiled panes: section labels over column rules. A pane's title bar drops the dispatch label. */
-[data-chat-tab-strip] { border-bottom: 1px solid var(--t3x-ink); gap: 0; font-variant: small-caps; letter-spacing: 0.05em; }
+[data-chat-tab-strip] { border-bottom: 1px solid var(--t3x-ink); font-variant: small-caps; letter-spacing: 0.05em; }
+[data-chat-tab-list] { gap: 0; }
 [data-chat-tab] { border: 0; border-radius: 0; background: transparent; box-shadow: inset -1px 0 0 var(--t3x-ink-soft); }
 [data-chat-tab]:hover { background: rgba(22, 22, 22, 0.06); }
 [data-chat-tab][aria-selected="true"] { background: rgba(22, 22, 22, 0.07); font-weight: 700; box-shadow: inset -1px 0 0 var(--t3x-ink-soft), inset 0 -3px 0 var(--t3x-ink); }
 [data-chat-tile] [data-chat-header]::before { display: none; }
-[data-chat-tile][data-active="true"] [data-chat-header] { background-color: rgba(22, 22, 22, 0.09); font-weight: 700; }
-[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; color: var(--t3x-ink-soft); }
-[data-chat-tile-ring] { box-shadow: inset 0 0 0 2px var(--t3x-ink); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: rgba(22, 22, 22, 0.09); font-weight: 700; }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; color: var(--t3x-ink-soft); }
+[data-chat-tile-ring] { inset: 2px; z-index: 30; box-shadow: inset 0 0 0 2px var(--t3x-ink); }
 [data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-ink); }
 [data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 3px; background: none; border-top: 1px solid var(--t3x-ink); border-bottom: 1px solid var(--t3x-ink); }
 [data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background-color: #7a1f1a; border-color: #7a1f1a; }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px solid var(--t3x-ink-soft); padding-top: 0.25rem; }
 [data-context-breakdown] { border-top: 1px solid var(--t3x-ink); }
 [data-context-breakdown-bar] { border: 1px solid var(--t3x-ink); border-radius: 0; }
 [data-context-breakdown-row] { border-bottom: 1px dotted var(--t3x-ink-soft); padding-bottom: 2px; }
