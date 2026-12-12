@@ -1,7 +1,7 @@
 import type { HistoryState } from "@tanstack/react-router";
 
 import { pickOpensNewTab } from "./chatTabs.logic";
-import { readChatTabOpenMode } from "./chatTabsStore";
+import { readChatTabOpenMode } from "./chatTabsProbes";
 
 /**
  * Route state for opening a conversation the user picked, as the "open in" setting says. Read when

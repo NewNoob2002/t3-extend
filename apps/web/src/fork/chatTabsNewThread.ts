@@ -1,5 +1,5 @@
-import { pickOpensNewTab, targetKey } from "./chatTabs.logic";
-import { readChatTabOpenMode, useChatTabsStore } from "./chatTabsStore";
+import { pickOpensNewTab } from "./chatTabs.logic";
+import { cancelNewChatTabRequest, readChatTabOpenMode, requestNewChatTab } from "./chatTabsProbes";
 
 /**
  * Runs `open`, which starts a new conversation, so that the conversation takes a tab of its own
@@ -8,13 +8,11 @@ import { readChatTabOpenMode, useChatTabsStore } from "./chatTabsStore";
  * dropped a couple of frames after `open` ends.
  */
 export async function openInNewChatTab<T>(open: () => Promise<T>): Promise<T> {
-  const store = useChatTabsStore.getState();
-  const current = store.tabs.find((tab) => tab.id === store.activeId);
-  store.requestNewTab(current ? targetKey(current.target) : null);
+  requestNewChatTab();
   try {
     return await open();
   } finally {
-    requestAnimationFrame(() => requestAnimationFrame(store.cancelNewTabRequest));
+    requestAnimationFrame(() => requestAnimationFrame(cancelNewChatTabRequest));
   }
 }
 

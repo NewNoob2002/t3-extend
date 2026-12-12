@@ -15,7 +15,8 @@ import { retireChatTabs } from "./chatTabsActions";
 import { registerChatTabCommands } from "./chatTabsShortcuts";
 import { planRetirement, targetKey, type TabVerdict } from "./chatTabs.logic";
 import { isChatTabBusy } from "./chatTabsBusy";
-import { registerChatTabProbes, useChatTabsStore } from "./chatTabsStore";
+import { registerChatTabProbes } from "./chatTabsProbes";
+import { useChatTabsStore } from "./chatTabsStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 
 declare module "@tanstack/react-router" {
@@ -46,6 +47,12 @@ export function ChatTabsSync() {
       registerChatTabProbes({
         isBusy: isChatTabBusy,
         openMode: () => getClientSettings().chatTabOpenMode,
+        requestNewTab: () => {
+          const store = useChatTabsStore.getState();
+          const current = store.tabs.find((tab) => tab.id === store.activeId);
+          store.requestNewTab(current ? targetKey(current.target) : null);
+        },
+        cancelNewTabRequest: () => useChatTabsStore.getState().cancelNewTabRequest(),
       }),
     [],
   );

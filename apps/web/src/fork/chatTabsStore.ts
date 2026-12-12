@@ -1,8 +1,8 @@
-import type { ChatTabOpenMode } from "@t3tools/contracts";
 import { create } from "zustand";
 
 import { useClosedViewStore } from "../closedViewStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
+import { isChatTabBusyProbe } from "./chatTabsProbes";
 import {
   EMPTY_TABS,
   cycleTarget,
@@ -63,23 +63,6 @@ const dataOf = (state: ChatTabsState): ChatTabsData => ({
   seq: state.seq,
 });
 
-// Registered by ChatTabsSync. Reading thread shells or client settings here would import the whole
-// client state into this store, which modules that state reaches import too, and that loops.
-interface ChatTabProbes {
-  readonly isBusy: (target: ThreadRouteTarget) => boolean;
-  readonly openMode: () => ChatTabOpenMode;
-}
-const NO_PROBES: ChatTabProbes = { isBusy: () => false, openMode: () => "newTab" };
-let probes = NO_PROBES;
-export function registerChatTabProbes(next: ChatTabProbes): () => void {
-  probes = next;
-  return () => {
-    probes = NO_PROBES;
-  };
-}
-/** The "open in" setting as the chat tabs see it. */
-export const readChatTabOpenMode = (): ChatTabOpenMode => probes.openMode();
-
 const NEW_TAB_REQUEST_MS = 5000;
 let newTabRequest: { readonly at: number; readonly fromKey: string | null } | null = null;
 // Cmd+Shift+T reopens whichever was closed last, a chat tab or a panel view.
@@ -113,7 +96,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       const before = dataOf(get());
       const after = followRoute(before, target, newTab || requested, {
         now: Date.now(),
-        isBusy: (target) => probes.isBusy(target),
+        isBusy: isChatTabBusyProbe,
       });
       // A tab closed to make room is a closed tab like any other: Cmd+Shift+T brings it back.
       if (after.closed !== before.closed) chatTabClosedAt = Date.now();
