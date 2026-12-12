@@ -66,6 +66,20 @@ const CSS = `:root { --t3x-pen: #b0281e; --t3x-paper-line: #b9d0e6; --t3x-margin
   box-shadow: 2px 3px 0 rgba(42, 42, 42, 0.18) !important;
 }
 svg.lucide { stroke-width: 1.5; stroke-linecap: round; }
+
+/* Chat tabs and tiled panes: index tabs, the open one highlighted yellow like the open sidebar row, a red pen frame on the current pane. */
+[data-chat-tab-strip] { border-bottom: 1px solid #d8cfba; }
+[data-chat-tab] { border: 1px solid #d8cfba; border-radius: 2px; background: ${fill("rgba(251, 247, 236, 0.9)")}; }
+[data-chat-tab]:hover { background: ${fill("rgba(255, 243, 168, 0.5)")}; }
+[data-chat-tab][aria-selected="true"] { background: #fff3a8; border-color: #b9a98a; }
+[data-chat-tile][data-active="true"] [data-chat-header] { background-color: rgba(255, 243, 168, 0.6); }
+[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { box-shadow: inset 0 0 0 2px var(--t3x-pen); }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 2px; background: var(--t3x-margin-line); }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 2px; background: #b9a98a; }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-pen); }
+[data-context-breakdown] { border-top: 1px dashed #b9a98a; }
+[data-context-breakdown-bar] { border: 1px solid #b9a98a; border-radius: 2px; }
 `;
 
 export const MANUSCRIPT_SEED: ThemePresetSeed = {

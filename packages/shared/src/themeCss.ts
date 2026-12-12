@@ -217,6 +217,73 @@ export const THEME_CSS_HOOKS = [
     styles: 'opened details under a work row; ="panel" holds a tool call\'s input and output',
   },
   { selector: ".chat-markdown-codeblock-header", styles: "code block title bar" },
+  // fork: chat tabs and tiled panes, the composer's bottom row and the context meter.
+  {
+    selector: "[data-chat-tab-strip]",
+    styles: "bar of tabs above the chat while several conversations are open",
+  },
+  {
+    selector: "[data-chat-tab]",
+    styles:
+      'one tab in that bar; ="…" holds its id, [aria-selected="true"] is the open one, its close button is a button inside it',
+  },
+  { selector: "[data-chat-tab-title]", styles: "a tab's title text" },
+  {
+    selector: "[data-chat-tiles]",
+    styles: "the tiled view of conversations, a scroller holding the grid",
+  },
+  { selector: "[data-chat-tiles-grid]", styles: "the grid of panes and the bars between them" },
+  {
+    selector: "[data-chat-tile]",
+    styles:
+      "one pane of the tiled view; its title bar is a [data-chat-header] inside it, its composer is the usual one",
+  },
+  {
+    selector: "[data-active]",
+    styles:
+      'on [data-chat-tile]: ="true" for the pane that is current, ="false" for the others; write [data-chat-tile][data-active="true"]',
+  },
+  {
+    selector: "[data-chat-tile-ring]",
+    styles:
+      "outline drawn over the current pane, an empty overlay (no layout) that sits above its content",
+  },
+  {
+    selector: "[data-chat-tile-controls]",
+    styles: "row of small buttons at the right of a pane's title bar",
+  },
+  { selector: "[data-chat-tile-menu]", styles: "the pane's panels menu button, in that row" },
+  { selector: "[data-chat-tile-close]", styles: "the pane's close button, in that row" },
+  {
+    selector: "[data-right-panel-divider]",
+    styles:
+      "draggable bar between panes (inside [data-chat-tiles-grid]) or between side panels; 8px wide to grab, its visible line is the next entry",
+  },
+  {
+    selector: "[data-right-panel-divider-line]",
+    styles: "the 1px line drawn in the middle of such a bar",
+  },
+  {
+    selector: '[data-slot="composer-context-strip"]',
+    styles: "row under the composer with the environment, worktree and branch",
+  },
+  {
+    selector: "[data-chat-composer-context-meter]",
+    styles: "context ring and speed label in the composer's bottom row",
+  },
+  {
+    selector: "[data-context-meter-details]",
+    styles:
+      'contents of the popover that opens from the context ring; the popover itself is [data-slot="popover-popup"]',
+  },
+  { selector: "[data-context-cache]", styles: "cache hit rate block in that popover" },
+  {
+    selector: "[data-context-breakdown]",
+    styles:
+      "what the context is made of, in that popover: a bar and a list. Its segments have fixed category colors and a striped reserve; leave them alone",
+  },
+  { selector: "[data-context-breakdown-bar]", styles: "the stacked bar of that breakdown" },
+  { selector: "[data-context-breakdown-row]", styles: "one line of the breakdown list" },
 ] as const;
 
 /** What an agent needs to restyle the app. `t3_theme_read` returns it. */

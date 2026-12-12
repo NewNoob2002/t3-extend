@@ -60,6 +60,7 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
         render={
           <button
             type="button"
+            data-chat-tab-title=""
             className="min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pl-2.5 pr-6 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={open}
             onAuxClick={onAuxClick}

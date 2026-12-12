@@ -97,6 +97,7 @@ function TilePane(props: {
       {active ? (
         <span
           aria-hidden
+          data-chat-tile-ring=""
           className="pointer-events-none absolute inset-0 z-10 ring-1 ring-inset ring-primary/40"
         />
       ) : null}

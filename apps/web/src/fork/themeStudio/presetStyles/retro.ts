@@ -140,6 +140,53 @@ const CSS = `:root {
 .messages-timeline-scroll::-webkit-scrollbar-track { background: var(--t3x-w-hi); }
 .messages-timeline-scroll::-webkit-scrollbar-thumb { background: var(--t3x-w-face); box-shadow: var(--t3x-w-raised); }
 svg.lucide { stroke-width: 1.75; stroke-linecap: square; stroke-linejoin: miter; }
+
+/* Chat tabs and tiled panes: Windows 9x tab strip (the open tab is taller and joins the page), title bars blue when the pane is current and grey when not, and a navy frame on the current pane. */
+[data-chat-tab-strip] {
+  align-items: flex-end !important;
+  gap: 0;
+  padding-top: 4px;
+  background: var(--t3x-w-face);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--t3x-w-shadow), inset 0 -2px 0 var(--t3x-w-light);
+}
+[data-chat-tab] {
+  align-self: flex-end;
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  background: var(--t3x-w-face) !important;
+  color: #000000 !important;
+  box-shadow: inset 1px 1px 0 var(--t3x-w-light), inset -1px 0 0 var(--t3x-w-dark), inset -2px 0 0 var(--t3x-w-shadow), inset 0 -1px 0 var(--t3x-w-shadow), inset 0 -2px 0 var(--t3x-w-light);
+}
+[data-chat-tab][aria-selected="true"] {
+  height: 28px;
+  font-weight: 700;
+  box-shadow: inset 1px 1px 0 var(--t3x-w-light), inset -1px 0 0 var(--t3x-w-dark), inset -2px 0 0 var(--t3x-w-shadow), inset 2px 2px 0 var(--t3x-w-hi);
+}
+[data-chat-tab] [data-chat-tab-title] { border-radius: 0; }
+[data-chat-tab] [data-chat-tab-title]:focus-visible { outline: 1px dotted #000000; outline-offset: -4px; box-shadow: none; }
+[data-chat-tab-strip] [data-slot="button"] { margin-bottom: 3px; }
+[data-chat-tab] [data-slot="button"] { margin: 0; box-shadow: none !important; background-color: transparent !important; }
+[data-chat-tab] [data-slot="button"]:hover { box-shadow: var(--t3x-w-raised) !important; background-color: var(--t3x-w-face) !important; }
+/* A pane that is not current has the grey title bar of an inactive window. */
+[data-chat-tile][data-active="false"] [data-chat-header] { background: #707070 !important; }
+[data-chat-tile][data-active="true"] [data-chat-header] { background: var(--t3x-w-title) !important; }
+[data-chat-tile] [data-chat-tile-controls] [data-slot="button"] {
+  background-color: var(--t3x-w-face) !important;
+  box-shadow: var(--t3x-w-raised) !important;
+}
+[data-chat-tile] [data-chat-tile-controls] [data-slot="button"] svg.lucide { color: #000000 !important; }
+[data-chat-tile] [data-chat-tile-controls] [data-slot="button"]:active { box-shadow: var(--t3x-w-sunken) !important; }
+/* Drawn 2px inside the edge: the 4px bars between panes cover the outer 2px of a shared edge. */
+[data-chat-tile-ring] { box-shadow: none; outline: 2px solid #000080; outline-offset: -4px; }
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-w-desk); }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 4px; }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 4px; }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: #000080; }
+[data-context-breakdown] { border-top: 0; box-shadow: 0 -1px 0 var(--t3x-w-shadow), 0 -2px 0 var(--t3x-w-light); padding-top: 0.625rem; }
+/* A sunken edge drawn as a border: the segments would cover an inset shadow. */
+[data-context-breakdown-bar] { height: 0.75rem; border: 2px solid; border-color: var(--t3x-w-shadow) var(--t3x-w-light) var(--t3x-w-light) var(--t3x-w-shadow); border-radius: 0; background: #ffffff; }
 `;
 
 export const RETRO_SEED: ThemePresetSeed = {

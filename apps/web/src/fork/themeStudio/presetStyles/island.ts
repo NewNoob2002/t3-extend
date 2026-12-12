@@ -331,6 +331,36 @@ ${POPUPS} {
 .messages-timeline-scroll::-webkit-scrollbar { width: 12px; }
 .messages-timeline-scroll::-webkit-scrollbar-thumb { background: var(--t3x-is-edge); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
 svg.lucide { stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Chat tabs and tiled panes: pill tabs on a dotted line, the open one a cream pill with a green outline, the current pane framed in leaf green. Twelve panes would be crowded with five ornaments each, so a pane keeps two. */
+[data-chat-tab-strip] { border-bottom: 2px dotted var(--t3x-is-margin); }
+[data-chat-tab] { border: 2px solid transparent; border-radius: 999px; background: transparent; }
+[data-chat-tab]:hover { background: var(--t3x-is-pale); }
+[data-chat-tab][aria-selected="true"] { background: var(--t3x-is-cream); border-color: var(--t3x-is-line); box-shadow: inset 0 -2px 0 var(--t3x-is-clay); }
+/* Small buttons in a tab or a pane's title bar are flat: a key with a pressed edge is too heavy at this size. */
+[data-chat-tab] [data-slot="button"], [data-chat-tile-controls] [data-slot="button"] {
+  border: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  transform: none !important;
+}
+[data-chat-tab] [data-slot="button"]:hover, [data-chat-tile-controls] [data-slot="button"]:hover { background: var(--t3x-is-sage) !important; }
+[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-is-pale); }
+[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { box-shadow: inset 0 0 0 2px var(--t3x-is-line); }
+:root [data-chat-tile] [data-workspace-area="conversation"] {
+  background-image: var(--t3x-is-o-leaf), var(--t3x-is-o-flower), radial-gradient(circle at 8% 6%, var(--t3x-is-pale) 0, transparent 34%);
+  background-repeat: no-repeat;
+  background-position: 15% 27%, 83% 15%, 0 0;
+  background-size: clamp(18px, 3%, 38px) auto, clamp(20px, 3.2%, 42px) auto, auto;
+}
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: none; border: 0 dotted var(--t3x-is-margin); }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 0; border-left-width: 3px; }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 0; border-top-width: 3px; }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { border-color: var(--t3x-is-line); }
+[data-context-breakdown] { border-top: 2px dotted var(--t3x-is-margin); }
+[data-context-breakdown-bar] { height: 0.75rem; border: 2px solid var(--t3x-is-edge); border-radius: 999px; }
 `;
 
 export const ISLAND_SEED: ThemePresetSeed = {

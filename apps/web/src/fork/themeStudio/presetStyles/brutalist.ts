@@ -75,6 +75,25 @@ const CSS = `:root { --t3x-yellow: #ffe500; --t3x-pink: #ff5ca8; --t3x-mint: #7c
   box-shadow: var(--t3x-shadow) !important;
 }
 svg.lucide { stroke-width: 2.5; stroke-linecap: square; stroke-linejoin: miter; }
+
+/* Chat tabs and tiled panes: stickers with black frames. Shadows are drawn inside; the tab list and the panes clip what lies outside them. */
+[data-chat-tab-strip] { border-bottom: 3px solid #000; gap: 6px; font-weight: 700; }
+[data-chat-tab] { border: 2px solid #000; border-radius: 0; background: ${fill("#fff")}; }
+[data-chat-tab]:hover { background: ${fill("var(--t3x-mint)")}; }
+[data-chat-tab][aria-selected="true"] { background: ${fill("var(--t3x-pink)")}; box-shadow: inset -3px -3px 0 #000; }
+[data-chat-tab] [data-slot="button"] { border-width: 0 !important; background: transparent !important; }
+[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-yellow); }
+[data-chat-tile][data-active="false"] [data-chat-header] { background-color: #fff; }
+[data-chat-tile-ring] { box-shadow: inset 0 0 0 3px #000; }
+[data-chat-tile-controls] [data-slot="button"] { border-width: 0 !important; background: transparent !important; transform: none !important; box-shadow: none !important; }
+[data-chat-tile-controls] [data-slot="button"]:hover { background: #000 !important; color: #fff !important; --control-icon-color: #fff; }
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: #000; }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 3px; }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 3px; }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-pink); }
+[data-context-meter-details] { font-weight: 600; }
+[data-context-breakdown] { border-top: 3px solid #000; }
+[data-context-breakdown-bar] { height: 0.75rem; border: 2px solid #000; border-radius: 0; }
 `;
 
 export const BRUTALIST_SEED: ThemePresetSeed = {

@@ -122,6 +122,19 @@ const CSS = `:root {
   margin-top: 4px;
   padding-top: 4px;
 }
+
+/* Chat tabs and tiled panes: flat widgets with the accent edge of the current row. */
+[data-chat-tab-strip] { border-bottom: 1px solid var(--t3x-omp-border-muted); }
+[data-chat-tab] { border: 1px solid transparent; border-radius: 3px; background: transparent; }
+[data-chat-tab]:hover { background: var(--t3x-omp-widget); }
+[data-chat-tab][aria-selected="true"] { background: var(--t3x-omp-widget); border-color: var(--t3x-omp-border); box-shadow: inset 0 -2px 0 var(--t3x-omp-accent); }
+[data-chat-tile][data-active="true"] [data-chat-header] { background-color: var(--t3x-omp-widget); border-bottom-color: var(--t3x-omp-accent) !important; box-shadow: inset 2px 0 0 var(--t3x-omp-accent); }
+[data-chat-tile][data-active="false"] [data-chat-header] { background-color: transparent; border-color: var(--t3x-omp-border-muted); }
+[data-chat-tile-ring] { box-shadow: inset 0 0 0 1px var(--t3x-omp-accent); }
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: var(--t3x-omp-border); }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-omp-accent); }
+[data-context-breakdown] { border-top-color: var(--t3x-omp-border); }
+[data-context-breakdown-bar] { border: 1px solid var(--t3x-omp-border); border-radius: 2px; }
 `;
 
 export const OMP_SEED: ThemePresetSeed = {
