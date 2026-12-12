@@ -602,21 +602,26 @@ it("/side sends the draft's attachments and context, and keeps them when it does
 });
 
 it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
+  // fork: opening the active tab in a window must leave its neighbors reachable in the main window.
+  useChatTabsStore.setState({ ...EMPTY_TABS });
+  const neighbor = threadWithHistory("side-neighbor", 1);
   const thread = threadWithHistory("side-popout", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _environment = installFakeEnvironment([neighbor, thread], { acceptCommands: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${neighbor.id}`] }),
   );
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
   });
+  await expect.element(page.getByText(`Answer 0 for ${neighbor.id}.`)).toBeVisible();
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}`, state: { chatTabNew: true } });
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   const prompt = "/side what is this?";
   useComposerDraftStore.getState().setPrompt(threadRef, prompt);
@@ -628,6 +633,8 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
     expect(button?.disabled).toBe(false);
     return button!;
   });
+  expect(popout.querySelector("[data-chat-tab-strip]")).toBeNull();
+  expect(document.querySelectorAll("[data-chat-tab]")).toHaveLength(2);
   send.click();
 
   // The text once went to the thread as an ordinary message.

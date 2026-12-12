@@ -255,7 +255,7 @@ import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { ChatTabStrip, useChatTabStripShown } from "../fork/ChatTabStrip"; // fork: chat tabs
 import { ChatTabsPaneContext, panePointerActivationRecent } from "../fork/chatTabsPane"; // fork: chat tabs
-import { ChatTilePaneControls } from "../fork/ChatTilePaneControls"; // fork: chat tabs
+import { ChatTilePaneControls, chatTileHeaderClass } from "../fork/ChatTilePaneControls"; // fork: chat tabs
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
@@ -4100,20 +4100,10 @@ export default function ChatView(props: ChatViewProps) {
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              // fork: chat tabs. The pane in the window's top-left corner clears the sidebar trigger and, on macOS, the traffic lights.
-              !tabStripShown &&
-                (tilePane === null || tilePane.corner.start) &&
-                COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-              // fork: chat tabs. A pane's header is a thin row; the current pane's is tinted.
-              tilePane !== null &&
-                cn(
-                  "gap-1.5 border-b px-1.5",
-                  // Windows draws its window controls over the top-right of the content.
-                  tilePane.corner.end && "wco:pr-(--workspace-native-controls-inset)",
-                  tilePane.active
-                    ? "border-primary/25 bg-primary/10"
-                    : "border-border/60 bg-muted/30",
-                ),
+              // fork: chat tabs. Placeholders and live panes share the same window controls inset.
+              tilePane === null
+                ? !tabStripShown && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS
+                : chatTileHeaderClass(tilePane),
             )}
           >
             {isElectron && rightPanelControlsAtRoot ? (

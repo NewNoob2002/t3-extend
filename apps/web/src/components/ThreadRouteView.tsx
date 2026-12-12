@@ -16,6 +16,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { retireChatTabs } from "../fork/chatTabsActions"; // fork: chat tabs
+import { ChatPlaceholderHeader } from "../fork/ChatTilePaneControls"; // fork: chat tabs
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
@@ -201,6 +202,13 @@ export function ThreadRouteView({
     }
   }, [quiet, background, router, bootstrapComplete, navigate, navigating, renderState, target]); // fork: chat tabs
 
+  // fork: keep chat navigation when the route has no ChatView to host it.
+  const placeholder = (content: React.ReactNode) => (
+    <>
+      <ChatPlaceholderHeader title={serverThreadShell?.title} />
+      {content}
+    </>
+  );
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
   if (target.kind === "draft") {
@@ -256,16 +264,16 @@ export function ThreadRouteView({
       redirect = <Navigate to="/" replace />;
     }
   } else if (renderState === "unreachable") {
-    view = <UnreachableEnvironmentState />;
+    view = placeholder(<UnreachableEnvironmentState />);
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (loadFailure !== null) {
-    view = <ThreadLoadFailedState error={loadFailure} />;
+    view = placeholder(<ThreadLoadFailedState error={loadFailure} />);
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {
-    view = <PoppedOutThreadState threadRef={target.threadRef} />;
+    view = placeholder(<PoppedOutThreadState threadRef={target.threadRef} />);
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
     view = (
       <ChatView
