@@ -94,6 +94,55 @@ const tabByTarget = (data: ChatTabsData, target: ThreadRouteTarget): ChatTab | n
 const activeTab = (data: ChatTabsData): ChatTab | null =>
   data.tabs.find((tab) => tab.id === data.activeId) ?? null;
 
+/**
+ * How long a tab may look gone (its environment missing from the catalog, its conversation missing
+ * from a live shell list) before it is taken out. The client drops and re-adds this machine's own
+ * environment when the local backend does not answer for a moment, and every tab on it looks gone
+ * meanwhile; they come back within seconds, and a tab taken out for that is not remembered.
+ */
+export const RETIRE_GRACE_MS = 5000;
+
+export type TabVerdict = "gone" | "doubtful";
+
+export interface RetirementPlan {
+  /** When each still-doubtful tab (by target key) first looked gone. */
+  readonly since: ReadonlyMap<string, number>;
+  /** Tabs to take out now. */
+  readonly retire: readonly string[];
+  /** Milliseconds until a doubtful tab is due, or null when none is waiting. */
+  readonly recheckIn: number | null;
+}
+
+/**
+ * Decides which tabs to retire. `gone` is certain (deleted, archived) and goes at once; `doubtful`
+ * goes once it has looked gone for `RETIRE_GRACE_MS` without a break. A tab that looks fine again
+ * starts over.
+ */
+export function planRetirement(
+  previous: ReadonlyMap<string, number>,
+  verdicts: ReadonlyMap<string, TabVerdict>,
+  now: number,
+): RetirementPlan {
+  const since = new Map<string, number>();
+  const retire: string[] = [];
+  let recheckIn: number | null = null;
+  for (const [key, verdict] of verdicts) {
+    if (verdict === "gone") {
+      retire.push(key);
+      continue;
+    }
+    const first = previous.get(key) ?? now;
+    const left = first + RETIRE_GRACE_MS - now;
+    if (left <= 0) {
+      retire.push(key);
+      continue;
+    }
+    since.set(key, first);
+    recheckIn = recheckIn === null ? left : Math.min(recheckIn, left);
+  }
+  return { since, retire, recheckIn };
+}
+
 /** Makes a tab current; the tab that was current counts as seen up to now. */
 function activate(data: ChatTabsData, id: string, now: number): ChatTabsData {
   if (data.activeId === id) return data;

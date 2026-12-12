@@ -8,7 +8,9 @@ import {
   followRoute,
   MAX_CHAT_TABS,
   pickOpensNewTab,
+  planRetirement,
   planTiles,
+  RETIRE_GRACE_MS,
   rowsAreAdjustable,
   tileLimits,
   removeTabs,
@@ -94,6 +96,30 @@ describe("chat tabs", () => {
   it("leaves tiling when fewer than two tabs remain", () => {
     const data = { ...open("a", "b"), tiled: true };
     expect(removeTabs(data, [data.tabs[0]!.id], true).data.tiled).toBe(false);
+  });
+});
+
+describe("retirement", () => {
+  it("keeps a tab whose environment is missing for a moment, and retires it only after the grace", () => {
+    const missing = new Map<string, "gone" | "doubtful">([["a", "doubtful"]]);
+    let plan = planRetirement(new Map(), missing, 1000);
+    expect(plan.retire).toEqual([]);
+    expect(plan.recheckIn).toBe(RETIRE_GRACE_MS);
+    // The environment is back before the grace is over: nothing is remembered as doubtful.
+    plan = planRetirement(plan.since, new Map(), 3000);
+    expect(plan.retire).toEqual([]);
+    expect(plan.since.size).toBe(0);
+    // Missing again starts the wait over instead of counting the earlier time.
+    plan = planRetirement(plan.since, missing, 4000);
+    plan = planRetirement(plan.since, missing, 4000 + RETIRE_GRACE_MS - 1);
+    expect(plan.retire).toEqual([]);
+    plan = planRetirement(plan.since, missing, 4000 + RETIRE_GRACE_MS);
+    expect(plan.retire).toEqual(["a"]);
+  });
+
+  it("retires a deleted or archived conversation at once", () => {
+    const plan = planRetirement(new Map(), new Map([["a", "gone" as const]]), 1000);
+    expect(plan.retire).toEqual(["a"]);
   });
 });
 
