@@ -13,6 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { FORK } from "@t3tools/shared/forkIdentity"; // fork: own release feed and installer names
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
@@ -428,10 +429,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.notInclude(stable, "${version}");
       assert.notInclude(nightly, "${version}");
       assert.notEqual(stable, nightly);
+      const prefix = FORK.appBaseName.replaceAll(" ", "-");
+      assert.equal(stable, `${prefix}-\${arch}.\${ext}`);
+      assert.equal(nightly, `${prefix}-Nightly-\${arch}.\${ext}`);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+          ConfigProvider.fromEnv({
+            env: { T3CODE_DESKTOP_UPDATE_REPOSITORY: FORK.releaseRepository },
+          }),
         ),
       ),
     ),

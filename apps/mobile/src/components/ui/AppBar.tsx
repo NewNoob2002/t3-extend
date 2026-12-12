@@ -117,33 +117,40 @@ export function AppBar(props: AppBarProps) {
     isDuoDevice(deviceType) &&
     props.onClose === undefined &&
     (props.actions?.length ?? 0) + trailingMenus.length > 1;
-  const actions = groupTrailing ? [] : (props.actions ?? []);
-  const visibleMenus: ReadonlyArray<AppBarMenu> = groupTrailing
-    ? [
-        {
-          title: gt`More actions`,
-          icon: "ellipsis",
-          items: [
-            ...(props.actions ?? []).map((action) => ({
-              id: action.accessibilityLabel,
-              title: action.accessibilityLabel,
-              icon: iosIcon(action.icon),
-              subtitle: action.subtitle,
-              disabled: action.disabled || action.loading,
-              selected: action.selected,
-              destructive: action.destructive,
-              onPress: action.onPress,
-            })),
-            ...trailingMenus.map((menu) => ({
-              id: menu.title,
-              title: menu.title,
-              icon: iosIcon(menu.icon),
-              items: menu.items,
-            })),
-          ],
-        },
-      ]
-    : trailingMenus;
+  // fork: browser, outputs and bookmarks can push the thread title out of a phone's toolbar.
+  const allActions = props.actions ?? [];
+  const compactThread =
+    route?.name === "Thread" &&
+    layout.variant === "compact" &&
+    allActions.length + trailingMenus.length > 3;
+  const actions = groupTrailing ? [] : compactThread ? allActions.slice(0, 2) : allActions;
+  const visibleMenus: ReadonlyArray<AppBarMenu> =
+    groupTrailing || compactThread
+      ? [
+          {
+            title: gt`More actions`,
+            icon: "ellipsis",
+            items: [
+              ...allActions.slice(actions.length).map((action) => ({
+                id: action.accessibilityLabel,
+                title: action.accessibilityLabel,
+                icon: iosIcon(action.icon),
+                subtitle: action.subtitle,
+                disabled: action.disabled || action.loading,
+                selected: action.selected,
+                destructive: action.destructive,
+                onPress: action.onPress,
+              })),
+              ...trailingMenus.map((menu) => ({
+                id: menu.title,
+                title: menu.title,
+                icon: iosIcon(menu.icon),
+                items: menu.items,
+              })),
+            ],
+          },
+        ]
+      : trailingMenus;
   // Where the mail toolbar isn't used, the Duo keeps search at the bottom of the pane like its
   // workspace lists; elsewhere inline search is a button in the bar.
   const duoBottomSearch =

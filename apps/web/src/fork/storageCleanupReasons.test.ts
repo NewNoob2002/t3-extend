@@ -50,7 +50,7 @@ const CLASSIFIED: ReadonlyArray<{ readonly match: RegExp; readonly why: string }
   },
   {
     match: /^reason$/,
-    why: "keep()'s and waitForStop()'s own parameter; the values are their call sites, which are roots",
+    why: "parameter of keep(), keepNotDue() or waitForStop(), whose call sites are roots",
   },
   {
     match: /^(?:removalReason|sharedKeepReason|notDueReason)$/,
@@ -183,7 +183,7 @@ function evaluate(
 
 /**
  * The reasons storageCleanup.ts can put in a report entry, and the reason roots it could not read.
- * Roots are `keep` and `waitForStop` arguments, `reason:` properties, `*Reason` initialisers and
+ * Roots are `keep`, `keepNotDue` and `waitForStop` arguments, `reason:` properties, `*Reason` initialisers and
  * `removalReason` assignments. Returned literals are added on a best-effort basis.
  */
 function serverReasons(): { reasons: string[]; unrecognised: Unrecognised[] } {
@@ -215,7 +215,7 @@ function serverReasons(): { reasons: string[]; unrecognised: Unrecognised[] } {
     if (
       node.type === "CallExpression" &&
       node.callee?.type === "Identifier" &&
-      (node.callee.name === "keep" || node.callee.name === "waitForStop")
+      ["keep", "keepNotDue", "waitForStop"].includes(node.callee.name)
     )
       roots.push(...node.arguments);
     if (node.type === "Property" && node.key?.name === "reason") roots.push(node.value);
@@ -260,7 +260,13 @@ function serverReasons(): { reasons: string[]; unrecognised: Unrecognised[] } {
     evaluate(node, code, samples, unrecognised),
   );
 
-  const found = new Set<string>([...changes, ...forwarded]);
+  const found = new Set<string>([
+    ...changes,
+    ...forwarded,
+    // Older remote servers capped ignored-file inspection before it was streamed.
+    "Ignored files exceed the inspection limit",
+    "Submodule ignored files exceed the inspection limit",
+  ]);
   for (const root of roots)
     for (const text of evaluate(root, code, samples, unrecognised)) found.add(text);
   for (const node of returns) for (const text of evaluate(node, code, samples, [])) found.add(text);

@@ -50,7 +50,13 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
       publicDir: NodeURL.fileURLToPath(new URL("../public", import.meta.url)),
       logLevel: "silent",
       resolve: {
-        alias: { react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))) },
+        alias: {
+          react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))),
+          // fork: bootError imports the fork identity from outside this temporary app.
+          "@t3tools/shared/forkIdentity": NodeURL.fileURLToPath(
+            import.meta.resolve("@t3tools/shared/forkIdentity"),
+          ),
+        },
       },
       experimental: { bundledDev: true },
       plugins: [
