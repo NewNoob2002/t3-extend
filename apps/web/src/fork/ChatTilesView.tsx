@@ -79,7 +79,7 @@ function TilePane(props: {
   return (
     <div
       data-chat-tile={tab.id}
-      data-active={active}
+      data-chat-tile-active={active}
       className="relative flex min-h-0 min-w-0 overflow-hidden"
       style={{ ...props.style, ["--workspace-topbar-height" as string]: PANE_HEADER_HEIGHT }}
       onPointerDownCapture={activate}
@@ -97,6 +97,7 @@ function TilePane(props: {
       {active ? (
         <span
           aria-hidden
+          data-chat-tile-ring=""
           className="pointer-events-none absolute inset-0 z-10 ring-1 ring-inset ring-primary/40"
         />
       ) : null}

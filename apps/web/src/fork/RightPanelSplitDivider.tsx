@@ -130,6 +130,7 @@ export function RightPanelSplitDivider(props: {
     >
       <span
         aria-hidden
+        data-right-panel-divider-line=""
         className={cn(
           "pointer-events-none absolute bg-border transition-colors duration-150 group-hover:bg-primary/60 group-focus-visible:bg-primary/60 group-active:bg-primary/60",
           vertical

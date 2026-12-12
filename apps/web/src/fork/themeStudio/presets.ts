@@ -173,6 +173,22 @@ body, button, input, textarea, select {
 ::-webkit-scrollbar-thumb:hover { background: #2f5a3d; }
 
 svg.lucide { stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+
+/* Chat tabs and tiled panes: dashed terminal lines, green for the open tab and the current pane. */
+[data-chat-tab-strip] { border-bottom: 1px dashed var(--term-dim); }
+[data-chat-tab] { border: 1px solid transparent; border-radius: 0; background: transparent; }
+[data-chat-tab]:hover { border-color: var(--term-dim); }
+[data-chat-tab][aria-selected="true"] { border-color: var(--term-green); color: var(--term-green); background: rgba(62, 226, 122, 0.06); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { border-bottom: 1px solid var(--term-green) !important; background-color: rgba(62, 226, 122, 0.06); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 1px var(--term-green); }
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: none; border: 0 dashed var(--term-dim); }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 0; border-left-width: 1px; }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 0; border-top-width: 1px; }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { border-color: var(--term-green); }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px dashed var(--term-dim); padding-top: 0.25rem; }
+[data-context-breakdown] { border-top: 1px dashed var(--term-dim); }
+[data-context-breakdown-bar] { border: 1px solid var(--term-dim); border-radius: 0; }
 `;
 
 /** Presets that were removed. A stored choice of one of them is dropped; a scheme made from one keeps working. */

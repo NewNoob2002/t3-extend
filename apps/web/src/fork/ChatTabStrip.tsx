@@ -2,7 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { LayoutGridIcon, PlusIcon, XIcon } from "lucide-react";
-import { use, type MouseEvent } from "react";
+import { use, useEffect, useRef, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -29,6 +29,13 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
   const gt = useGT();
   const router = useRouter();
   const title = useTabTitle(tab);
+  const element = useRef<HTMLDivElement | null>(null);
+
+  // The tab list scrolls sideways when the tabs do not fit; the open tab must not end up outside it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the tab list, which is outside React
+  useEffect(() => {
+    if (active) element.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
 
   const open = () => {
     const target = useChatTabsStore.getState().select(tab.id);
@@ -46,6 +53,7 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
 
   return (
     <div
+      ref={element}
       role="tab"
       aria-selected={active}
       data-chat-tab={tab.id}
@@ -60,6 +68,7 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
         render={
           <button
             type="button"
+            data-chat-tab-title=""
             className="min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pl-2.5 pr-6 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={open}
             onAuxClick={onAuxClick}
@@ -89,8 +98,9 @@ const COMPOSER_INPUT = '[data-workspace-area="composer"] [contenteditable="true"
 /** Puts the cursor in the current conversation's message box, in its pane when tiled. */
 function focusCurrentComposer() {
   const input =
-    document.querySelector<HTMLElement>(`[data-chat-tile][data-active="true"] ${COMPOSER_INPUT}`) ??
-    document.querySelector<HTMLElement>(COMPOSER_INPUT);
+    document.querySelector<HTMLElement>(
+      `[data-chat-tile][data-chat-tile-active="true"] ${COMPOSER_INPUT}`,
+    ) ?? document.querySelector<HTMLElement>(COMPOSER_INPUT);
   input?.focus();
 }
 
@@ -139,6 +149,7 @@ function ChatTabStripBar() {
     >
       <div
         // The strip drags the window by its empty space; the tabs themselves do not.
+        data-chat-tab-list=""
         data-drag-region-clipped-no-drag=""
         className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
       >

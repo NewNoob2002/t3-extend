@@ -72,7 +72,7 @@ function BreakdownRow(props: {
   const expandable = row.items.length > 0 || row.moreItems > 0;
   const label = rowLabel(t, row);
   return (
-    <li className="flex flex-col">
+    <li className="flex flex-col" data-context-breakdown-row="">
       <div className="flex items-center gap-2">
         <Swatch row={row} />
         {expandable ? (
@@ -188,6 +188,7 @@ export function ContextBreakdownSection(props: {
         <>
           <div
             role="img"
+            data-context-breakdown-bar=""
             aria-label={t("Context breakdown")}
             className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
           >

@@ -54,6 +54,26 @@ const CSS = `:root { --t3x-pink: #ff3cac; --t3x-cyan: #00f0ff; --t3x-yellow: #ff
   border: 1px solid var(--t3x-pink) !important;
 }
 svg.lucide { stroke-width: 1.75; }
+
+/* Chat tabs and tiled panes: cyan edges, a pink frame on the current pane. Glows are inset or on lines, so panes and the tab list do not clip them. */
+[data-chat-tab-strip] { border-bottom: 1px solid rgba(0, 240, 255, 0.45); }
+[data-chat-tab] { border: 1px solid transparent; border-radius: 3px; background: transparent; }
+[data-chat-tab]:hover { border-color: rgba(255, 60, 172, 0.6); background: rgba(255, 60, 172, 0.06); }
+[data-chat-tab][aria-selected="true"] {
+  border-color: var(--t3x-cyan);
+  background: rgba(0, 240, 255, 0.06);
+  color: var(--t3x-cyan);
+  text-shadow: 0 0 5px rgba(0, 240, 255, 0.6);
+  box-shadow: inset 0 0 6px rgba(0, 240, 255, 0.25);
+}
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { border-bottom-color: var(--t3x-pink) !important; background-color: rgba(255, 60, 172, 0.08); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 1px var(--t3x-pink), inset 0 0 9px rgba(255, 60, 172, 0.45); }
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: rgba(0, 240, 255, 0.6); box-shadow: 0 0 5px rgba(0, 240, 255, 0.5); }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { background: var(--t3x-pink); box-shadow: 0 0 6px rgba(255, 60, 172, 0.6); }
+[data-chat-tile] [data-slot="composer-context-strip"] { border-top: 1px solid rgba(0, 240, 255, 0.45); padding-top: 0.5rem; }
+[data-context-breakdown] { border-top: 1px solid rgba(0, 240, 255, 0.45); }
+[data-context-breakdown-bar] { border: 1px solid rgba(0, 240, 255, 0.6); border-radius: 2px; }
 `;
 
 export const NEON_SEED: ThemePresetSeed = {

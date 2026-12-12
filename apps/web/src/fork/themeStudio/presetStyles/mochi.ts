@@ -64,6 +64,25 @@ const CSS = `:root {
 .messages-timeline-scroll::-webkit-scrollbar { width: 12px; }
 .messages-timeline-scroll::-webkit-scrollbar-thumb { background: var(--t3x-m-line); border-radius: 999px; }
 svg.lucide { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Chat tabs and tiled panes: pill tabs, dotted lines, a pink frame on the current pane. */
+[data-chat-tab-strip] { border-bottom: 2px dotted var(--t3x-m-line); }
+[data-chat-tab] { border: 2px solid transparent; border-radius: 999px; background: transparent; }
+[data-chat-tab]:hover { background: var(--t3x-m-lilac); }
+[data-chat-tab][aria-selected="true"] { background: var(--t3x-m-pink-soft); border-color: var(--t3x-m-line); box-shadow: inset 0 -2px 0 var(--t3x-m-line); }
+[data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-m-pink-soft); }
+[data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: transparent; }
+[data-chat-tile-ring] { inset: 1px; z-index: 30; box-shadow: inset 0 0 0 2px var(--t3x-m-pink); }
+[data-chat-tiles-grid] [data-right-panel-divider-line] { background: none; border: 0 dotted var(--t3x-m-line); }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="vertical"] [data-right-panel-divider-line] { width: 0; border-left-width: 2px; }
+[data-chat-tiles-grid] [data-right-panel-divider][aria-orientation="horizontal"] [data-right-panel-divider-line] { height: 0; border-top-width: 2px; }
+[data-chat-tiles-grid] [data-right-panel-divider]:hover [data-right-panel-divider-line] { border-color: var(--t3x-m-pink); }
+[data-chat-tile] [data-slot="composer-context-strip"] { padding-top: 0.5rem; }
+[data-chat-tile] [data-slot="composer-host"] { box-shadow: 0 3px 0 var(--t3x-m-line) !important; }
+/* The popover is wider than its viewport by the border beyond 1px, which clips the list on the right. */
+[data-context-meter-details] { margin-right: 2px; }
+[data-context-breakdown] { border-top: 2px dotted var(--t3x-m-line); }
+[data-context-breakdown-bar] { height: 0.75rem; border: 2px solid var(--t3x-m-line); border-radius: 999px; }
 `;
 
 export const MOCHI_SEED: ThemePresetSeed = {
