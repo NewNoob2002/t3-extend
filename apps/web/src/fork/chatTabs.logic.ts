@@ -84,11 +84,10 @@ function addTab(data: ChatTabsData, target: ThreadRouteTarget): ChatTabsData {
 }
 
 /**
- * Whether a conversation the user picked (sidebar, palette, search, thread keys) opens as a new
- * tab. `asked` is a gesture that always means a new tab (middle click, Alt click, the menu entry).
+ * Whether a conversation the user picked (sidebar, palette, search, links) opens as a new tab. The
+ * gestures that always mean a new tab (middle click, Alt click, the menu entry) skip this.
  */
-export const pickOpensNewTab = (mode: ChatTabOpenMode, asked = false): boolean =>
-  asked || mode === "newTab";
+export const pickOpensNewTab = (mode: ChatTabOpenMode): boolean => mode === "newTab";
 
 /**
  * The route moved to `target`. A conversation that is open is selected; a new one opens in a new

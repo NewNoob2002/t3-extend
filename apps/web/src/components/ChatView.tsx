@@ -1,3 +1,4 @@
+import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -1397,7 +1398,10 @@ export default function ChatView(props: ChatViewProps) {
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
   const handleNewThreadInActiveProject = () => {
-    startNewThreadForProject(activeProjectRef, handleNewThread);
+    // fork: chat tabs. The header button and a background send open the new thread as picked.
+    startNewThreadForProject(activeProjectRef, (projectRef) =>
+      openNewThreadAsPicked(() => handleNewThread(projectRef)),
+    );
   };
   const handleNewThreadInActiveProjectStable = useStableCallback(handleNewThreadInActiveProject);
   const projectGroupingSettings = selectProjectGroupingSettings(settings);

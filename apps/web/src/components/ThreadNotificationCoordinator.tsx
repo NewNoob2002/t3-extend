@@ -1,3 +1,4 @@
+import { chatTabPickNav } from "../fork/chatTabsOpenMode"; // fork: chat tabs
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
 import {
@@ -221,6 +222,7 @@ export function startThreadNotifications(
             void router.navigate({
               to: "/$environmentId/$threadId",
               params: { environmentId, threadId: thread.id },
+              ...chatTabPickNav(), // fork: chat tabs
             });
           },
         },
@@ -255,6 +257,7 @@ export function startThreadNotifications(
         void router.navigate({
           to: "/$environmentId/$threadId",
           params: { environmentId, threadId: thread.id },
+          ...chatTabPickNav(), // fork: chat tabs
         });
       });
     } catch {

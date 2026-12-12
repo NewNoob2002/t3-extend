@@ -1,4 +1,5 @@
 // fork: thread graph. What a node is called, where it lives, and how a click gets there.
+import { chatTabPickNav } from "../../fork/chatTabsOpenMode"; // fork: chat tabs
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type {
   ScopedThreadRef,
@@ -105,6 +106,7 @@ function LocalNodeAccess({ panelRef, node, children }: AccessProps) {
         to: "/$environmentId/$threadId",
         // A side chat shows as a tab of its parent.
         params: buildThreadRouteParams(resolveThreadOpenRoute(ref, readThreadShell(ref))),
+        ...chatTabPickNav(), // fork: chat tabs
       });
     },
     openMessage: (message) => {
@@ -142,6 +144,7 @@ function RemoteNodeAccess({ panelRef, node, children }: AccessProps) {
       void navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(resolveThreadOpenRoute(ref, readThreadShell(ref))),
+        ...chatTabPickNav(), // fork: chat tabs
       });
       return;
     }

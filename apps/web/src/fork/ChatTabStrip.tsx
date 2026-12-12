@@ -13,10 +13,11 @@ import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { useQuietThreadShell } from "../state/entities";
 import { navigateToTabTarget } from "./chatTabsNavigation";
+import { openInNewChatTab } from "./chatTabsNewThread";
 import { ChatTabsPaneContext } from "./chatTabsPane";
 import { ChatTabStatus } from "./ChatTileStatus";
 import { useChatTabsStore } from "./chatTabsStore";
-import { targetKey, type ChatTab } from "./chatTabs.logic";
+import type { ChatTab } from "./chatTabs.logic";
 
 function useTabTitle(tab: ChatTab, threadRef: ScopedThreadRef | null): string {
   const gt = useGT();
@@ -131,14 +132,7 @@ function ChatTabStripBar() {
       focusCurrentComposer();
       return;
     }
-    const store = useChatTabsStore.getState();
-    const current = store.tabs.find((tab) => tab.id === store.activeId);
-    store.requestNewTab(current ? targetKey(current.target) : null);
-    // The new conversation can open without the router changing anything for a moment, so the
-    // request outlives the call by a couple of frames and is then dropped.
-    void handleNewThread(projectRef).finally(() => {
-      requestAnimationFrame(() => requestAnimationFrame(store.cancelNewTabRequest));
-    });
+    void openInNewChatTab(() => handleNewThread(projectRef));
   };
   const toggleTiled = () => useChatTabsStore.getState().setTiled(true);
 

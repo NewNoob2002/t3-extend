@@ -1,4 +1,5 @@
 import { chatTabPickState } from "../fork/chatTabsOpenMode"; // fork: chat tabs
+import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -1031,7 +1032,9 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+    await openNewThreadAsPicked(() =>
+      handleNewThread(scopeProjectRef(project.environmentId, project.id)),
+    ); // fork: chat tabs
   };
 
   // Pinning from a row keeps rows in place while the palette is open.
@@ -1076,11 +1079,13 @@ function OpenCommandPaletteDialog(props: {
                 member.id === contextualProjectRef.projectId &&
                 isPickableProjectMember(member),
             );
-          await handleNewThread(
-            contextualProjectIsEligible
-              ? contextualProjectRef
-              : scopeProjectRef(project.environmentId, project.id),
-          );
+          await openNewThreadAsPicked(() =>
+            handleNewThread(
+              contextualProjectIsEligible
+                ? contextualProjectRef
+                : scopeProjectRef(project.environmentId, project.id),
+            ),
+          ); // fork: chat tabs
         },
       });
       if (scratchTargetEnvironmentId === null) return projectItems;
@@ -2290,8 +2295,11 @@ function OpenCommandPaletteDialog(props: {
           ...(state ? { state } : {}),
         });
       } else {
-        const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+        const navigationResult = await settlePromise(
+          () =>
+            openNewThreadAsPicked(() =>
+              handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+            ), // fork: chat tabs
         );
         if (navigationResult._tag === "Failure") {
           const error = squashAtomCommandFailure(navigationResult);

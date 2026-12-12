@@ -41,10 +41,9 @@ describe("chat tabs", () => {
     expect(data.activeId).toBe(before);
   });
 
-  it("opens a picked conversation by the setting, and a gesture for a new tab wins over replace", () => {
+  it("opens a picked conversation by the setting", () => {
     expect(pickOpensNewTab("newTab")).toBe(true);
     expect(pickOpensNewTab("replace")).toBe(false);
-    expect(pickOpensNewTab("replace", true)).toBe(true);
   });
 
   it("switches to a conversation that is open in either setting, and keeps 13 tabs open", () => {

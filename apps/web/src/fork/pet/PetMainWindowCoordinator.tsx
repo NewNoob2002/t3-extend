@@ -1,6 +1,7 @@
 // fork: desktop pet. What the main window does for the pet: works out the status the pet shows
 // and hands it over (so the pet page needs no connections of its own), opens the thread a click on
 // the pet points at, and opens the pet's settings.
+import { chatTabPickNav } from "../chatTabsOpenMode";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { PetBridge } from "@t3tools/shared/desktopPet";
@@ -50,6 +51,7 @@ export function PetMainWindowCoordinator() {
         params: buildThreadRouteParams(
           scopeThreadRef(target.environmentId as EnvironmentId, target.threadId as ThreadId),
         ),
+        ...chatTabPickNav(),
       });
       return true;
     };

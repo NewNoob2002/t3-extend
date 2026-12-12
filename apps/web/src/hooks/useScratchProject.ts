@@ -1,3 +1,4 @@
+import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -83,8 +84,9 @@ export function createScratchProjectActions(input: {
   const startScratchThread = async (environmentId: EnvironmentId) => {
     const project = await openScratchProject(environmentId);
     if (project) {
-      await input
-        .handleNewThread(scopeProjectRef(project.environmentId, project.id))
+      await openNewThreadAsPicked(() =>
+        input.handleNewThread(scopeProjectRef(project.environmentId, project.id)),
+      ) // fork: chat tabs
         .catch((error: unknown) =>
           reportScratchFailure(m(msg("Could not start without a project")), error),
         );

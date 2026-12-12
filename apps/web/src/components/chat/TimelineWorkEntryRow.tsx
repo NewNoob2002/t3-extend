@@ -1,3 +1,4 @@
+import { chatTabPickLinkState } from "../../fork/chatTabsOpenMode"; // fork: chat tabs
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
@@ -227,6 +228,7 @@ export function ThreadReadLabel({
       {...linkProps}
       to="/$environmentId/$threadId"
       params={{ environmentId: label.environmentId, threadId: label.threadId }}
+      state={chatTabPickLinkState} // fork: chat tabs
     />
   );
   return (
