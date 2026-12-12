@@ -243,7 +243,7 @@ import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/key
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
-import { ChatTabStrip } from "../fork/ChatTabStrip"; // fork: chat tabs
+import { ChatTabStrip, useChatTabStripShown } from "../fork/ChatTabStrip"; // fork: chat tabs
 import { ChatTabsPaneContext, panePointerActivationRecent } from "../fork/chatTabsPane"; // fork: chat tabs
 import { ChatTilePaneControls } from "../fork/ChatTilePaneControls"; // fork: chat tabs
 import { toastManager } from "./ui/toast";
@@ -583,6 +583,9 @@ export default function ChatView(props: ChatViewProps) {
   } = props;
   const embedded = parentPanel !== undefined;
   const tilePane = use(ChatTabsPaneContext); // fork: chat tabs
+  // fork: chat tabs. The strip above the header is then the window's top row and its title bar.
+  const tabStripAvailable = useChatTabStripShown();
+  const tabStripShown = !embedded && tabStripAvailable;
   const [meterSlot, setMeterSlot] = useState<HTMLElement | null>(null); // fork: chat tabs
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -3924,25 +3927,38 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
+        {/* fork: chat tabs. Above the header, which shows the details of the current tab. */}
+        {tabStripShown ? (
+          <ChatTabStrip
+            clearPanelControls={!inlineRightPanelOwnsTitleBar}
+            reserveControlInset={
+              isElectron && reserveTitleBarControlInset && !inlineRightPanelOwnsTitleBar
+            }
+          />
+        ) : null}
         {embedded ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
+            onPointerDown={tilePane?.startDrag} // fork: chat tabs. A pane's title row drags it.
             className={cn(
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
                 ? cn(
                     "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3",
-                    // fork: chat tabs. A pane's header is not the window's title bar.
-                    tilePane === null && "drag-region sm:px-5",
+                    // fork: chat tabs. A pane's header is not the window's title bar, nor is one under the tab strip.
+                    tilePane === null && "sm:px-5",
+                    tilePane === null && !tabStripShown && "drag-region",
                     reserveTitleBarControlInset &&
                       tilePane === null && // fork: chat tabs
+                      !tabStripShown &&
                       !inlineRightPanelOwnsTitleBar &&
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
               // fork: chat tabs. The pane in the window's top-left corner clears the sidebar trigger and, on macOS, the traffic lights.
-              (tilePane === null || tilePane.corner.start) &&
+              !tabStripShown &&
+                (tilePane === null || tilePane.corner.start) &&
                 COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
               // fork: chat tabs. A pane's header is a thin row; the current pane's is tinted.
               tilePane !== null &&
@@ -4008,7 +4024,6 @@ export default function ChatView(props: ChatViewProps) {
             />
           </header>
         )}
-        {embedded ? null : <ChatTabStrip />} {/* fork: chat tabs */}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{

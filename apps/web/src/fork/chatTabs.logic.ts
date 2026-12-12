@@ -285,6 +285,35 @@ export function takeClosed(data: ChatTabsData): {
   };
 }
 
+/**
+ * Takes the tab out and puts it back so that it ends at `toIndex` of the list; the tabs between
+ * shift by one, as a browser's tab strip does. Which tab is current does not change.
+ */
+export function moveTab(data: ChatTabsData, id: string, toIndex: number): ChatTabsData {
+  const from = data.tabs.findIndex((tab) => tab.id === id);
+  if (from === -1) return data;
+  const to = Math.max(0, Math.min(data.tabs.length - 1, Math.trunc(toIndex)));
+  if (to === from) return data;
+  const tabs = data.tabs.slice();
+  const [moved] = tabs.splice(from, 1);
+  if (moved === undefined) return data;
+  tabs.splice(to, 0, moved);
+  return { ...data, tabs };
+}
+
+/** Two tabs trade places; the tabs between them stay where they are. */
+export function swapTabs(data: ChatTabsData, aId: string, bId: string): ChatTabsData {
+  const a = data.tabs.findIndex((tab) => tab.id === aId);
+  const b = data.tabs.findIndex((tab) => tab.id === bId);
+  const first = data.tabs[a];
+  const second = data.tabs[b];
+  if (a === -1 || b === -1 || a === b || first === undefined || second === undefined) return data;
+  const tabs = data.tabs.slice();
+  tabs[a] = second;
+  tabs[b] = first;
+  return { ...data, tabs };
+}
+
 /** The tab `step` places from the current one, wrapping around; null with fewer than two tabs. */
 export function cycleTarget(data: ChatTabsData, step: 1 | -1): ThreadRouteTarget | null {
   if (data.tabs.length < 2) return null;

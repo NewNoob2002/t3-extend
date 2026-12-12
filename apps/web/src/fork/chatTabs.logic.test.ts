@@ -7,6 +7,7 @@ import {
   EMPTY_TABS,
   followRoute,
   MAX_CHAT_TABS,
+  moveTab,
   pickOpensNewTab,
   planRetirement,
   planTiles,
@@ -15,6 +16,7 @@ import {
   tileLimits,
   removeTabs,
   sanitizeChatTabs,
+  swapTabs,
   takeClosed,
   visibleTileIds,
   type ChatTabsData,
@@ -96,6 +98,52 @@ describe("chat tabs", () => {
   it("leaves tiling when fewer than two tabs remain", () => {
     const data = { ...open("a", "b"), tiled: true };
     expect(removeTabs(data, [data.tabs[0]!.id], true).data.tiled).toBe(false);
+  });
+});
+
+describe("reordering", () => {
+  const idsOf = (data: ChatTabsData) => data.tabs.map((tab) => tab.id);
+
+  it("moves a tab to an index and shifts the ones between", () => {
+    const data = open("a", "b", "c", "d");
+    const [a, b, c, d] = idsOf(data) as [string, string, string, string];
+    expect(titles(moveTab(data, a, 2))).toEqual(["b", "c", "a", "d"]);
+    expect(titles(moveTab(data, d, 0))).toEqual(["d", "a", "b", "c"]);
+    expect(idsOf(moveTab(data, b, 3))).toEqual([a, c, d, b]);
+  });
+
+  it("clamps the index, and leaves the data alone when nothing moves", () => {
+    const data = open("a", "b", "c");
+    const [a, b] = idsOf(data) as [string, string];
+    expect(titles(moveTab(data, a, 99))).toEqual(["b", "c", "a"]);
+    expect(titles(moveTab(data, b, -4))).toEqual(["b", "a", "c"]);
+    expect(moveTab(data, b, 1)).toBe(data);
+    expect(moveTab(data, "gone", 0)).toBe(data);
+  });
+
+  it("keeps the current tab current while reordering", () => {
+    const data = open("a", "b", "c");
+    expect(data.activeId).toBe(idsOf(data)[2]);
+    expect(moveTab(data, idsOf(data)[2]!, 0).activeId).toBe(data.activeId);
+  });
+
+  it("swaps two tabs and nothing else", () => {
+    const data = open("a", "b", "c", "d");
+    const [a, , , d] = idsOf(data) as [string, string, string, string];
+    expect(titles(swapTabs(data, a, d))).toEqual(["d", "b", "c", "a"]);
+    expect(titles(swapTabs(data, d, a))).toEqual(["d", "b", "c", "a"]);
+    expect(swapTabs(data, a, a)).toBe(data);
+    expect(swapTabs(data, a, "gone")).toBe(data);
+  });
+
+  it("changes which tabs the tiles show only through the order", () => {
+    const data = open("a", "b", "c");
+    const [a, , c] = idsOf(data) as [string, string, string];
+    expect(visibleTileIds(swapTabs(data, a, c).tabs, data.activeId)).toEqual([
+      c,
+      idsOf(data)[1],
+      a,
+    ]);
   });
 });
 
