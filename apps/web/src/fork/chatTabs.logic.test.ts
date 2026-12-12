@@ -6,6 +6,7 @@ import {
   DEFAULT_EDGES,
   EMPTY_TABS,
   followRoute,
+  MAX_CHAT_TABS,
   pickOpensNewTab,
   planTiles,
   rowsAreAdjustable,
@@ -93,6 +94,53 @@ describe("chat tabs", () => {
   it("leaves tiling when fewer than two tabs remain", () => {
     const data = { ...open("a", "b"), tiled: true };
     expect(removeTabs(data, [data.tabs[0]!.id], true).data.tiled).toBe(false);
+  });
+});
+
+describe("tab limit", () => {
+  const key = (target: ThreadRouteTarget) =>
+    target.kind === "server" ? target.threadRef.threadId : "";
+  const at = (now: number, busy: readonly string[] = []) => ({
+    now,
+    isBusy: (target: ThreadRouteTarget) => busy.includes(key(target)),
+  });
+  const fill = (busy: readonly string[] = []) => {
+    let data = EMPTY_TABS;
+    for (let i = 0; i < MAX_CHAT_TABS; i += 1) {
+      data = followRoute(data, thread(`c${i}`), true, at(1000 + i, busy));
+    }
+    return data;
+  };
+
+  it("closes the tab seen longest ago, keeps it for reopening, and spares the current one", () => {
+    let data = fill();
+    expect(data.tabs).toHaveLength(MAX_CHAT_TABS);
+    // c0 is looked at again, so c1 has been unseen for the longest.
+    data = followRoute(data, thread("c5"), false, at(5000));
+    data = followRoute(data, thread("c0"), false, at(5001));
+    data = followRoute(data, thread("new"), true, at(6000));
+    expect(data.tabs).toHaveLength(MAX_CHAT_TABS);
+    expect(titles(data)).not.toContain("c1");
+    expect(titles(data)).toContain("new");
+    expect(data.closed.map((target) => key(target))[0]).toBe("c1");
+    expect(takeClosed(data).target).toEqual(thread("c1"));
+  });
+
+  it("does not close a busy tab, and lets the list run over when all of them are busy", () => {
+    const busy = Array.from({ length: MAX_CHAT_TABS }, (_, i) => `c${i}`);
+    let data = followRoute(fill(["c0"]), thread("a"), true, at(6000, ["c0"]));
+    expect(titles(data)).toContain("c0");
+    expect(titles(data)).not.toContain("c1");
+    data = followRoute(fill(busy), thread("a"), true, at(6000, busy));
+    expect(data.tabs).toHaveLength(MAX_CHAT_TABS + 1);
+    expect(data.closed).toEqual([]);
+  });
+
+  it("keeps the seen time through storage, and reads older storage as never seen", () => {
+    const data = sanitizeChatTabs(JSON.parse(JSON.stringify(fill())));
+    expect(data.tabs.map((tab) => tab.seenAt)).toEqual(fill().tabs.map((tab) => tab.seenAt));
+    const old = sanitizeChatTabs({ tabs: [{ id: "t1", target: thread("a") }] });
+    expect(old.tabs[0]?.seenAt).toBe(0);
   });
 });
 

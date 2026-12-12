@@ -1,14 +1,14 @@
 import type { HistoryState } from "@tanstack/react-router";
 
-import { getClientSettings } from "../hooks/useSettings";
 import { pickOpensNewTab } from "./chatTabs.logic";
+import { readChatTabOpenMode } from "./chatTabsStore";
 
 /**
  * Route state for opening a conversation the user picked, as the "open in" setting says. Read when
  * the pick happens, so a change in settings applies to the next one without re-rendering callers.
  */
 export function chatTabPickState(): HistoryState | undefined {
-  return pickOpensNewTab(getClientSettings().chatTabOpenMode) ? { chatTabNew: true } : undefined;
+  return pickOpensNewTab(readChatTabOpenMode()) ? { chatTabNew: true } : undefined;
 }
 
 /** `chatTabPickState` as the `state` option of `navigate`, or nothing when the pick replaces. */

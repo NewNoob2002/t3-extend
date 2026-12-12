@@ -63,6 +63,7 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
       aria-selected={active}
       data-chat-tab={tab.id}
       onClick={open}
+      onAuxClick={onAuxClick}
       className={cn(
         "group/tab relative flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent text-xs",
         active
@@ -77,7 +78,6 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
             type="button"
             data-chat-tab-title=""
             className="min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pl-2.5 pr-6 text-left outline-none group-has-[[data-chat-tab-status]]/tab:pl-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onAuxClick={onAuxClick}
           />
         }
         label={title}

@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentCatalog } from "../connection/catalog";
+import { getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useQuietThreadShells } from "../state/entities";
@@ -13,7 +14,8 @@ import { environmentShell } from "../state/shell";
 import { retireChatTabs } from "./chatTabsActions";
 import { registerChatTabCommands } from "./chatTabsShortcuts";
 import { targetKey } from "./chatTabs.logic";
-import { useChatTabsStore } from "./chatTabsStore";
+import { isChatTabBusy } from "./chatTabsBusy";
+import { registerChatTabProbes, useChatTabsStore } from "./chatTabsStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
 
 declare module "@tanstack/react-router" {
@@ -37,6 +39,16 @@ export function ChatTabsSync() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the chat tab keyboard shortcuts with the global dispatcher
   useEffect(() => registerChatTabCommands(router), [router]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- gives the tab store the busy check and the open-in setting without importing them
+  useEffect(
+    () =>
+      registerChatTabProbes({
+        isBusy: isChatTabBusy,
+        openMode: () => getClientSettings().chatTabOpenMode,
+      }),
+    [],
+  );
 
   // Keyed by the route's text, not its object, so a re-render alone never counts as a navigation.
   const followRoute = useEffectEvent(() => {

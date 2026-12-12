@@ -1,6 +1,5 @@
-import { getClientSettings } from "../hooks/useSettings";
 import { pickOpensNewTab, targetKey } from "./chatTabs.logic";
-import { useChatTabsStore } from "./chatTabsStore";
+import { readChatTabOpenMode, useChatTabsStore } from "./chatTabsStore";
 
 /**
  * Runs `open`, which starts a new conversation, so that the conversation takes a tab of its own
@@ -21,5 +20,5 @@ export async function openInNewChatTab<T>(open: () => Promise<T>): Promise<T> {
 
 /** A new conversation the user asked for: in a tab of its own when the setting says so. */
 export function openNewThreadAsPicked<T>(open: () => Promise<T>): Promise<T> {
-  return pickOpensNewTab(getClientSettings().chatTabOpenMode) ? openInNewChatTab(open) : open();
+  return pickOpensNewTab(readChatTabOpenMode()) ? openInNewChatTab(open) : open();
 }
