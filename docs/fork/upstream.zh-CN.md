@@ -8,13 +8,13 @@ fork 的设计细节、身份表和合并规则都在 [FORK.md](../../FORK.md)�
 
 ## 当前版本
 
-| 项                           | 值                                                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| 最近一次合入的上游提交       | `4a68c84103da3859d8b363a009216590b1b795ed`（2026-12-07，上游正式版 `v0.1.15`）                      |
-| 在上游的位置                 | 正式版标签 `v0.1.15`                                                                                |
-| T3 Extend 桌面版和 server    | 0.1.14-1.12                                                                                         |
-| T3 Extend Android 应用 (APK) | 2.5.0-1.12                                                                                          |
-| iOS                          | 不发布。用 Xcode 和自己的 Apple 账号构建，见 [install.md](../user/install.md#ios-build-it-yourself) |
+| 项                         | 值                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------- |
+| 最近一次合入的上游提交     | `5637ac704f4a8fd40232386e75d41b4171fc63e8`（2026-12-12）                                            |
+| 在上游的位置               | 正式版 `v0.1.16` 之后 70 个提交                                                                     |
+| 桌面版和 server 最新发布版 | 0.1.15-1.13                                                                                         |
+| Android 最新发布版 (APK)   | 2.5.0-1.13                                                                                          |
+| iOS                        | 不发布。用 Xcode 和自己的 Apple 账号构建，见 [install.md](../user/install.md#ios-build-it-yourself) |
 
 版本号由两段组成：前一段是所基于的上游版本，后一段是 fork 自己的 `主.次` 版本号。`0.1.11-1.0` 就是上游 0.1.11、T3 Extend 1.0。Android 应用在上游的移动端版本后面加同一个后缀（`2.3.0-1.0`）。fork 自己的版本号跨上游同步一直往上加，不会每次同步都清零。
 
@@ -35,6 +35,7 @@ fork 的设计细节、身份表和合并规则都在 [FORK.md](../../FORK.md)�
 | 2026-11-27 | `bc0f04da94` | 2026-11-26   | `4e14f0f93f` | 401    |
 | 2026-12-06 | `c0eed7328d` | 2026-12-05   | `f3c8c50d00` | 2681   |
 | 2026-12-09 | `4a68c84103` | 2026-12-07   | `83040488ed` | 523    |
+| 2026-12-13 | `5637ac704f` | 2026-12-12   | `f61362ecea` | 1430   |
 
 2026-11-04 之前也有过把上游并进来的合并，但没有留下可以核实的上游提交号，所以没有列。每次同步遇到的冲突和取舍记在 FORK.md 的[同步上游](../../FORK.md#同步上游)一节。
 
@@ -43,11 +44,13 @@ fork 的设计细节、身份表和合并规则都在 [FORK.md](../../FORK.md)�
 ### 语言和外观
 
 - **中文界面。** 设置 → 通用 → 语言可以选英文、简体中文或跟随系统，web、桌面和 Android 都有，中文字体和字重做了单独的排版。见 [多语言](../../FORK.md#多语言)，用户说明在 [appearance.md](../user/appearance.md#language)。
+- **主题工作室。** 在网页和桌面版里可以选用“速写本”“小岛”等预设，再调整字体、间距、圆角和背景。见[主题工作室](../../FORK.md#主题工作室)。
 - **侧栏按项目分组。** 侧栏有"按状态"和"按项目"两种视图，默认按项目，项目下再按 worktree 分组；手机的对话列表同样可选。见 [侧边栏视图](../../FORK.md#侧边栏视图)，用户说明在 [thread-sidebar.md](../user/thread-sidebar.md#choose-a-sidebar-view)。
 - **侧栏状态芯片和保持唤醒。** 侧栏底部常驻订阅额度、资源占用和本项目本地服务端口三个芯片；桌面版另有"保持唤醒"开关，有任务在跑时不让电脑休眠。见 [侧边栏底部状态芯片与桌面保持唤醒](../../FORK.md#侧边栏底部状态芯片与桌面保持唤醒)。
 
 ### 对话里的信息
 
+- **会话标签与平铺。** 在网页和桌面版里可以拖动标签排序，也可以平铺多个会话，拖动标题栏交换位置。见[会话区多标签与平铺](../../FORK.md#会话区多标签与平铺web-和桌面版)。
 - **产出。** 每轮回复末尾列出这一轮产出的文件和链接，对话头部（web）或标题栏（手机）可以看整个对话的产出。不额外调用模型。见 [产出](../../FORK.md#产出)。
 - **上下文圆环和 tok/s。** 输入框旁常驻上下文用量圆环和上一轮的输出速度，圆环里可以直接"立即压缩"。只有 provider 上报了本轮用量才显示速度，没有数据时不显示。见 [上下文圆环与输出速度](../../FORK.md#上下文圆环与输出速度)。
 
@@ -64,7 +67,7 @@ fork 的设计细节、身份表和合并规则都在 [FORK.md](../../FORK.md)�
 - **omp provider。** omp（oh-my-pi，Pi 的分支）作为原生 provider，和上游的 Pi 并存。见 [omp provider](../../FORK.md#omp-provider)，用户说明在 [providers-omp.md](../user/providers-omp.md)。
 - **Codex 自定义端点下读订阅额度。** Codex 配了自定义 `openai_base_url` 时，上游会把额度显示成不支持；fork 加了一个可选开关，允许在这种配置下仍然读 ChatGPT 订阅额度。见 [Codex 自定义端点下读订阅额度](../../FORK.md#codex-自定义端点下读订阅额度)，用户说明在 [providers-codex.md](../user/providers-codex.md#read-limits-through-a-custom-endpoint)。
 - **Antigravity 沿用 agy CLI 的登录。** 默认实例直接用终端里 `agy` 的登录，不用在 T3 里再登录一次；需要多账号时可以改回独立登录。见 [Antigravity 沿用本机 agy CLI 的登录](../../FORK.md#antigravity-沿用本机-agy-cli-的登录)，用户说明在 [providers-antigravity.md](../user/providers-antigravity.md#use-your-agy-cli-sign-in)。
-- **Antigravity 读取额度是每个实例自己的开关，默认关闭。** 上游因为 Google 说调用它的内部接口 cloudcode-pa 可能让账号被标记，已经不再读取 Antigravity 的额度。T3 Extend 也不再调那个接口：实例要在设置里自己打开“从 agy 读取额度”才会读，打开后运行官方 `agy` 自带的 `/usage` 命令并显示它的输出；其他已保存账号只在你点“刷新”时才读。账号切换不依赖它。见 [Antigravity 默认不读额度](../user/providers-antigravity.md#antigravity-quota-is-not-read-by-default) 和 FORK.md 的 [Antigravity 账号池、自动切换和网络代理](../../FORK.md#antigravity-账号池自动切换和网络代理)。
+- **Antigravity 读取额度是每个实例自己的开关，默认关闭。** 在实例设置中打开“从 agy 读取额度”后，可以在用量页查看当前账号的额度。T3 Extend 运行 `agy usage --json`，兼容的旧版本用 `/usage`。其他已保存账号只在你点“刷新”时才读。账号切换不依赖它。见 [Antigravity 默认不读额度](../user/providers-antigravity.md#antigravity-quota-is-not-read-by-default) 和 FORK.md 的 [Antigravity 账号池、自动切换和网络代理](../../FORK.md#antigravity-账号池自动切换和网络代理)。
 
 ### 和官方 T3 Code 的关系
 
@@ -89,7 +92,7 @@ fork 的设计细节、身份表和合并规则都在 [FORK.md](../../FORK.md)�
 | Windows 安装包                                     | Release 里有 x64 的 NSIS 安装包（`T3-Extend-<版本>-x64.exe`），用 fork 自己的身份，可以和官方 T3 Code 同机安装。没有签名：SmartScreen 会提示“未知发布者”（点“更多信息”再点“仍要运行”），开着智能应用控制（Smart App Control）时会直接拦下。没有 Windows on Arm 的包。见 [install.md](../user/install.md#t3-extend-on-windows)                                            |
 | 非桌面版的 `t3x service install`                   | macOS（Apple silicon）和 Linux（x64、arm64）上可用。Release 里没有 Windows 归档，所以 Windows 上会失败。server 归档来自 fork 自己的 release，和 `scripts/install-t3x.sh` 安装、`t3x update` 跟随的是同一份；也可以用 `T3CODE_RELEASE_BASE_URL` 指向自己的镜像                                                                                                            |
 | SSH 远程主机                                       | 远程主机上默认装的是官方 server，不是 fork 的；这类环境没有 localhost 转发                                                                                                                                                                                                                                                                                               |
-| 上游自己的多语言（`gt-react` 等）                  | 不采用，fork 用自己的字典式 i18n                                                                                                                                                                                                                                                                                                                                         |
+| 上游多语言支持（`gt-react` 等）                    | 网页、桌面和手机端沿用上游的离线翻译目录。fork 独有的文案另有简体中文字典，跟随同一个语言设置。                                                                                                                                                                                                                                                                          |
 
 `FORK.md` 里[两个应用同机运行时仍然共用的东西](../../FORK.md#两个应用同机运行时仍然共用的东西)一节列出了同机运行时有意共用的资源，比如 `~/.claude`、`~/.codex` 里的登录状态和会话。
 

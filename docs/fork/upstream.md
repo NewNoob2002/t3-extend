@@ -8,13 +8,13 @@ The fork's design details, identity table, and merge rules are in [FORK.md](../.
 
 ## Current version
 
-| Item                             | Value                                                                                                                              |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Latest upstream commit merged    | `4a68c84103da3859d8b363a009216590b1b795ed` (2026-12-07, upstream release `v0.1.15`)                                                |
-| Position in upstream             | Release tag `v0.1.15`                                                                                                              |
-| T3 Extend desktop app and server | 0.1.14-1.12                                                                                                                        |
-| T3 Extend Android app (APK)      | 2.5.0-1.12                                                                                                                         |
-| iOS                              | Not published. Build it yourself with Xcode and your own Apple account; see [install.md](../user/install.md#ios-build-it-yourself) |
+| Item                          | Value                                                                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Latest upstream commit merged | `5637ac704f4a8fd40232386e75d41b4171fc63e8` (2026-12-12)                                                                            |
+| Position in upstream          | 70 commits after `v0.1.16`                                                                                                         |
+| Latest desktop/server release | 0.1.15-1.13                                                                                                                        |
+| Latest Android release (APK)  | 2.5.0-1.13                                                                                                                         |
+| iOS                           | Not published. Build it yourself with Xcode and your own Apple account; see [install.md](../user/install.md#ios-build-it-yourself) |
 
 A version is the upstream release it is built on, then the fork's own `major.minor`: `0.1.11-1.0` is upstream 0.1.11 and T3 Extend 1.0. The Android app puts the same suffix on upstream's mobile version (`2.3.0-1.0`). The fork's number keeps counting up across upstream syncs; it does not restart at each one.
 
@@ -35,6 +35,7 @@ This table lists only syncs you can verify in git history. The merge commit is o
 | 2026-11-27 | `bc0f04da94`    | 2026-11-26           | `4e14f0f93f` | 401     |
 | 2026-12-06 | `c0eed7328d`    | 2026-12-05           | `f3c8c50d00` | 2681    |
 | 2026-12-09 | `4a68c84103`    | 2026-12-07           | `83040488ed` | 523     |
+| 2026-12-13 | `5637ac704f`    | 2026-12-12           | `f61362ecea` | 1430    |
 
 Upstream was also merged in before 2026-11-04, but those merges did not leave an upstream commit ID we can verify, so they are not listed. The conflicts and trade-offs of each sync are recorded in the [Syncing upstream](../../FORK.md#同步上游) section of FORK.md.
 
@@ -43,11 +44,13 @@ Upstream was also merged in before 2026-11-04, but those merges did not leave an
 ### Language and appearance
 
 - **Chinese interface.** Choose **Settings → General → Language** to use English, Simplified Chinese, or follow the system. It works on web, desktop, and Android. Chinese text has its own font and weight settings. See [Multi-language](../../FORK.md#多语言) in FORK.md. For the user guide, see [appearance.md](../user/appearance.md#language).
+- **Theme studio.** On web and desktop, choose a preset such as Sketchbook or Island, then adjust fonts, spacing, corners and the background. See [Theme studio](../../FORK.md#主题工作室).
 - **Sidebar grouped by project.** The sidebar has two views, "By status" and "By project". By project is the default, and it groups threads by worktree under each project. The thread list on the phone has the same choice. See [Sidebar views](../../FORK.md#侧边栏视图) in FORK.md. For the user guide, see [thread-sidebar.md](../user/thread-sidebar.md#choose-a-sidebar-view).
 - **Sidebar status chips and keep awake.** The bottom of the sidebar always shows three chips: subscription usage limits, resource use, and the local service ports of the current project. The desktop app also has a "keep awake" switch that stops the computer from sleeping while tasks run. See [Sidebar footer status chips and desktop keep awake](../../FORK.md#侧边栏底部状态芯片与桌面保持唤醒) in FORK.md.
 
 ### Information in threads
 
+- **Conversation tabs and tiles.** On web and desktop, drag tabs to reorder them or tile conversations side by side and drag their title bars to swap places. See [Conversation tabs and tiles](../../FORK.md#会话区多标签与平铺web-和桌面版).
 - **Outputs.** At the end of each reply, the fork lists the files and links that turn produced. The thread header (web) or the title bar (phone) shows the outputs of the whole thread. It makes no extra model calls. See [Outputs](../../FORK.md#产出) in FORK.md.
 - **Context ring and tokens per second.** Beside the composer, a context usage ring and the output speed of the last turn are always visible. You can click "Compact now" in the ring. The speed shows only when the provider reports usage for that turn. Without that data, it is hidden. See [Context ring and output speed](../../FORK.md#上下文圆环与输出速度) in FORK.md.
 
@@ -64,7 +67,7 @@ Upstream was also merged in before 2026-11-04, but those merges did not leave an
 - **omp provider.** omp (oh-my-pi, a fork of Pi) is a native provider. It sits next to upstream's Pi. See [omp provider](../../FORK.md#omp-provider) in FORK.md. For the user guide, see [providers-omp.md](../user/providers-omp.md).
 - **Reading subscription limits with a custom Codex endpoint.** When Codex is set up with a custom `openai_base_url`, upstream shows limits as unsupported. The fork adds an optional switch that still reads your ChatGPT subscription limits in that setup. See [Reading subscription limits with a custom Codex endpoint](../../FORK.md#codex-自定义端点下读订阅额度) in FORK.md. For the user guide, see [providers-codex.md](../user/providers-codex.md#read-limits-through-a-custom-endpoint).
 - **Antigravity reuses the agy CLI sign-in.** The default instance uses the `agy` sign-in from your terminal, so you do not sign in again in T3. If you need several accounts, you can switch back to a separate sign-in. See [Antigravity reuses the local agy CLI sign-in](../../FORK.md#antigravity-沿用本机-agy-cli-的登录) in FORK.md. For the user guide, see [providers-antigravity.md](../user/providers-antigravity.md#use-your-agy-cli-sign-in).
-- **Antigravity quota reading is a per-instance switch, off by default.** Upstream stopped reading Antigravity limits because Google says calling its internal cloudcode-pa API can get an account flagged. T3 Extend does not call that API either. An instance only reads limits after you turn on **Read quota from agy** in its settings, and then it runs the official `agy` command's own `/usage` and shows what it prints. Other saved accounts are read only when you press Refresh. Account switching does not need any of it. See [Antigravity quota is not read by default](../user/providers-antigravity.md#antigravity-quota-is-not-read-by-default) and FORK.md.
+- **Antigravity quota reading is a per-instance switch, off by default.** Turn on **Read quota from agy** for an instance to see the active account’s limits in Usage. T3 Extend runs `agy usage --json` or, on older supported versions, `/usage`. Other saved accounts are read only when you press Refresh. Account switching does not need any of it. See [Antigravity quota is not read by default](../user/providers-antigravity.md#antigravity-quota-is-not-read-by-default) and FORK.md.
 
 ### Relationship with official T3 Code
 
@@ -89,7 +92,7 @@ These are not bugs. They are trade-offs of the fork. These features depend on th
 | Windows installer                                            | Releases carry an x64 NSIS installer (`T3-Extend-<version>-x64.exe`) with the fork's identity, so it installs beside official T3 Code. It is unsigned: SmartScreen shows "Unknown publisher" (More info → Run anyway), and Smart App Control blocks it outright. No Windows on Arm build. See [install.md](../user/install.md#t3-extend-on-windows)                                                                                                                                                                                  |
 | `t3x service install` outside the desktop app                | Works on macOS (Apple silicon) and Linux (x64, arm64). Releases have no Windows archive, so it fails on Windows. The server archive comes from the fork's own releases, the same one `scripts/install-t3x.sh` installs and `t3x update` follows. You can point `T3CODE_RELEASE_BASE_URL` at your own mirror                                                                                                                                                                                                                          |
 | SSH remote hosts                                             | The server installed on a remote host is the official one by default, not the fork's. These environments have no localhost forwarding                                                                                                                                                                                                                                                                                                                                                                                                |
-| Upstream's own multi-language support (`gt-react` and so on) | Not adopted. The fork uses its own dictionary-style i18n                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Upstream's own multi-language support (`gt-react` and so on) | Web, desktop and mobile use upstream’s offline catalogs. A separate Simplified Chinese dictionary covers fork-specific text and follows the same language setting.                                                                                                                                                                                                                                                                                                                                                                   |
 
 The section [What stays shared when both apps run on one computer](../../FORK.md#两个应用同机运行时仍然共用的东西) in FORK.md lists the resources the two apps share on purpose, such as sign-in state and sessions in `~/.claude` and `~/.codex`.
 

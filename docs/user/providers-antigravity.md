@@ -113,14 +113,13 @@ request of its own for it; an account keeps the plan it was last seen with after
 plan not seen for a week is no longer shown, and an account for which Antigravity names no plan shows
 no badge. Instances that share the agy CLI sign-in show no badges.
 
-A reading is whatever `agy` itself prints for its own `/usage` command: T3 starts `agy` on a private
-copy of the account's sign-in, asks it for `/usage`, and deletes the copy afterwards. It sends no
-request to Google of its own, starts no chat turn, and uses no quota. Each read takes `agy` about ten
-seconds and needs agy 1.1.11 or newer; an older one is not asked, because it would treat `/usage` as
-a prompt. The account in use is read only when you open Usage or press a refresh button, never in the
-background, and a reading, failed or not, is reused for ten minutes. The refresh button next to it,
-or **All accounts**, reads again at once. If `agy` is one you supplied yourself, T3 may start it once
-just to ask which version it is, so it knows `/usage` is safe to send.
+T3 Extend runs `agy usage --json` on agy 1.5.22 and later. On versions from 1.1.11 through 1.5.21
+it uses the older `/usage` command. Earlier versions would treat that command as a prompt, so T3
+Extend checks the version first. It runs the CLI with a private copy of the account's sign-in and
+deletes that copy afterwards. Reading limits does not start a chat turn.
+
+Opening Usage reads the current account and reuses the result for ten minutes, even if the read
+failed. Press the refresh button beside it or **All accounts** to read it again immediately.
 The other saved accounts are read **only** when you press the refresh button next to one of them, or
 next to **All accounts**: one after another, and an account that was read or tried in the last ten
 minutes is left alone. Nothing reads them on a timer, so an account you have not refreshed shows its
@@ -214,17 +213,11 @@ titles or commit messages for that instance. Choose another model for them.
 
 ## Antigravity quota is not read by default
 
-T3 Extend does not read your Google account's Antigravity allowances unless you ask it to. Upstream
-T3 Code stopped reading them because Google says calling its internal API with your sign-in can get an
-account flagged, and Google's terms do not allow using your sign-in outside the official runtime.
-T3 Extend no longer does that either. When you turn on **Read quota from agy** in the Antigravity
-instance's settings, T3 runs the official `agy` command's own `/usage` and shows what it prints; the
-request to Google is made by `agy` itself. It is still a switch that is off by default, because it
-starts `agy` and puts a copy of an account's sign-in in a private folder for a few seconds.
+To see your Antigravity allowances, turn on **Read quota from agy** in the instance's settings.
+T3 Extend shows the limits reported by the official `agy` CLI, which handles the request to Google.
 
-- **Off (default).** T3 does not run `/usage` for the instance: it does not read the account in use or
-  the other saved accounts, and the **Refresh** buttons for accounts are gone. **Usage > Limits**
-  shows no Antigravity allowances and no per-account rows, the same as upstream T3 Code. **Usage**
+- **Off (default).** T3 Extend skips limit checks for all accounts in the instance.
+  The account **Refresh** buttons and per-account limits are hidden. **Usage**
   still shows tokens and cost from Antigravity's local history. Switching accounts when a turn runs
   out of quota still works.
 - **On.** The instance shows the Gemini and shared Claude/GPT allowances, with separate five-hour and
