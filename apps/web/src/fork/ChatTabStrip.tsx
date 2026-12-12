@@ -2,7 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { LayoutGridIcon, PlusIcon, XIcon } from "lucide-react";
-import { use, type MouseEvent } from "react";
+import { use, useEffect, useRef, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -29,6 +29,13 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
   const gt = useGT();
   const router = useRouter();
   const title = useTabTitle(tab);
+  const element = useRef<HTMLDivElement | null>(null);
+
+  // The tab list scrolls sideways when the tabs do not fit; the open tab must not end up outside it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the tab list, which is outside React
+  useEffect(() => {
+    if (active) element.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
 
   const open = () => {
     const target = useChatTabsStore.getState().select(tab.id);
@@ -46,6 +53,7 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
 
   return (
     <div
+      ref={element}
       role="tab"
       aria-selected={active}
       data-chat-tab={tab.id}
