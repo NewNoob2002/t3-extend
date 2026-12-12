@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ThreadProjection,
   ProviderInstanceId,
 } from "@t3tools/contracts";
+import { WORKTREE_BRANCH_PREFIX } from "@t3tools/shared/git"; // fork: use the branch this app can rename.
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -308,7 +309,7 @@ describe("Regressions: Provider Event Ingestion", () => {
     Effect.gen(function* () {
       const parent = Thread.ref(`worktree-parent-${renamed ? "renamed" : "kept"}`);
       const child = Thread.ref(`worktree-child-${renamed ? "renamed" : "kept"}`);
-      const branch = renamed ? "t3/abcd1234" : "child-feature";
+      const branch = renamed ? `${WORKTREE_BRANCH_PREFIX}/abcd1234` : "child-feature";
       const worktree = yield* makeWorktree(branch);
       // T3 renamed the temporary branch before this child's creation committed.
       if (renamed) yield* worktree.renameBranch("generated-branch");
