@@ -17,6 +17,7 @@ import {
   removeTabs,
   sanitizeChatTabs,
   swapTabs,
+  swapTiles,
   takeClosed,
   visibleTileIds,
   type ChatTabsData,
@@ -134,6 +135,39 @@ describe("reordering", () => {
     expect(titles(swapTabs(data, d, a))).toEqual(["d", "b", "c", "a"]);
     expect(swapTabs(data, a, a)).toBe(data);
     expect(swapTabs(data, a, "gone")).toBe(data);
+  });
+
+  it("swaps the panes shown when the current tab sits past the last pane", () => {
+    const names = Array.from({ length: 14 }, (_, i) => `t${i + 1}`);
+    const data = open(...names);
+    const ids = idsOf(data);
+    const current = { ...data, activeId: ids[12] ?? null };
+    const shown = (d: ChatTabsData) =>
+      visibleTileIds(d.tabs, d.activeId).map((id) => d.tabs.find((tab) => tab.id === id));
+    const label = (d: ChatTabsData) =>
+      visibleTileIds(d.tabs, d.activeId).map((id) =>
+        titles({ ...d, tabs: d.tabs.filter((tab) => tab.id === id) }).join(),
+      );
+    const before = label(current);
+    expect(before.at(-1)).toBe("t13");
+    expect(before.at(1)).toBe("t2");
+    expect(shown(current)).toHaveLength(12);
+    // The last pane dragged onto the second, and the second onto the last: the two panes trade.
+    const expected = [...before];
+    expected[1] = "t13";
+    expected[11] = "t2";
+    expect(label(swapTiles(current, ids[12] as string, ids[1] as string))).toEqual(expected);
+    expect(label(swapTiles(current, ids[1] as string, ids[12] as string))).toEqual(expected);
+    // Tabs that no pane shows keep their places in the list.
+    expect(titles(swapTiles(current, ids[12] as string, ids[1] as string)).slice(12)).toEqual([
+      "t12",
+      "t14",
+    ]);
+    // With the current tab inside the panes, it is the plain swap.
+    const early = { ...data, activeId: ids[3] ?? null };
+    expect(swapTiles(early, ids[0] as string, ids[5] as string)).toEqual(
+      swapTabs(early, ids[0] as string, ids[5] as string),
+    );
   });
 
   it("changes which tabs the tiles show only through the order", () => {

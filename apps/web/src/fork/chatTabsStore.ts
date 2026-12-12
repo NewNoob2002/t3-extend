@@ -12,7 +12,7 @@ import {
   retarget,
   selectTab,
   sanitizeChatTabs,
-  swapTabs,
+  swapTiles,
   takeClosed,
   targetKey,
   type ChatTabsData,
@@ -53,8 +53,8 @@ interface ChatTabsState extends ChatTabsData {
   readonly cycle: (step: 1 | -1) => ThreadRouteTarget | null;
   /** Drags a tab to `toIndex` in the list; the tabs between shift. The route does not change. */
   readonly moveTab: (id: string, toIndex: number) => void;
-  /** Two tabs trade places; tiles follow the tab order, so this swaps two panes. */
-  readonly swapTabs: (aId: string, bId: string) => void;
+  /** Two panes trade places; tiles follow the tab order, so this swaps two tabs. */
+  readonly swapTiles: (aId: string, bId: string) => void;
   readonly reopen: () => ThreadRouteTarget | null;
   readonly setTiled: (tiled: boolean) => void;
   readonly setEdges: (edges: TileEdges) => void;
@@ -130,7 +130,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
     },
     cycle: (step) => cycleTarget(dataOf(get()), step),
     moveTab: (id, toIndex) => commit(moveTab(dataOf(get()), id, toIndex)),
-    swapTabs: (aId, bId) => commit(swapTabs(dataOf(get()), aId, bId)),
+    swapTiles: (aId, bId) => commit(swapTiles(dataOf(get()), aId, bId)),
     reopen: () => {
       const { data, target } = takeClosed(dataOf(get()));
       commit(data);

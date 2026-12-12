@@ -2,24 +2,11 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
+import { closestCenter, type DragEndEvent } from "@dnd-kit/core";
 import { restrictToHorizontalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
 import { SortableContext, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { LayoutGridIcon, PlusIcon, XIcon } from "lucide-react";
-import {
-  use,
-  useEffect,
-  useRef,
-  type ComponentProps,
-  type CSSProperties,
-  type MouseEvent,
-} from "react";
+import { use, useEffect, useRef, type CSSProperties, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -27,12 +14,12 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "../composerD
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
-import { useT } from "../hooks/useT";
 import { useQuietThreadShell } from "../state/entities";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { navigateToTabTarget } from "./chatTabsNavigation";
 import { openInNewChatTab } from "./chatTabsNewThread";
 import { ChatTabsPaneContext } from "./chatTabsPane";
+import { useChatTabDrag } from "./chatTabsDrag";
 import { TranslatedDndContext } from "./TranslatedDndContext";
 import { ChatTabStatus } from "./ChatTileStatus";
 import { useChatTabsStore } from "./chatTabsStore";
@@ -148,6 +135,13 @@ function focusCurrentComposer() {
   input?.focus();
 }
 
+/**
+ * The 6rem the floating panel toggles take at the window's top-right. Whatever shares their row
+ * keeps clear of it: the strip's last button as a margin, the chat header as padding. Written out
+ * in full so Tailwind finds the classes; change both together.
+ */
+export const PANEL_TOGGLES_CLEARANCE = { margin: "mr-24", padding: "pr-24" } as const;
+
 /** What the strip leaves clear at the window's top-right, which the chat header used to. */
 export interface ChatTabStripProps {
   /**
@@ -162,25 +156,14 @@ export interface ChatTabStripProps {
 
 function ChatTabStripBar(props: ChatTabStripProps) {
   const gt = useGT();
-  const t = useT();
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
-  // A click is not a drag: the pointer has to travel before a tab starts moving.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const ids = tabs.map((tab) => tab.id);
-  // The tab's own label is already on screen, whatever the thread shell it comes from.
-  const titleOf = (id: string | number) =>
-    document.querySelector(`[data-chat-tab="${CSS.escape(String(id))}"] [data-chat-tab-title]`)
-      ?.textContent ?? "";
-  const accessibility = {
-    announcements: {
-      onDragStart: ({ active }) => t("Picked up tab {title}.", { title: titleOf(active.id) }),
-      onDragOver: () => "",
-      onDragEnd: ({ active }) => t("Dropped tab {title}.", { title: titleOf(active.id) }),
-      onDragCancel: ({ active }) =>
-        t("Cancelled moving tab {title}.", { title: titleOf(active.id) }),
-    },
-  } satisfies ComponentProps<typeof TranslatedDndContext>["accessibility"];
+  const { sensors, accessibility } = useChatTabDrag(
+    (id) =>
+      document.querySelector(`[data-chat-tab="${CSS.escape(String(id))}"] [data-chat-tab-title]`)
+        ?.textContent ?? "",
+  );
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over === null || over.id === active.id) return;
     const to = ids.indexOf(String(over.id));
@@ -214,6 +197,8 @@ function ChatTabStripBar(props: ChatTabStripProps) {
       data-chat-tab-strip
       className={cn(
         "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+        // The same padding animation as the header below, so both follow the sidebar together.
+        "[[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
         // The strip is the top row, so it clears the sidebar trigger and the macOS traffic lights.
         COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         // fork: it is also the window's title bar: its empty space drags the window.
@@ -231,6 +216,9 @@ function ChatTabStripBar(props: ChatTabStripProps) {
           accessibility={accessibility}
           sensors={sensors}
           collisionDetection={closestCenter}
+          // Off: the tab being dragged is held inside the list, so at an edge the list would scroll
+          // by itself and the drop would land on a tab the pointer never passed. Scroll first, then drag.
+          autoScroll={false}
           modifiers={[restrictToHorizontalAxis, restrictToParentElement]}
           onDragEnd={onDragEnd}
         >
@@ -260,7 +248,10 @@ function ChatTabStripBar(props: ChatTabStripProps) {
       <Button
         variant="ghost-muted"
         size="xs"
-        className={cn("ml-auto [-webkit-app-region:no-drag]", props.clearPanelControls && "mr-24")}
+        className={cn(
+          "ml-auto [-webkit-app-region:no-drag]",
+          props.clearPanelControls && PANEL_TOGGLES_CLEARANCE.margin,
+        )}
         onClick={toggleTiled}
       >
         <LayoutGridIcon />

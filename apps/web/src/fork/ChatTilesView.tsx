@@ -1,12 +1,9 @@
 import {
   DragOverlay,
-  PointerSensor,
   pointerWithin,
   useDndContext,
   useDraggable,
   useDroppable,
-  useSensor,
-  useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { snapCenterToCursor } from "@dnd-kit/modifiers";
@@ -20,7 +17,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentProps,
   type CSSProperties,
   type PointerEvent,
   type Ref,
@@ -28,9 +24,9 @@ import {
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { SidebarInset } from "../components/ui/sidebar";
-import { useT } from "../hooks/useT";
 import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
+import { useChatTabDrag } from "./chatTabsDrag";
 import { TranslatedDndContext } from "./TranslatedDndContext";
 import { useTabTitle } from "./ChatTabStrip";
 import { RightPanelSplitDivider } from "./RightPanelSplitDivider";
@@ -139,7 +135,16 @@ function TilePane(props: {
   const sharedComposer = useComposerHandleContext();
   const ownComposer = useRef<ChatComposerHandle | null>(null);
   const dragHandle = useRef<TileDragHandle | null>(null);
-  const startDrag = (event: PointerEvent) => dragHandle.current?.start(event);
+  const startDrag = (event: PointerEvent) => {
+    // A press in the title row's rename field selects text; it must not pick the pane up.
+    if (
+      event.target instanceof Element &&
+      event.target.closest("input, textarea, [contenteditable]")
+    ) {
+      return;
+    }
+    dragHandle.current?.start(event);
+  };
 
   // Only a click makes a pane current. Focus moves for other reasons (a composer taking it after
   // a send, a dialog giving it back) and must not change which conversation is current.
@@ -192,7 +197,6 @@ function TilePane(props: {
  */
 export function ChatTilesView(props: { readonly background: boolean; readonly peeking: boolean }) {
   const gt = useGT();
-  const t = useT();
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
   const edges = useChatTabsStore((state) => state.edges);
@@ -201,25 +205,15 @@ export function ChatTilesView(props: { readonly background: boolean; readonly pe
   // How many columns and rows fit; wide until measured, so the first paint is not a single column.
   const [limits, setLimits] = useState({ columns: 4, rows: 3 });
 
-  // A click on a title row is not a drag: the pointer has to travel before a pane starts moving.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-  // The pane's own title is on screen already, whatever thread shell it comes from.
-  const titleOf = (id: string | number) =>
-    document
-      .querySelector(`[data-chat-tile="${CSS.escape(String(id))}"] [data-chat-header] h2`)
-      ?.textContent?.trim() ?? "";
-  const accessibility = {
-    announcements: {
-      onDragStart: ({ active }) => t("Picked up tab {title}.", { title: titleOf(active.id) }),
-      onDragOver: () => "",
-      onDragEnd: ({ active }) => t("Dropped tab {title}.", { title: titleOf(active.id) }),
-      onDragCancel: ({ active }) =>
-        t("Cancelled moving tab {title}.", { title: titleOf(active.id) }),
-    },
-  } satisfies ComponentProps<typeof TranslatedDndContext>["accessibility"];
+  const { sensors, accessibility } = useChatTabDrag(
+    (id) =>
+      document
+        .querySelector(`[data-chat-tile="${CSS.escape(String(id))}"] [data-chat-header] h2`)
+        ?.textContent?.trim() ?? "",
+  );
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over === null || over.id === active.id) return;
-    useChatTabsStore.getState().swapTabs(String(active.id), String(over.id));
+    useChatTabsStore.getState().swapTiles(String(active.id), String(over.id));
   };
 
   const router = useRouter();

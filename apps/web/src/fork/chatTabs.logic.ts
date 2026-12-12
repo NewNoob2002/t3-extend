@@ -314,6 +314,24 @@ export function swapTabs(data: ChatTabsData, aId: string, bId: string): ChatTabs
   return { ...data, tabs };
 }
 
+/**
+ * Two panes trade places. With more tabs than panes, the current tab is shown in the last pane
+ * wherever it sits in the list, so it is first moved to that place in the list (the panes shown
+ * stay the same); only then do the two tabs swap, and the pane the user dragged is the one that moves.
+ */
+export function swapTiles(
+  data: ChatTabsData,
+  aId: string,
+  bId: string,
+  count: number = MAX_TILES,
+): ChatTabsData {
+  const pinned =
+    data.activeId !== null && data.tabs.findIndex((tab) => tab.id === data.activeId) >= count
+      ? moveTab(data, data.activeId, count - 1)
+      : data;
+  return swapTabs(pinned, aId, bId);
+}
+
 /** The tab `step` places from the current one, wrapping around; null with fewer than two tabs. */
 export function cycleTarget(data: ChatTabsData, step: 1 | -1): ThreadRouteTarget | null {
   if (data.tabs.length < 2) return null;

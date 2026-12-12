@@ -52,6 +52,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { ThreadOutputsButton } from "./outputs/ThreadOutputsButton"; // fork: outputs
 import { ChatTileStatus } from "../../fork/ChatTileStatus"; // fork: chat tabs
+import { PANEL_TOGGLES_CLEARANCE, useChatTabStripShown } from "../../fork/ChatTabStrip"; // fork: chat tabs
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -99,6 +100,7 @@ export const ChatHeader = memo(function ChatHeader({
   workspaceRoot, // fork: outputs
 }: ChatHeaderProps) {
   const gt = useGT();
+  const tabStripShown = useChatTabStripShown(); // fork: chat tabs
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -286,7 +288,8 @@ export const ChatHeader = memo(function ChatHeader({
           ? "@container/chat-header gap-1.5 [&_ol]:gap-1.5 [&_ol]:text-xs"
           : rightPanelOpen
             ? "pr-10 sm:gap-3"
-            : "pr-24 sm:gap-3",
+            : // fork: chat tabs. With the strip shown, the floating panel toggles sit on its row, not here.
+              cn("sm:gap-3", !tabStripShown && PANEL_TOGGLES_CLEARANCE.padding),
       )}
       onContextMenu={handleHeaderContextMenu}
     >
