@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { LayoutGridIcon, PlusIcon, XIcon } from "lucide-react";
@@ -12,13 +13,14 @@ import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { useQuietThreadShell } from "../state/entities";
 import { navigateToTabTarget } from "./chatTabsNavigation";
+import { openInNewChatTab } from "./chatTabsNewThread";
 import { ChatTabsPaneContext } from "./chatTabsPane";
+import { ChatTabStatus } from "./ChatTileStatus";
 import { useChatTabsStore } from "./chatTabsStore";
-import { targetKey, type ChatTab } from "./chatTabs.logic";
+import type { ChatTab } from "./chatTabs.logic";
 
-function useTabTitle(tab: ChatTab): string {
+function useTabTitle(tab: ChatTab, threadRef: ScopedThreadRef | null): string {
   const gt = useGT();
-  const threadRef = tab.target.kind === "server" ? tab.target.threadRef : null;
   const shell = useQuietThreadShell(threadRef);
   if (shell !== null) return shell.title;
   return threadRef === null ? gt`New thread` : gt`Thread`;
@@ -28,7 +30,8 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
   const { tab, active } = props;
   const gt = useGT();
   const router = useRouter();
-  const title = useTabTitle(tab);
+  const threadRef = tab.target.kind === "server" ? tab.target.threadRef : null;
+  const title = useTabTitle(tab, threadRef);
   const element = useRef<HTMLDivElement | null>(null);
 
   // The tab list scrolls sideways when the tabs do not fit; the open tab must not end up outside it.
@@ -41,7 +44,9 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
     const target = useChatTabsStore.getState().select(tab.id);
     if (target !== null) void navigateToTabTarget(router, target);
   };
-  const close = () => {
+  const close = (event?: MouseEvent) => {
+    // The tab opens on any click inside it, so a close must not also open it.
+    event?.stopPropagation();
     const next = useChatTabsStore.getState().close([tab.id]);
     if (next !== null) void navigateToTabTarget(router, next);
   };
@@ -57,6 +62,8 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
       role="tab"
       aria-selected={active}
       data-chat-tab={tab.id}
+      onClick={open}
+      onAuxClick={onAuxClick}
       className={cn(
         "group/tab relative flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent text-xs",
         active
@@ -64,14 +71,13 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
       )}
     >
+      {threadRef === null ? null : <ChatTabStatus threadRef={threadRef} />}
       <SharedTooltipTrigger
         render={
           <button
             type="button"
             data-chat-tab-title=""
-            className="min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pl-2.5 pr-6 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onClick={open}
-            onAuxClick={onAuxClick}
+            className="min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pl-2.5 pr-6 text-left outline-none group-has-[[data-chat-tab-status]]/tab:pl-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
         label={title}
@@ -126,14 +132,7 @@ function ChatTabStripBar() {
       focusCurrentComposer();
       return;
     }
-    const store = useChatTabsStore.getState();
-    const current = store.tabs.find((tab) => tab.id === store.activeId);
-    store.requestNewTab(current ? targetKey(current.target) : null);
-    // The new conversation can open without the router changing anything for a moment, so the
-    // request outlives the call by a couple of frames and is then dropped.
-    void handleNewThread(projectRef).finally(() => {
-      requestAnimationFrame(() => requestAnimationFrame(store.cancelNewTabRequest));
-    });
+    void openInNewChatTab(() => handleNewThread(projectRef));
   };
   const toggleTiled = () => useChatTabsStore.getState().setTiled(true);
 

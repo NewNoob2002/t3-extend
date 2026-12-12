@@ -1,3 +1,4 @@
+import { chatTabPickState } from "../fork/chatTabsOpenMode"; // fork: chat tabs
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { pipe } from "effect/Function";
 import type {
@@ -100,7 +101,7 @@ export function assistantCitationNavigation(
 ) {
   return {
     ...assistantCitationRoute(citation, sourceThread),
-    state: { assistantCitationActivation: randomUUID() },
+    state: { assistantCitationActivation: randomUUID(), ...chatTabPickState() }, // fork: chat tabs
   };
 }
 
@@ -111,7 +112,10 @@ const MESSAGE_JUMP_PREFIX = "message-jump:";
 export function messageJumpNavigation(citation: AssistantCitation, sourceThread: SourceThread) {
   return {
     ...assistantCitationRoute(citation, sourceThread),
-    state: { assistantCitationActivation: `${MESSAGE_JUMP_PREFIX}${randomUUID()}` },
+    state: {
+      assistantCitationActivation: `${MESSAGE_JUMP_PREFIX}${randomUUID()}`,
+      ...chatTabPickState(), // fork: chat tabs
+    },
   };
 }
 

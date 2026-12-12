@@ -1037,6 +1037,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("queue steer running turn send default behavior composer")],
   },
   {
+    id: "chat-tab-open-mode", // fork: chat tabs
+    title: msg("Open conversations in"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg(
+        "chat tab new tab replace current tab sidebar click open thread conversation palette search",
+      ),
+    ],
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

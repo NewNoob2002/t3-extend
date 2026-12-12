@@ -6,7 +6,11 @@ import {
   DEFAULT_EDGES,
   EMPTY_TABS,
   followRoute,
+  MAX_CHAT_TABS,
+  pickOpensNewTab,
+  planRetirement,
   planTiles,
+  RETIRE_GRACE_MS,
   rowsAreAdjustable,
   tileLimits,
   removeTabs,
@@ -40,6 +44,31 @@ describe("chat tabs", () => {
     expect(data.activeId).toBe(before);
   });
 
+  it("opens a picked conversation by the setting", () => {
+    expect(pickOpensNewTab("newTab")).toBe(true);
+    expect(pickOpensNewTab("replace")).toBe(false);
+  });
+
+  it("switches to a conversation that is open in either setting, and keeps 13 tabs open", () => {
+    for (const mode of ["newTab", "replace"] as const) {
+      const ids = Array.from({ length: 13 }, (_, i) => `t${i}`);
+      let data = open(...ids);
+      data = followRoute(data, thread("t3"), pickOpensNewTab(mode));
+      expect(titles(data)).toEqual(ids);
+      expect(data.tabs.find((tab) => tab.id === data.activeId)?.target).toEqual(thread("t3"));
+    }
+  });
+
+  it("puts a picked conversation in a tab of its own or in the current tab's place", () => {
+    const base = followRoute(open("a", "b"), thread("a"), false);
+    expect(titles(followRoute(base, thread("c"), pickOpensNewTab("newTab")))).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(titles(followRoute(base, thread("c"), pickOpensNewTab("replace")))).toEqual(["c", "b"]);
+  });
+
   it("keeps a replaced tab's id so its view is not remounted", () => {
     const data = open("a", "b");
     const id = data.activeId;
@@ -67,6 +96,77 @@ describe("chat tabs", () => {
   it("leaves tiling when fewer than two tabs remain", () => {
     const data = { ...open("a", "b"), tiled: true };
     expect(removeTabs(data, [data.tabs[0]!.id], true).data.tiled).toBe(false);
+  });
+});
+
+describe("retirement", () => {
+  it("keeps a tab whose environment is missing for a moment, and retires it only after the grace", () => {
+    const missing = new Map<string, "gone" | "doubtful">([["a", "doubtful"]]);
+    let plan = planRetirement(new Map(), missing, 1000);
+    expect(plan.retire).toEqual([]);
+    expect(plan.recheckIn).toBe(RETIRE_GRACE_MS);
+    // The environment is back before the grace is over: nothing is remembered as doubtful.
+    plan = planRetirement(plan.since, new Map(), 3000);
+    expect(plan.retire).toEqual([]);
+    expect(plan.since.size).toBe(0);
+    // Missing again starts the wait over instead of counting the earlier time.
+    plan = planRetirement(plan.since, missing, 4000);
+    plan = planRetirement(plan.since, missing, 4000 + RETIRE_GRACE_MS - 1);
+    expect(plan.retire).toEqual([]);
+    plan = planRetirement(plan.since, missing, 4000 + RETIRE_GRACE_MS);
+    expect(plan.retire).toEqual(["a"]);
+  });
+
+  it("retires a deleted or archived conversation at once", () => {
+    const plan = planRetirement(new Map(), new Map([["a", "gone" as const]]), 1000);
+    expect(plan.retire).toEqual(["a"]);
+  });
+});
+
+describe("tab limit", () => {
+  const key = (target: ThreadRouteTarget) =>
+    target.kind === "server" ? target.threadRef.threadId : "";
+  const at = (now: number, busy: readonly string[] = []) => ({
+    now,
+    isBusy: (target: ThreadRouteTarget) => busy.includes(key(target)),
+  });
+  const fill = (busy: readonly string[] = []) => {
+    let data = EMPTY_TABS;
+    for (let i = 0; i < MAX_CHAT_TABS; i += 1) {
+      data = followRoute(data, thread(`c${i}`), true, at(1000 + i, busy));
+    }
+    return data;
+  };
+
+  it("closes the tab seen longest ago, keeps it for reopening, and spares the current one", () => {
+    let data = fill();
+    expect(data.tabs).toHaveLength(MAX_CHAT_TABS);
+    // c0 is looked at again, so c1 has been unseen for the longest.
+    data = followRoute(data, thread("c5"), false, at(5000));
+    data = followRoute(data, thread("c0"), false, at(5001));
+    data = followRoute(data, thread("new"), true, at(6000));
+    expect(data.tabs).toHaveLength(MAX_CHAT_TABS);
+    expect(titles(data)).not.toContain("c1");
+    expect(titles(data)).toContain("new");
+    expect(data.closed.map((target) => key(target))[0]).toBe("c1");
+    expect(takeClosed(data).target).toEqual(thread("c1"));
+  });
+
+  it("does not close a busy tab, and lets the list run over when all of them are busy", () => {
+    const busy = Array.from({ length: MAX_CHAT_TABS }, (_, i) => `c${i}`);
+    let data = followRoute(fill(["c0"]), thread("a"), true, at(6000, ["c0"]));
+    expect(titles(data)).toContain("c0");
+    expect(titles(data)).not.toContain("c1");
+    data = followRoute(fill(busy), thread("a"), true, at(6000, busy));
+    expect(data.tabs).toHaveLength(MAX_CHAT_TABS + 1);
+    expect(data.closed).toEqual([]);
+  });
+
+  it("keeps the seen time through storage, and reads older storage as never seen", () => {
+    const data = sanitizeChatTabs(JSON.parse(JSON.stringify(fill())));
+    expect(data.tabs.map((tab) => tab.seenAt)).toEqual(fill().tabs.map((tab) => tab.seenAt));
+    const old = sanitizeChatTabs({ tabs: [{ id: "t1", target: thread("a") }] });
+    expect(old.tabs[0]?.seenAt).toBe(0);
   });
 });
 

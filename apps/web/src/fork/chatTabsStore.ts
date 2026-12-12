@@ -2,12 +2,14 @@ import { create } from "zustand";
 
 import { useClosedViewStore } from "../closedViewStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
+import { isChatTabBusyProbe } from "./chatTabsProbes";
 import {
   EMPTY_TABS,
   cycleTarget,
   followRoute,
   removeTabs,
   retarget,
+  selectTab,
   sanitizeChatTabs,
   takeClosed,
   targetKey,
@@ -91,7 +93,14 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
         Date.now() - newTabRequest.at < NEW_TAB_REQUEST_MS &&
         targetKey(target) !== newTabRequest.fromKey;
       if (requested) newTabRequest = null;
-      commit(followRoute(dataOf(get()), target, newTab || requested));
+      const before = dataOf(get());
+      const after = followRoute(before, target, newTab || requested, {
+        now: Date.now(),
+        isBusy: isChatTabBusyProbe,
+      });
+      // A tab closed to make room is a closed tab like any other: Cmd+Shift+T brings it back.
+      if (after.closed !== before.closed) chatTabClosedAt = Date.now();
+      commit(after);
     },
     requestNewTab: (fromKey) => {
       newTabRequest = { at: Date.now(), fromKey };
@@ -110,7 +119,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       const data = dataOf(get());
       const tab = data.tabs.find((candidate) => candidate.id === id);
       if (!tab) return null;
-      commit({ ...data, activeId: id });
+      commit(selectTab(data, id, Date.now()));
       return tab.target;
     },
     cycle: (step) => cycleTarget(dataOf(get()), step),

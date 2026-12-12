@@ -1,3 +1,4 @@
+import { chatTabPickNav } from "../../fork/chatTabsOpenMode"; // fork: chat tabs
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -481,6 +482,7 @@ function DelegatedFromRow(props: {
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(parentRef),
+      ...chatTabPickNav(), // fork: chat tabs
     });
   };
   return (
@@ -790,6 +792,7 @@ export function ThreadRelationshipsPanel(props: {
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(routeRef),
+      ...chatTabPickNav(), // fork: chat tabs
     });
   };
 

@@ -6,6 +6,7 @@ import type {
   ProjectId,
   ScopedProjectRef,
 } from "@t3tools/contracts";
+import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<
@@ -109,6 +110,7 @@ export async function startNewThreadFromContext(
     return false;
   }
 
-  await context.handleNewThread(projectRef);
+  // fork: chat tabs. A new conversation the user asks for opens as the setting says.
+  await openNewThreadAsPicked(() => context.handleNewThread(projectRef));
   return true;
 }

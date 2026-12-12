@@ -1,3 +1,4 @@
+import { chatTabPickLinkState, chatTabPickNav } from "../fork/chatTabsOpenMode"; // fork: chat tabs
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ThreadContextRecord, ProjectId } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -48,6 +49,7 @@ export function ThreadContextChip(props: {
               <Link
                 to="/$environmentId/$threadId"
                 params={{ environmentId, threadId }}
+                state={chatTabPickLinkState} // fork: chat tabs
                 onClick={(event) => {
                   if (shell?.lineage.sideChat !== true || event.button !== 0) return;
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -58,6 +60,7 @@ export function ThreadContextChip(props: {
                     params: buildThreadRouteParams(
                       resolveThreadOpenRoute({ environmentId, threadId }, shell),
                     ),
+                    ...chatTabPickNav(), // fork: chat tabs
                   });
                 }}
                 draggable={false}

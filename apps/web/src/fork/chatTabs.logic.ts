@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ChatTabOpenMode } from "@t3tools/contracts";
 
 import type { DraftId } from "../composerDraftStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
@@ -13,7 +13,24 @@ import type { ThreadRouteTarget } from "../threadRoutes";
 export interface ChatTab {
   readonly id: string;
   readonly target: ThreadRouteTarget;
+  /** When the tab was last the current one (ms); 0 when it never was or is not known. */
+  readonly seenAt: number;
 }
+
+/**
+ * More tabs than this and opening another closes the one that was looked at longest ago, unless
+ * every other tab is busy. The closed one is remembered, so Cmd+Shift+T brings it back.
+ */
+export const MAX_CHAT_TABS = 20;
+
+/** What the pure tab functions cannot read themselves: the time, and whether a tab is busy. */
+export interface TabContext {
+  readonly now: number;
+  /** A tab that must not be closed to make room: running, waiting for the user, or holding a draft. */
+  readonly isBusy: (target: ThreadRouteTarget) => boolean;
+}
+
+const NO_CONTEXT: TabContext = { now: 0, isBusy: () => false };
 
 /**
  * Divider positions as fractions of the tiled area, one set per number of columns or rows, so a
@@ -77,11 +94,102 @@ const tabByTarget = (data: ChatTabsData, target: ThreadRouteTarget): ChatTab | n
 const activeTab = (data: ChatTabsData): ChatTab | null =>
   data.tabs.find((tab) => tab.id === data.activeId) ?? null;
 
-function addTab(data: ChatTabsData, target: ThreadRouteTarget): ChatTabsData {
-  const seq = data.seq + 1;
-  const tab: ChatTab = { id: tabId(seq), target };
-  return { ...data, tabs: [...data.tabs, tab], activeId: tab.id, seq };
+/**
+ * How long a tab may look gone (its environment missing from the catalog, its conversation missing
+ * from a live shell list) before it is taken out. The client drops and re-adds this machine's own
+ * environment when the local backend does not answer for a moment, and every tab on it looks gone
+ * meanwhile; they come back within seconds, and a tab taken out for that is not remembered.
+ */
+export const RETIRE_GRACE_MS = 5000;
+
+export type TabVerdict = "gone" | "doubtful";
+
+export interface RetirementPlan {
+  /** When each still-doubtful tab (by target key) first looked gone. */
+  readonly since: ReadonlyMap<string, number>;
+  /** Tabs to take out now. */
+  readonly retire: readonly string[];
+  /** Milliseconds until a doubtful tab is due, or null when none is waiting. */
+  readonly recheckIn: number | null;
 }
+
+/**
+ * Decides which tabs to retire. `gone` is certain (deleted, archived) and goes at once; `doubtful`
+ * goes once it has looked gone for `RETIRE_GRACE_MS` without a break. A tab that looks fine again
+ * starts over.
+ */
+export function planRetirement(
+  previous: ReadonlyMap<string, number>,
+  verdicts: ReadonlyMap<string, TabVerdict>,
+  now: number,
+): RetirementPlan {
+  const since = new Map<string, number>();
+  const retire: string[] = [];
+  let recheckIn: number | null = null;
+  for (const [key, verdict] of verdicts) {
+    if (verdict === "gone") {
+      retire.push(key);
+      continue;
+    }
+    const first = previous.get(key) ?? now;
+    const left = first + RETIRE_GRACE_MS - now;
+    if (left <= 0) {
+      retire.push(key);
+      continue;
+    }
+    since.set(key, first);
+    recheckIn = recheckIn === null ? left : Math.min(recheckIn, left);
+  }
+  return { since, retire, recheckIn };
+}
+
+/** Makes a tab current; the tab that was current counts as seen up to now. */
+function activate(data: ChatTabsData, id: string, now: number): ChatTabsData {
+  if (data.activeId === id) return data;
+  return {
+    ...data,
+    activeId: id,
+    tabs: data.tabs.map((tab) =>
+      tab.id === id || tab.id === data.activeId ? { ...tab, seenAt: now } : tab,
+    ),
+  };
+}
+
+/** `activate` for callers that hold the tab list without a context of their own. */
+export const selectTab = (data: ChatTabsData, id: string, now: number): ChatTabsData =>
+  activate(data, id, now);
+
+/**
+ * The tab to close so that the list stays within `MAX_CHAT_TABS`: the one seen longest ago that
+ * is not current and not busy. Null when there is nothing to close, or every candidate is busy,
+ * in which case the list is let run over for now.
+ */
+function evictionCandidate(data: ChatTabsData, ctx: TabContext): ChatTab | null {
+  if (data.tabs.length <= MAX_CHAT_TABS) return null;
+  let oldest: ChatTab | null = null;
+  for (const tab of data.tabs) {
+    if (tab.id === data.activeId || ctx.isBusy(tab.target)) continue;
+    if (oldest === null || tab.seenAt < oldest.seenAt) oldest = tab;
+  }
+  return oldest;
+}
+
+function addTab(data: ChatTabsData, target: ThreadRouteTarget, ctx: TabContext): ChatTabsData {
+  const seq = data.seq + 1;
+  const tab: ChatTab = { id: tabId(seq), target, seenAt: ctx.now };
+  const previous = data.tabs.map((other) =>
+    other.id === data.activeId ? { ...other, seenAt: ctx.now } : other,
+  );
+  const added: ChatTabsData = { ...data, tabs: [...previous, tab], activeId: tab.id, seq };
+  const victim = evictionCandidate(added, ctx);
+  return victim === null ? added : removeTabs(added, [victim.id], true).data;
+}
+
+/**
+ * Whether a conversation the user picked (sidebar, palette, search, links) opens as a new tab. The
+ * gestures that always mean a new tab (middle click, Alt click, the menu entry) skip this.
+ */
+export const pickOpensNewTab = (mode: ChatTabOpenMode): boolean => mode === "newTab";
 
 /**
  * The route moved to `target`. A conversation that is open is selected; a new one opens in a new
@@ -91,14 +199,17 @@ export function followRoute(
   data: ChatTabsData,
   target: ThreadRouteTarget,
   newTab: boolean,
+  ctx: TabContext = NO_CONTEXT,
 ): ChatTabsData {
   const existing = tabByTarget(data, target);
-  if (existing) return existing.id === data.activeId ? data : { ...data, activeId: existing.id };
+  if (existing) return activate(data, existing.id, ctx.now);
   const current = activeTab(data);
-  if (newTab || current === null) return addTab(data, target);
+  if (newTab || current === null) return addTab(data, target, ctx);
   return {
     ...data,
-    tabs: data.tabs.map((tab) => (tab.id === current.id ? { ...tab, target } : tab)),
+    tabs: data.tabs.map((tab) =>
+      tab.id === current.id ? { ...tab, target, seenAt: ctx.now } : tab,
+    ),
   };
 }
 
@@ -395,7 +506,11 @@ export function sanitizeChatTabs(raw: unknown): ChatTabsData {
     if (target === null || seen.has(targetKey(target))) continue;
     seen.add(targetKey(target));
     ids.add(entry.id);
-    tabs.push({ id: entry.id, target });
+    tabs.push({
+      id: entry.id,
+      target,
+      seenAt: typeof entry.seenAt === "number" && Number.isFinite(entry.seenAt) ? entry.seenAt : 0,
+    });
   }
   const highest = Math.max(
     0,

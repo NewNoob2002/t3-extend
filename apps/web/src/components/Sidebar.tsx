@@ -97,6 +97,8 @@ import {
   type ReactNode,
 } from "react";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import { chatTabPickState } from "../fork/chatTabsOpenMode"; // fork: chat tabs
+import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
 
 import {
   isAtomCommandInterrupted,
@@ -1357,7 +1359,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }),
     });
     const target = entry?.targetProject ?? group;
-    void handleNewThread(scopeProjectRef(target.environmentId, target.id));
+    // fork: chat tabs
+    void openNewThreadAsPicked(() =>
+      handleNewThread(scopeProjectRef(target.environmentId, target.id)),
+    );
   });
   const handleProjectFolderContextMenu = useStableCallback(
     (
@@ -1637,7 +1642,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const unsubscribeBlocked = onNavigationBlocked(router.history, (state) => {
       if (state.sidebarFileDropId === navigationId) settled.resolve();
     });
-    navigateToThread(threadRef, { sidebarFileDropId: navigationId }).catch(() => {
+    navigateToThread(threadRef, {
+      sidebarFileDropId: navigationId,
+      ...chatTabPickState(), // fork: chat tabs
+    }).catch(() => {
       if (queuedId !== null) clearPendingFileDrop(queuedId);
       settled.resolve();
     });
@@ -1646,12 +1654,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unsubscribeBlocked();
   };
 
-  const navigateToDraft = (draftId: DraftId) => {
+  // fork: chat tabs. `browse` is paging through with the thread keys: it takes the current tab's place.
+  const navigateToDraft = (draftId: DraftId, browse = false) => {
     clearSelection();
     if (isMobile) {
       setOpenMobile(false);
     }
-    void router.navigate({ to: "/draft/$draftId", params: { draftId } });
+    const state = browse ? undefined : chatTabPickState();
+    void router.navigate({
+      to: "/draft/$draftId",
+      params: { draftId },
+      ...(state ? { state } : {}),
+    });
   };
 
   const clearThreadSearch = () => {
@@ -1668,7 +1682,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
     );
     const query = threadSearch.query;
-    navigateToThread(ref);
+    navigateToThread(ref, chatTabPickState()); // fork: chat tabs
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   };
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -1766,9 +1780,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    navigateToThread(threadRef);
+    navigateToThread(threadRef, chatTabPickState()); // fork: chat tabs
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
+  // fork: chat tabs. A row's activate follows the open-in setting; stable so rows stay memoized.
+  const activateThreadStable = useStableCallback((threadRef: ScopedThreadRef) =>
+    navigateToThread(threadRef, chatTabPickState()),
+  );
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
@@ -3037,13 +3055,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "new-thread-on-branch": {
             if (isMobile) setOpenMobile(false);
-            const result = await settlePromise(() =>
-              handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId), {
-                branch: thread.branch,
-                worktreePath: thread.worktreePath,
-                envMode: thread.worktreePath ? "worktree" : "local",
-                startFromOrigin: false,
-              }),
+            const result = await settlePromise(
+              () =>
+                openNewThreadAsPicked(() =>
+                  handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId), {
+                    branch: thread.branch,
+                    worktreePath: thread.worktreePath,
+                    envMode: thread.worktreePath ? "worktree" : "local",
+                    startFromOrigin: false,
+                  }),
+                ), // fork: chat tabs
             );
             if (result._tag === "Failure") {
               const error = squashAtomCommandFailure(result);
@@ -3243,16 +3264,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             : threadJumpIndexFromCommand(candidate) !== null,
         readContext: () => threadShortcutContext(routeThreadRef),
       });
-      const navigateToRowKey = (targetRowKey: string | null) => {
+      const navigateToRowKey = (targetRowKey: string | null, browse: boolean) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
         const targetThread = threadByKey.get(targetRowKey);
         if (targetDraftId === undefined && !targetThread) return false;
         event.preventDefault();
         event.stopPropagation();
-        if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
+        if (targetDraftId !== undefined) navigateToDraft(targetDraftId, browse);
         else if (targetThread)
-          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+          navigateToThread(
+            scopeThreadRef(targetThread.environmentId, targetThread.id),
+            browse ? undefined : chatTabPickState(), // fork: chat tabs
+          );
         return true;
       };
       // Traversal runs before a focused editor can consume the key. Jumps wait for the
@@ -3268,11 +3292,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             currentThreadId: routeRowKey,
             direction: traversalDirection,
           }),
+          true,
         );
         return;
       }
       if (jumpIndex === null) return;
-      navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
+      navigateToRowKey(orderedRowKeys[jumpIndex] ?? null, false);
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
     const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
@@ -3318,7 +3343,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
     if (scopedProjectRef) {
       if (isMobile) setOpenMobile(false);
-      void handleNewThread(scopedProjectRef);
+      void openNewThreadAsPicked(() => handleNewThread(scopedProjectRef)); // fork: chat tabs
       return;
     }
     if (
@@ -3917,7 +3942,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClickStable}
-                          onThreadActivate={navigateToThread}
+                          onThreadActivate={activateThreadStable} // fork: chat tabs
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}

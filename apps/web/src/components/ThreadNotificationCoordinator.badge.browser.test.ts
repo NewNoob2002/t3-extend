@@ -253,6 +253,7 @@ it.each(["hasPendingApprovals"] as const)(
     expect(state.navigate).toHaveBeenCalledWith({
       to: "/$environmentId/$threadId",
       params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+      state: { chatTabNew: true },
     });
     state.mode = "sound";
     app.changeSettings();
@@ -434,5 +435,6 @@ it("gives each Windows notification for a thread its own tag and closes the prev
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/$environmentId/$threadId",
     params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+    state: { chatTabNew: true },
   });
 });
