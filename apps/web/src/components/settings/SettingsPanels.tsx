@@ -612,6 +612,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
       ? [gt`Follow-up behavior`]
       : []),
+    ...(settings.chatTabOpenMode !== DEFAULT_UNIFIED_SETTINGS.chatTabOpenMode
+      ? [gt`Open conversations in`]
+      : []), // fork: chat tabs
     ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
       ? [gt`Open subagents and side chats in`]
       : []),
@@ -747,6 +750,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
+      chatTabOpenMode: DEFAULT_UNIFIED_SETTINGS.chatTabOpenMode, // fork: chat tabs
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
@@ -1419,6 +1423,52 @@ export function ChatSettingsPanel() {
                 </SelectItem>
                 <SelectItem value="steer">
                   <T>Steer</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+      </SettingsSection>
+
+      {/* fork: chat tabs */}
+      <SettingsSection id="chat-tabs" title={gt`Chat tabs`}>
+        <SettingsRow
+          {...setting("chat-tab-open-mode")}
+          description={gt`Where a conversation you pick in the sidebar, the command palette or with the thread keys opens. One that is already open in a tab is switched to. Middle-click, Alt-click and "Open in new tab" always open a new tab.`}
+          resetAction={
+            settings.chatTabOpenMode !== DEFAULT_UNIFIED_SETTINGS.chatTabOpenMode ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset where conversations open to default`}
+                onClick={() =>
+                  updateSettings({ chatTabOpenMode: DEFAULT_UNIFIED_SETTINGS.chatTabOpenMode })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.chatTabOpenMode}
+              onValueChange={(value) => {
+                if (value === "newTab" || value === "replace") {
+                  updateSettings({ chatTabOpenMode: value });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-auto min-w-0"
+                aria-label={gt`Open conversations in`}
+              >
+                <SelectValue>
+                  {settings.chatTabOpenMode === "newTab" ? gt`New tab` : gt`Replace current tab`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="newTab">
+                  <T>New tab</T>
+                </SelectItem>
+                <SelectItem value="replace">
+                  <T>Replace current tab</T>
                 </SelectItem>
               </SelectPopup>
             </Select>

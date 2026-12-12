@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ChatTabOpenMode } from "@t3tools/contracts";
 
 import type { DraftId } from "../composerDraftStore";
 import type { ThreadRouteTarget } from "../threadRoutes";
@@ -82,6 +82,13 @@ function addTab(data: ChatTabsData, target: ThreadRouteTarget): ChatTabsData {
   const tab: ChatTab = { id: tabId(seq), target };
   return { ...data, tabs: [...data.tabs, tab], activeId: tab.id, seq };
 }
+
+/**
+ * Whether a conversation the user picked (sidebar, palette, search, thread keys) opens as a new
+ * tab. `asked` is a gesture that always means a new tab (middle click, Alt click, the menu entry).
+ */
+export const pickOpensNewTab = (mode: ChatTabOpenMode, asked = false): boolean =>
+  asked || mode === "newTab";
 
 /**
  * The route moved to `target`. A conversation that is open is selected; a new one opens in a new

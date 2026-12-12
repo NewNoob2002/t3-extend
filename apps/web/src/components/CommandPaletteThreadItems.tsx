@@ -1,3 +1,4 @@
+import { chatTabPickState } from "../fork/chatTabsOpenMode"; // fork: chat tabs
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
@@ -226,9 +227,11 @@ export function useCommandPaletteThreadItems(input: {
         },
       });
     }
+    const state = chatTabPickState(); // fork: chat tabs
     await navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+      ...(state ? { state } : {}),
     });
   });
   const threadItems = useThreadActionItems({ activeThread, runThread });

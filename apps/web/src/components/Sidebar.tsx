@@ -97,6 +97,7 @@ import {
   type ReactNode,
 } from "react";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import { chatTabPickState } from "../fork/chatTabsOpenMode"; // fork: chat tabs
 
 import {
   isAtomCommandInterrupted,
@@ -1637,7 +1638,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const unsubscribeBlocked = onNavigationBlocked(router.history, (state) => {
       if (state.sidebarFileDropId === navigationId) settled.resolve();
     });
-    navigateToThread(threadRef, { sidebarFileDropId: navigationId }).catch(() => {
+    navigateToThread(threadRef, {
+      sidebarFileDropId: navigationId,
+      ...chatTabPickState(), // fork: chat tabs
+    }).catch(() => {
       if (queuedId !== null) clearPendingFileDrop(queuedId);
       settled.resolve();
     });
@@ -1651,7 +1655,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) {
       setOpenMobile(false);
     }
-    void router.navigate({ to: "/draft/$draftId", params: { draftId } });
+    const state = chatTabPickState(); // fork: chat tabs
+    void router.navigate({
+      to: "/draft/$draftId",
+      params: { draftId },
+      ...(state ? { state } : {}),
+    });
   };
 
   const clearThreadSearch = () => {
@@ -1668,7 +1677,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
     );
     const query = threadSearch.query;
-    navigateToThread(ref);
+    navigateToThread(ref, chatTabPickState()); // fork: chat tabs
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   };
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -1766,9 +1775,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    navigateToThread(threadRef);
+    navigateToThread(threadRef, chatTabPickState()); // fork: chat tabs
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
+  // fork: chat tabs. A row's activate follows the open-in setting; stable so rows stay memoized.
+  const activateThreadStable = useStableCallback((threadRef: ScopedThreadRef) =>
+    navigateToThread(threadRef, chatTabPickState()),
+  );
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
@@ -3252,7 +3265,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.stopPropagation();
         if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
         else if (targetThread)
-          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+          navigateToThread(
+            scopeThreadRef(targetThread.environmentId, targetThread.id),
+            chatTabPickState(), // fork: chat tabs
+          );
         return true;
       };
       // Traversal runs before a focused editor can consume the key. Jumps wait for the
@@ -3917,7 +3933,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClickStable}
-                          onThreadActivate={navigateToThread}
+                          onThreadActivate={activateThreadStable} // fork: chat tabs
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}

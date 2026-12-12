@@ -1,3 +1,4 @@
+import { chatTabPickState } from "../fork/chatTabsOpenMode"; // fork: chat tabs
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -1021,9 +1022,11 @@ function OpenCommandPaletteDialog(props: {
           clientSettings.sidebarThreadSortOrder,
         );
     if (latestThread) {
+      const state = chatTabPickState(); // fork: chat tabs
       await navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
+        ...(state ? { state } : {}),
       });
       return;
     }
@@ -2111,9 +2114,11 @@ function OpenCommandPaletteDialog(props: {
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
                 runThread: async (thread) => {
+                  const state = chatTabPickState(); // fork: chat tabs
                   await navigate({
                     to: "/$environmentId/$threadId",
                     params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+                    ...(state ? { state } : {}),
                   });
                 },
               },
@@ -2276,11 +2281,13 @@ function OpenCommandPaletteDialog(props: {
         clientSettings.sidebarThreadSortOrder,
       );
       if (latestThread && latestThread.settledOverride !== "settled") {
+        const state = chatTabPickState(); // fork: chat tabs
         await navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(
             scopeThreadRef(latestThread.environmentId, latestThread.id),
           ),
+          ...(state ? { state } : {}),
         });
       } else {
         const navigationResult = await settlePromise(() =>

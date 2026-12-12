@@ -415,6 +415,13 @@ export const SideThreadOpenTarget = Schema.Literals(["panel", "main"]);
 export type SideThreadOpenTarget = typeof SideThreadOpenTarget.Type;
 const DEFAULT_SIDE_THREAD_OPEN_TARGET: SideThreadOpenTarget = "panel";
 /**
+ * fork: chat tabs. Where a conversation the user picks in the sidebar, the palette or by key opens:
+ * in a tab of its own, or in the place of the current tab.
+ */
+export const ChatTabOpenMode = Schema.Literals(["newTab", "replace"]);
+export type ChatTabOpenMode = typeof ChatTabOpenMode.Type;
+const DEFAULT_CHAT_TAB_OPEN_MODE: ChatTabOpenMode = "newTab";
+/**
  * What the address bar searches with when the input is not an address.
  * "custom" uses `browserCustomSearchUrl`, a template with `%s` for the query.
  */
@@ -636,6 +643,9 @@ export const ClientSettingsSchema = Schema.Struct({
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
+  chatTabOpenMode: ChatTabOpenMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_TAB_OPEN_MODE)),
+  ), // fork: chat tabs
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))), // fork: group by project by default
@@ -2669,6 +2679,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
+  chatTabOpenMode: Schema.optionalKey(ChatTabOpenMode), // fork: chat tabs
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),

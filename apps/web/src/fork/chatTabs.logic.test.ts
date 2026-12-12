@@ -6,6 +6,7 @@ import {
   DEFAULT_EDGES,
   EMPTY_TABS,
   followRoute,
+  pickOpensNewTab,
   planTiles,
   rowsAreAdjustable,
   tileLimits,
@@ -38,6 +39,32 @@ describe("chat tabs", () => {
     data = followRoute(data, thread("b"), true);
     expect(titles(data)).toEqual(["b", "c"]);
     expect(data.activeId).toBe(before);
+  });
+
+  it("opens a picked conversation by the setting, and a gesture for a new tab wins over replace", () => {
+    expect(pickOpensNewTab("newTab")).toBe(true);
+    expect(pickOpensNewTab("replace")).toBe(false);
+    expect(pickOpensNewTab("replace", true)).toBe(true);
+  });
+
+  it("switches to a conversation that is open in either setting, and keeps 13 tabs open", () => {
+    for (const mode of ["newTab", "replace"] as const) {
+      const ids = Array.from({ length: 13 }, (_, i) => `t${i}`);
+      let data = open(...ids);
+      data = followRoute(data, thread("t3"), pickOpensNewTab(mode));
+      expect(titles(data)).toEqual(ids);
+      expect(data.tabs.find((tab) => tab.id === data.activeId)?.target).toEqual(thread("t3"));
+    }
+  });
+
+  it("puts a picked conversation in a tab of its own or in the current tab's place", () => {
+    const base = followRoute(open("a", "b"), thread("a"), false);
+    expect(titles(followRoute(base, thread("c"), pickOpensNewTab("newTab")))).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(titles(followRoute(base, thread("c"), pickOpensNewTab("replace")))).toEqual(["c", "b"]);
   });
 
   it("keeps a replaced tab's id so its view is not remounted", () => {
