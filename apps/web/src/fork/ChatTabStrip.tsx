@@ -2,8 +2,11 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { closestCenter, type DragEndEvent } from "@dnd-kit/core";
+import { restrictToHorizontalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
+import { SortableContext, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { LayoutGridIcon, PlusIcon, XIcon } from "lucide-react";
-import { use, useEffect, useRef, type MouseEvent } from "react";
+import { use, useEffect, useRef, type CSSProperties, type MouseEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -12,14 +15,17 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
 import { useQuietThreadShell } from "../state/entities";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { navigateToTabTarget } from "./chatTabsNavigation";
 import { openInNewChatTab } from "./chatTabsNewThread";
 import { ChatTabsPaneContext } from "./chatTabsPane";
+import { useChatTabDrag } from "./chatTabsDrag";
+import { TranslatedDndContext } from "./TranslatedDndContext";
 import { ChatTabStatus } from "./ChatTileStatus";
 import { useChatTabsStore } from "./chatTabsStore";
 import type { ChatTab } from "./chatTabs.logic";
 
-function useTabTitle(tab: ChatTab, threadRef: ScopedThreadRef | null): string {
+export function useTabTitle(tab: ChatTab, threadRef: ScopedThreadRef | null): string {
   const gt = useGT();
   const shell = useQuietThreadShell(threadRef);
   if (shell !== null) return shell.title;
@@ -33,6 +39,12 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
   const threadRef = tab.target.kind === "server" ? tab.target.threadRef : null;
   const title = useTabTitle(tab, threadRef);
   const element = useRef<HTMLDivElement | null>(null);
+  // Only the pointer starts a drag: Space and Enter already click the tab's own button.
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: tab.id });
+  const setRefs = (node: HTMLDivElement | null) => {
+    element.current = node;
+    setNodeRef(node);
+  };
 
   // The tab list scrolls sideways when the tabs do not fit; the open tab must not end up outside it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the tab list, which is outside React
@@ -58,14 +70,18 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
 
   return (
     <div
-      ref={element}
+      ref={setRefs}
       role="tab"
       aria-selected={active}
       data-chat-tab={tab.id}
+      data-chat-tab-dragging={isDragging ? "" : undefined}
       onClick={open}
       onAuxClick={onAuxClick}
+      {...listeners}
+      style={tabDragStyle(transform, transition)}
       className={cn(
         "group/tab relative flex h-7 min-w-0 max-w-48 shrink-0 items-center rounded-md border border-transparent text-xs",
+        isDragging && "z-10 cursor-grabbing opacity-80 shadow-md",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -99,6 +115,15 @@ function ChatTabItem(props: { readonly tab: ChatTab; readonly active: boolean })
   );
 }
 
+/** The sorting transform, as a plain translate: tabs never scale or tilt while they move aside. */
+function tabDragStyle(
+  transform: { readonly x: number; readonly y: number } | null,
+  transition: string | undefined,
+): CSSProperties | undefined {
+  if (transform === null) return undefined;
+  return { transform: `translate3d(${Math.round(transform.x)}px, 0, 0)`, transition };
+}
+
 const COMPOSER_INPUT = '[data-workspace-area="composer"] [contenteditable="true"]';
 
 /** Puts the cursor in the current conversation's message box, in its pane when tiled. */
@@ -110,10 +135,40 @@ function focusCurrentComposer() {
   input?.focus();
 }
 
-function ChatTabStripBar() {
+/**
+ * The 6rem the floating panel toggles take at the window's top-right. Whatever shares their row
+ * keeps clear of it: the strip's last button as a margin, the chat header as padding. Written out
+ * in full so Tailwind finds the classes; change both together.
+ */
+export const PANEL_TOGGLES_CLEARANCE = { margin: "mr-24", padding: "pr-24" } as const;
+
+/** What the strip leaves clear at the window's top-right, which the chat header used to. */
+export interface ChatTabStripProps {
+  /**
+   * The panel toggles float at the window's top-right and used to sit in the header's row; the
+   * header kept clear of them with right padding, and the strip does now. False while the right
+   * panel is open inline, which is where they sit then.
+   */
+  readonly clearPanelControls: boolean;
+  /** Windows draws its window controls over the top-right of the content; the strip keeps clear of them. */
+  readonly reserveControlInset: boolean;
+}
+
+function ChatTabStripBar(props: ChatTabStripProps) {
   const gt = useGT();
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
+  const ids = tabs.map((tab) => tab.id);
+  const { sensors, accessibility } = useChatTabDrag(
+    (id) =>
+      document.querySelector(`[data-chat-tab="${CSS.escape(String(id))}"] [data-chat-tab-title]`)
+        ?.textContent ?? "",
+  );
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over === null || over.id === active.id) return;
+    const to = ids.indexOf(String(over.id));
+    if (to !== -1) useChatTabsStore.getState().moveTab(String(active.id), to);
+  };
   const { activeThread, activeDraftThread, defaultProjectRef, handleNewThread, routeDraftId } =
     useHandleNewThread();
 
@@ -141,9 +196,14 @@ function ChatTabStripBar() {
       role="tablist"
       data-chat-tab-strip
       className={cn(
-        "flex h-9 shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-        // The window's title bar is the chat header above; the strip's empty space drags it too.
+        "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+        // The same padding animation as the header below, so both follow the sidebar together.
+        "[[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+        // The strip is the top row, so it clears the sidebar trigger and the macOS traffic lights.
+        COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+        // fork: it is also the window's title bar: its empty space drags the window.
         isElectron && "drag-region",
+        props.reserveControlInset && "wco:pr-(--workspace-native-controls-inset)",
       )}
     >
       <div
@@ -152,9 +212,22 @@ function ChatTabStripBar() {
         data-drag-region-clipped-no-drag=""
         className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
       >
-        {tabs.map((tab) => (
-          <ChatTabItem key={tab.id} tab={tab} active={tab.id === activeId} />
-        ))}
+        <TranslatedDndContext
+          accessibility={accessibility}
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          // Off: the tab being dragged is held inside the list, so at an edge the list would scroll
+          // by itself and the drop would land on a tab the pointer never passed. Scroll first, then drag.
+          autoScroll={false}
+          modifiers={[restrictToHorizontalAxis, restrictToParentElement]}
+          onDragEnd={onDragEnd}
+        >
+          <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+            {tabs.map((tab) => (
+              <ChatTabItem key={tab.id} tab={tab} active={tab.id === activeId} />
+            ))}
+          </SortableContext>
+        </TranslatedDndContext>
       </div>
       <SharedTooltipTrigger
         render={
@@ -175,7 +248,10 @@ function ChatTabStripBar() {
       <Button
         variant="ghost-muted"
         size="xs"
-        className="ml-auto [-webkit-app-region:no-drag]"
+        className={cn(
+          "ml-auto [-webkit-app-region:no-drag]",
+          props.clearPanelControls && PANEL_TOGGLES_CLEARANCE.margin,
+        )}
         onClick={toggleTiled}
       >
         <LayoutGridIcon />
@@ -185,13 +261,20 @@ function ChatTabStripBar() {
   );
 }
 
-/**
- * The open conversations as tabs, under the chat header. A lone conversation shows no strip, so
- * the chat looks as it always did, and a tiled view has none: each pane has its own header.
- */
-export function ChatTabStrip() {
+/** Whether the strip is drawn here: two or more conversations, and not inside a tiled pane. */
+export function useChatTabStripShown(): boolean {
   const inPane = use(ChatTabsPaneContext);
   const tabCount = useChatTabsStore((state) => state.tabs.length);
-  if (inPane !== null || tabCount < 2) return null;
-  return <ChatTabStripBar />;
+  return inPane === null && tabCount >= 2;
+}
+
+/**
+ * The open conversations as tabs, above the chat header like a browser's tab strip, so the header
+ * below it shows the details of the current tab. A lone conversation shows no strip, so the chat
+ * looks as it always did, and a tiled view has none: each pane has its own header.
+ */
+export function ChatTabStrip(props: ChatTabStripProps) {
+  const shown = useChatTabStripShown();
+  if (!shown) return null;
+  return <ChatTabStripBar {...props} />;
 }

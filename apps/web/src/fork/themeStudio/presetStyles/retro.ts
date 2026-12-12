@@ -141,7 +141,7 @@ const CSS = `:root {
 .messages-timeline-scroll::-webkit-scrollbar-thumb { background: var(--t3x-w-face); box-shadow: var(--t3x-w-raised); }
 svg.lucide { stroke-width: 1.75; stroke-linecap: square; stroke-linejoin: miter; }
 
-/* Chat tabs and tiled panes: Windows 9x tab strip (the open tab is taller and joins the page), title bars blue when the pane is current and grey when not, and a navy frame on the current pane. */
+/* Chat tabs and tiled panes: Windows 9x tab strip above the window title bar (the open tab is taller), title bars blue when the pane is current and grey when not, and a navy frame on the current pane. */
 [data-chat-tab-strip] {
   align-items: flex-end !important;
  

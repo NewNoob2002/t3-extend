@@ -1,19 +1,34 @@
+import {
+  DragOverlay,
+  pointerWithin,
+  useDndContext,
+  useDraggable,
+  useDroppable,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { snapCenterToCursor } from "@dnd-kit/modifiers";
 import { useGT } from "gt-react";
 
 import "./chatTiles.css";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import {
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type PointerEvent,
+  type Ref,
 } from "react";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { SidebarInset } from "../components/ui/sidebar";
 import { observeResize } from "../lib/observeResize";
+import { cn } from "../lib/utils";
+import { useChatTabDrag } from "./chatTabsDrag";
+import { TranslatedDndContext } from "./TranslatedDndContext";
+import { useTabTitle } from "./ChatTabStrip";
 import { RightPanelSplitDivider } from "./RightPanelSplitDivider";
 import {
   DEFAULT_EDGES,
@@ -47,6 +62,64 @@ function activatePane(router: AnyRouter, tabId: string) {
   if (target !== null) void navigateToTabTarget(router, target);
 }
 
+interface TileDragHandle {
+  readonly start: (event: PointerEvent) => void;
+}
+
+/**
+ * Makes a pane something to drag and drop on. It is its own component so the drag's per-move
+ * updates re-render this empty overlay and not the chat inside the pane. The pane's title row
+ * starts the drag through `handle`.
+ */
+function TileDragLayer(props: { readonly id: string; readonly handle: Ref<TileDragHandle> }) {
+  const { id } = props;
+  const { setNodeRef: setDragRef, listeners, isDragging } = useDraggable({ id });
+  const { setNodeRef: setDropRef, isOver, active } = useDroppable({ id });
+  useImperativeHandle(
+    props.handle,
+    () => ({ start: (event) => listeners?.onPointerDown?.(event) }),
+    [listeners],
+  );
+  const setRefs = (node: HTMLDivElement | null) => {
+    setDragRef(node);
+    setDropRef(node);
+  };
+  const target = isOver && active !== null && active.id !== id;
+  return (
+    <div
+      ref={setRefs}
+      aria-hidden
+      data-chat-tile-drag-layer=""
+      data-chat-tile-drop-target={target ? "" : undefined}
+      className={cn(
+        "pointer-events-none absolute inset-0 z-20",
+        isDragging && "bg-background/60",
+        target && "bg-primary/10 ring-2 ring-inset ring-primary/60",
+      )}
+    />
+  );
+}
+
+/** What follows the pointer while a pane is dragged: its title, like a tab. */
+function TileDragChip(props: { readonly tabs: ReadonlyMap<string, ChatTab> }) {
+  const { active } = useDndContext();
+  const tab = active === null ? undefined : props.tabs.get(String(active.id));
+  return tab === undefined ? null : <TileDragChipTitle tab={tab} />;
+}
+
+function TileDragChipTitle(props: { readonly tab: ChatTab }) {
+  const { tab } = props;
+  const title = useTabTitle(tab, tab.target.kind === "server" ? tab.target.threadRef : null);
+  return (
+    <div
+      data-chat-tile-drag-chip=""
+      className="flex h-6 max-w-48 items-center rounded-md bg-accent px-2 text-xs text-foreground shadow-md ring-1 ring-border"
+    >
+      <span className="truncate">{title}</span>
+    </div>
+  );
+}
+
 function TilePane(props: {
   readonly tab: ChatTab;
   readonly active: boolean;
@@ -61,6 +134,17 @@ function TilePane(props: {
   // mount would own. Only the current pane uses it; the others keep a handle of their own.
   const sharedComposer = useComposerHandleContext();
   const ownComposer = useRef<ChatComposerHandle | null>(null);
+  const dragHandle = useRef<TileDragHandle | null>(null);
+  const startDrag = (event: PointerEvent) => {
+    // A press in the title row's rename field selects text; it must not pick the pane up.
+    if (
+      event.target instanceof Element &&
+      event.target.closest("input, textarea, [contenteditable]")
+    ) {
+      return;
+    }
+    dragHandle.current?.start(event);
+  };
 
   // Only a click makes a pane current. Focus moves for other reasons (a composer taking it after
   // a send, a dialog giving it back) and must not change which conversation is current.
@@ -84,7 +168,7 @@ function TilePane(props: {
       style={{ ...props.style, ["--workspace-topbar-height" as string]: PANE_HEADER_HEIGHT }}
       onPointerDownCapture={activate}
     >
-      <ChatTabsPaneContext value={{ active, corner, restore, close }}>
+      <ChatTabsPaneContext value={{ active, corner, restore, close, startDrag }}>
         <ComposerHandleContext value={active ? sharedComposer : ownComposer}>
           <ThreadRouteView
             target={tab.target}
@@ -94,6 +178,7 @@ function TilePane(props: {
           />
         </ComposerHandleContext>
       </ChatTabsPaneContext>
+      <TileDragLayer id={tab.id} handle={dragHandle} />
       {active ? (
         <span
           aria-hidden
@@ -119,6 +204,17 @@ export function ChatTilesView(props: { readonly background: boolean; readonly pe
   const gridRef = useRef<HTMLDivElement | null>(null);
   // How many columns and rows fit; wide until measured, so the first paint is not a single column.
   const [limits, setLimits] = useState({ columns: 4, rows: 3 });
+
+  const { sensors, accessibility } = useChatTabDrag(
+    (id) =>
+      document
+        .querySelector(`[data-chat-tile="${CSS.escape(String(id))}"] [data-chat-header] h2`)
+        ?.textContent?.trim() ?? "",
+  );
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over === null || over.id === active.id) return;
+    useChatTabsStore.getState().swapTiles(String(active.id), String(over.id));
+  };
 
   const router = useRouter();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the right panel's sheet covers every pane, so a press on its backdrop is passed to the pane underneath
@@ -199,89 +295,105 @@ export function ChatTilesView(props: { readonly background: boolean; readonly pe
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={props.background && !props.peeking}
     >
-      <div
-        ref={areaRef}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
-        data-chat-tiles
+      <TranslatedDndContext
+        accessibility={accessibility}
+        sensors={sensors}
+        collisionDetection={pointerWithin}
+        onDragEnd={onDragEnd}
       >
         <div
-          ref={gridRef}
-          className="relative h-full"
-          style={{ ...variables, minHeight: adjustable ? undefined : plan.rows * TILE_MIN_HEIGHT }}
-          data-chat-tiles-grid
+          ref={areaRef}
+          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+          data-chat-tiles
         >
           <div
-            className="absolute inset-0 grid"
+            ref={gridRef}
+            className="relative h-full"
             style={{
-              gridTemplateColumns: tileGridColumns(plan.columns),
-              gridTemplateRows: tileGridRows(plan.rows, adjustable),
+              ...variables,
+              minHeight: adjustable ? undefined : plan.rows * TILE_MIN_HEIGHT,
             }}
+            data-chat-tiles-grid
           >
-            {visible.map((id, index) => {
-              const tab = byId.get(id);
-              const cell = plan.cells[index];
-              if (!tab || !cell) return null;
-              return (
-                <TilePane
-                  key={id}
-                  tab={tab}
-                  active={id === activeId}
-                  background={props.background}
-                  peeking={props.peeking}
-                  corner={{
-                    start: cell.row === 0 && cell.column === 0,
-                    end: cell.row === 0 && cell.column + cell.span === plan.columns,
-                  }}
-                  style={{
-                    gridRow: cell.row + 1,
-                    gridColumn: `${cell.column + 1} / span ${cell.span}`,
-                  }}
-                />
-              );
-            })}
-          </div>
-          {Array.from({ length: plan.rows }, (_, row) =>
-            columnEdges.map((ratio, i) =>
-              startsAt(row, i + 1) ? (
-                <RightPanelSplitDivider
-                  key={`${tileColumnVariable(i + 1)}${tileRowVariable(row)}`}
-                  orientation="vertical"
-                  container={() => gridRef.current}
-                  ratioVariable={tileColumnVariable(i + 1)}
-                  ratio={ratio}
-                  neighbors={[columnEdges[i - 1] ?? 0, columnEdges[i + 1] ?? 1]}
-                  minSide={TILE_MIN_WIDTH}
-                  label={columnLabel}
-                  style={{ left: `calc(var(${tileColumnVariable(i + 1)}) * 100%)`, ...bandOf(row) }}
-                  onCommit={(next) =>
-                    commitColumns(columnEdges.map((edge, j) => (j === i ? next : edge)))
-                  }
-                  onReset={() => commitColumns(DEFAULT_EDGES.columns[columnKey])}
-                />
-              ) : null,
-            ),
-          )}
-          {rowEdges.map((ratio, i) => (
-            <RightPanelSplitDivider
-              key={tileRowVariable(i + 1)}
-              orientation="horizontal"
-              container={() => gridRef.current}
-              ratioVariable={tileRowVariable(i + 1)}
-              ratio={ratio}
-              neighbors={[rowEdges[i - 1] ?? 0, rowEdges[i + 1] ?? 1]}
-              minSide={TILE_MIN_HEIGHT}
-              label={columnLabel}
+            <div
+              className="absolute inset-0 grid"
               style={{
-                top: `calc(var(${tileRowVariable(i + 1)}) * 100%)`,
-                left: "0",
-                width: "100%",
+                gridTemplateColumns: tileGridColumns(plan.columns),
+                gridTemplateRows: tileGridRows(plan.rows, adjustable),
               }}
-              onCommit={(next) => commitRows(rowEdges.map((edge, j) => (j === i ? next : edge)))}
-              onReset={() => commitRows(DEFAULT_EDGES.rows[rowKey])}
-            />
-          ))}
+            >
+              {visible.map((id, index) => {
+                const tab = byId.get(id);
+                const cell = plan.cells[index];
+                if (!tab || !cell) return null;
+                return (
+                  <TilePane
+                    key={id}
+                    tab={tab}
+                    active={id === activeId}
+                    background={props.background}
+                    peeking={props.peeking}
+                    corner={{
+                      start: cell.row === 0 && cell.column === 0,
+                      end: cell.row === 0 && cell.column + cell.span === plan.columns,
+                    }}
+                    style={{
+                      gridRow: cell.row + 1,
+                      gridColumn: `${cell.column + 1} / span ${cell.span}`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+            {Array.from({ length: plan.rows }, (_, row) =>
+              columnEdges.map((ratio, i) =>
+                startsAt(row, i + 1) ? (
+                  <RightPanelSplitDivider
+                    key={`${tileColumnVariable(i + 1)}${tileRowVariable(row)}`}
+                    orientation="vertical"
+                    container={() => gridRef.current}
+                    ratioVariable={tileColumnVariable(i + 1)}
+                    ratio={ratio}
+                    neighbors={[columnEdges[i - 1] ?? 0, columnEdges[i + 1] ?? 1]}
+                    minSide={TILE_MIN_WIDTH}
+                    label={columnLabel}
+                    style={{
+                      left: `calc(var(${tileColumnVariable(i + 1)}) * 100%)`,
+                      ...bandOf(row),
+                    }}
+                    onCommit={(next) =>
+                      commitColumns(columnEdges.map((edge, j) => (j === i ? next : edge)))
+                    }
+                    onReset={() => commitColumns(DEFAULT_EDGES.columns[columnKey])}
+                  />
+                ) : null,
+              ),
+            )}
+            {rowEdges.map((ratio, i) => (
+              <RightPanelSplitDivider
+                key={tileRowVariable(i + 1)}
+                orientation="horizontal"
+                container={() => gridRef.current}
+                ratioVariable={tileRowVariable(i + 1)}
+                ratio={ratio}
+                neighbors={[rowEdges[i - 1] ?? 0, rowEdges[i + 1] ?? 1]}
+                minSide={TILE_MIN_HEIGHT}
+                label={columnLabel}
+                style={{
+                  top: `calc(var(${tileRowVariable(i + 1)}) * 100%)`,
+                  left: "0",
+                  width: "100%",
+                }}
+                onCommit={(next) => commitRows(rowEdges.map((edge, j) => (j === i ? next : edge)))}
+                onReset={() => commitRows(DEFAULT_EDGES.rows[rowKey])}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+        <DragOverlay dropAnimation={null} modifiers={[snapCenterToCursor]}>
+          <TileDragChip tabs={byId} />
+        </DragOverlay>
+      </TranslatedDndContext>
     </SidebarInset>
   );
 }

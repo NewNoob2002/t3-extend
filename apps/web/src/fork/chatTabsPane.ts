@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, type PointerEvent } from "react";
 
 export interface ChatTabsPane {
   /** The pane holding the current conversation; only it answers shortcuts and shows the panel controls. */
@@ -7,6 +7,8 @@ export interface ChatTabsPane {
   readonly corner: { readonly start: boolean; readonly end: boolean };
   readonly restore: () => void;
   readonly close: () => void;
+  /** Press on the pane's title row: moves the pane once the pointer has travelled far enough. */
+  readonly startDrag: (event: PointerEvent) => void;
 }
 
 /** Set inside a tiled pane, whose tabs are drawn once above all panes instead of in each chat. */
