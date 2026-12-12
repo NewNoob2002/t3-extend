@@ -82,6 +82,8 @@ svg.lucide { stroke-width: 2.5; stroke-linecap: square; stroke-linejoin: miter; 
 [data-chat-tab] { border: 2px solid #000; border-radius: 0; background: ${fill("#fff")}; }
 [data-chat-tab]:hover { background: ${fill("var(--t3x-mint)")}; }
 [data-chat-tab][aria-selected="true"] { background: ${fill("var(--t3x-pink)")}; box-shadow: inset -3px -3px 0 #000; }
+/* The status icon keeps its color; on the pink tab it sits on white so it reads at 3:1 or better. */
+[data-chat-tab][aria-selected="true"] [data-chat-tab-status] [role="img"] { background: #fff; border-radius: 50%; box-shadow: 0 0 0 1px #fff; }
 [data-chat-tile][data-chat-tile-active="true"] [data-chat-header] { background-color: var(--t3x-yellow); }
 [data-chat-tile][data-chat-tile-active="false"] [data-chat-header] { background-color: #fff; }
 [data-chat-tile-ring] { inset: 2px; z-index: 30; box-shadow: inset 0 0 0 3px #000; }
