@@ -218,8 +218,8 @@ Play. Copy it to the phone and open it, or run `adb install -r <apk>` from a
 computer. It installs beside the official T3 Code app instead of replacing it.
 The phone connects to a server on another machine. Follow [remote
 access](./remote-access.md) to link it through [your own
-server](./remote-access.md#your-own-server) or a pairing URL. There is no iOS
-release; to use T3 Extend on an iPhone, [build it
+server](./remote-access.md#your-own-server) or a pairing URL. There is no public iOS
+release. To use T3 Extend on an iPhone, [build it
 yourself](#ios-build-it-yourself).
 
 If the app crashes during launch, open Settings → Diagnostics on the next launch
@@ -230,10 +230,10 @@ before sharing.
 
 ### iOS: build it yourself
 
-T3 Extend has no iOS release, on the App Store, TestFlight, or anywhere else, and
-there is no hosted service behind the app. You build it on your own Mac and sign
-it with your own Apple account. Whether the project will ever publish an iOS
-build of its own is undecided.
+T3 Extend is available on TestFlight only to invited internal testers. There is
+no public TestFlight link or App Store release. Without an invitation, build
+the app on your Mac and sign it with your own Apple account. The app connects
+to your own server.
 
 You need:
 
