@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 // an upstream merge. Values the fork uses live in packages/shared/src/forkIdentity.ts.
 const OFFICIAL_IDENTITY: ReadonlyArray<RegExp> = [
   /com\.t3tools\.t3code/u,
+  /\b6787819824\b/u, // fork: official App Store Connect app
   /\bt3code-v2\b/u,
   /\bt3code-dev\b/u,
   /\bt3code-preview\b/u,
@@ -42,6 +43,7 @@ const ROOTS = [
   "apps/mobile/src",
   "apps/mobile/scripts",
   "apps/mobile/app.config.ts",
+  "apps/mobile/eas.json",
   "apps/mobile/package.json",
   "packages",
   "scripts",
