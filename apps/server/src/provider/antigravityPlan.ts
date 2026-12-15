@@ -23,8 +23,8 @@ const KNOWN_TIERS = new Map([
   ["standard-tier", "Standard"],
   ["enterprise-tier", "Enterprise"],
   ["g1-pro-tier", "Pro"],
-  ["g1-ultra-lite-tier", "Ultra 5x"],
-  ["g1-ultra-tier", "Ultra 20x"],
+  ["g1-ultra-lite-tier", "Ultra Lite"],
+  ["g1-ultra-tier", "Ultra"],
 ]);
 const MAX_LENGTH = 24;
 
@@ -41,14 +41,20 @@ const titleCase = (words: string) =>
 const usable = (label: string | undefined) =>
   label !== undefined && label !== "" && label.length <= MAX_LENGTH ? label : undefined;
 
+export function ultraPlanLabel(name: string | undefined) {
+  if (!name) return undefined;
+  const ultra = name.replace("×", "x").match(/^ultra[\s(-]+(lite|5x|20x)\b/iu);
+  if (ultra) return ultra[1]?.toLowerCase() === "20x" ? "Ultra" : "Ultra Lite";
+  return undefined;
+}
+
 function tierLabel(tier: typeof Tier.Type): string | undefined {
   const id = tier.id?.trim().toLowerCase().replaceAll("_", "-") || undefined;
   const known = id === undefined ? undefined : KNOWN_TIERS.get(id);
   // "Google AI Plus" is a Plus plan: the brand in front of it only takes room on a badge.
   const name = tier.name?.trim().replace(/^google(?:\s+ai)?\s+/iu, "");
-  const ultra = name?.replace("×", "x").match(/^ultra[\s(-]+(lite|5x|20x)\b/iu);
-  if (ultra) return ultra[1]?.toLowerCase() === "20x" ? "Ultra 20x" : "Ultra 5x";
   return (
+    ultraPlanLabel(name) ??
     known ??
     usable(name) ??
     (id === undefined

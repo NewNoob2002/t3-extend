@@ -2753,7 +2753,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         // The account in use carries the tier its session reported; the others have none until one of them is in use.
         // The tier travels once, on the account, not again inside any reading, and Google is never asked for it.
         expect(before.usageLimits?.plan).toBeUndefined();
-        expect(before.auth.accounts?.find((account) => account.current)?.plan).toBe("Ultra 5x");
+        expect(before.auth.accounts?.find((account) => account.current)?.plan).toBe("Ultra Lite");
         expect(
           before.auth.accounts
             ?.filter((account) => !account.current)

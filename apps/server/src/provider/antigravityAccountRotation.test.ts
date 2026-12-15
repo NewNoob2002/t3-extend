@@ -432,15 +432,16 @@ describe("the accounts a snapshot lists", () => {
           planCheckedAt: "2026-11-28T10:00:00.000Z",
         }),
       );
-      yield* pool.recordSession(current!.id, "Ultra");
+      yield* pool.recordSession(current!.id, "Ultra 20x");
       const planOf = (listed: ReadonlyArray<ServerProviderAccount>, id: string) =>
         listed.find((account) => account.id === id)?.plan;
       const now = yield* antigravityServerAccounts(pool, { readUsageLimits: true });
       expect(planOf(now, current!.id)).toBe("Ultra");
       expect(planOf(now, other!.id)).toBeUndefined();
+      yield* pool.recordSession(current!.id, "Ultra 5x");
       // A session asks nothing of anyone for it, so quota reading off lists it too.
       const off = yield* antigravityServerAccounts(pool, { readUsageLimits: false });
-      expect(planOf(off, current!.id)).toBe("Ultra");
+      expect(planOf(off, current!.id)).toBe("Ultra Lite");
       yield* TestClock.adjust(8 * 24 * 60 * 60_000);
       const later = yield* antigravityServerAccounts(pool, { readUsageLimits: false });
       expect(planOf(later, current!.id)).toBeUndefined();

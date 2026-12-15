@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 
 import { withoutPlan, type AntigravityAccountPool } from "./antigravityAccountPool.ts";
 import { antigravityNotice } from "./antigravityNotices.ts";
-import { PLAN_SHOWN_FOR_MS } from "./antigravityPlan.ts";
+import { PLAN_SHOWN_FOR_MS, ultraPlanLabel } from "./antigravityPlan.ts";
 
 // fork: what a thread says when a usage limit moves it to another saved account.
 
@@ -68,7 +68,9 @@ export const antigravityServerAccounts = Effect.fn("AntigravityAccount.serverAcc
         ? account.plan
         : fromReading;
     const plan =
-      seen !== undefined && now - seen.checkedAt <= PLAN_SHOWN_FOR_MS ? seen.plan : undefined;
+      seen !== undefined && now - seen.checkedAt <= PLAN_SHOWN_FOR_MS
+        ? (ultraPlanLabel(seen.plan) ?? seen.plan)
+        : undefined;
     return {
       id: account.id,
       ...(account.email === null ? {} : { email: account.email }),

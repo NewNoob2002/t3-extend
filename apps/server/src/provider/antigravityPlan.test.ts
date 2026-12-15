@@ -19,15 +19,15 @@ describe("antigravityPlanOfSessionMeta", () => {
     expect(
       antigravityPlanOfSessionMeta(meta({ id: "free-tier", name: "Gemini Code Assist" })),
     ).toBe("Free");
-    expect(antigravityPlanOfSessionMeta(meta({ id: "g1-ultra-tier" }))).toBe("Ultra 20x");
-    expect(antigravityPlanOfSessionMeta(meta({ name: "Google AI Ultra 20×" }))).toBe("Ultra 20x");
+    expect(antigravityPlanOfSessionMeta(meta({ id: "g1-ultra-tier" }))).toBe("Ultra");
+    expect(antigravityPlanOfSessionMeta(meta({ name: "Google AI Ultra 20×" }))).toBe("Ultra");
     for (const tier of [
       { id: "g1-ultra-lite-tier", name: "Google AI Ultra" },
       { id: "G1_ULTRA_LITE_TIER" },
       { id: "g1-ultra-tier", name: "Google AI Ultra Lite" },
       { name: "Google AI Ultra (5x)" },
     ]) {
-      expect(antigravityPlanOfSessionMeta(meta(tier))).toBe("Ultra 5x");
+      expect(antigravityPlanOfSessionMeta(meta(tier))).toBe("Ultra Lite");
     }
     expect(antigravityPlanOfSessionMeta(meta({ name: "Google AI Ultra" }))).toBe("Ultra");
   });
