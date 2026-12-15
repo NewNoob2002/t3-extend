@@ -10,7 +10,7 @@ export function PlanBadge({ plan }: { readonly plan: string | null | undefined }
   return (
     <Badge
       size="sm"
-      variant="outline"
+      variant={plan === "Ultra Lite" ? "info" : plan === "Ultra" ? "gold" : "outline"}
       className="max-w-24 min-w-0 justify-start overflow-hidden"
       title={gt`Subscription plan: ${{ plan }}`}
     >

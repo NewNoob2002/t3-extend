@@ -312,7 +312,7 @@ function AccountRow(props: {
       data-solid-surface={isDragging ? "" : undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "flex min-w-0 items-center gap-2 py-2 text-sm",
+        "flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm",
         isDragging && "relative z-10 rounded-lg bg-background px-2 shadow-md",
       )}
     >
@@ -332,30 +332,32 @@ function AccountRow(props: {
       >
         <GripVerticalIcon className="size-3.5" />
       </span>
-      <div className="min-w-0 flex-1">{props.children}</div>
-      <span className="flex items-center gap-0.5">
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost-muted"
-          disabled={disabled || props.position === 1}
-          aria-label={t("Move {name} up", { name })}
-          onClick={() => props.onMove(-1)}
-        >
-          <ArrowUpIcon />
-        </Button>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost-muted"
-          disabled={disabled || props.position === props.count}
-          aria-label={t("Move {name} down", { name })}
-          onClick={() => props.onMove(1)}
-        >
-          <ArrowDownIcon />
-        </Button>
-      </span>
-      {props.actions}
+      <div className="min-w-0 flex-[1_1_14rem]">{props.children}</div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <span className="flex items-center gap-0.5">
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            disabled={disabled || props.position === 1}
+            aria-label={t("Move {name} up", { name })}
+            onClick={() => props.onMove(-1)}
+          >
+            <ArrowUpIcon />
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            disabled={disabled || props.position === props.count}
+            aria-label={t("Move {name} down", { name })}
+            onClick={() => props.onMove(1)}
+          >
+            <ArrowDownIcon />
+          </Button>
+        </span>
+        {props.actions}
+      </div>
     </li>
   );
 }

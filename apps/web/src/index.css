@@ -267,6 +267,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-diff-addition-foreground: var(--diff-addition-foreground);
   --color-diff-deletion-foreground: var(--diff-deletion-foreground);
   --color-info-foreground: var(--info-foreground);
+  /* fork: Antigravity Ultra */
+  --color-gold: light-dark(var(--color-yellow-200), var(--color-yellow-400));
+  --color-gold-foreground: light-dark(var(--color-yellow-950), var(--color-yellow-300));
   --color-info: var(--info);
   --color-guest: var(--guest);
   --color-guest-foreground: var(--guest-foreground);
