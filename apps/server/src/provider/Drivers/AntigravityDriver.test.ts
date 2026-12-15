@@ -2742,7 +2742,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           account: "signed-out",
           pooledAccounts: ["a@example.com", "b@example.com", "c@example.com"],
           config: { readUsageLimits: true },
-          sessionTier: { id: "g1-ultra-tier", name: "Google AI Ultra" },
+          sessionTier: { id: "g1-ultra-lite-tier", name: "Google AI Ultra" },
         });
         // Opening a session is what names the tier.
         yield* h.refresh();
@@ -2753,7 +2753,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         // The account in use carries the tier its session reported; the others have none until one of them is in use.
         // The tier travels once, on the account, not again inside any reading, and Google is never asked for it.
         expect(before.usageLimits?.plan).toBeUndefined();
-        expect(before.auth.accounts?.find((account) => account.current)?.plan).toBe("Ultra");
+        expect(before.auth.accounts?.find((account) => account.current)?.plan).toBe("Ultra 5x");
         expect(
           before.auth.accounts
             ?.filter((account) => !account.current)
