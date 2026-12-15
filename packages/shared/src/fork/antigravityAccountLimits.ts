@@ -268,11 +268,28 @@ function markCovering(account: LimitAccount, window: ServerProviderUsageWindow) 
   };
 }
 
-/**
- * What a window of an account stands for at `now`. Only a remembered reading is reinterpreted: a
- * spent quota group is empty until it is back, and a window whose reset has passed has refilled, with
- * its next reset unknown until the account is used again. A live reading is the truth as it is.
- */
+// The quota error names a group, not a window. Match the reset clock first, allowing
+// for rounding. Without a matching clock, a wait longer than five hours rules out a session.
+function inferredSpentWindow(
+  window: ServerProviderUsageWindow,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+  until: number,
+  now: number,
+) {
+  if (explainsMark(windows, until)) return false;
+  const matches = windows.filter((candidate) => {
+    const reset = resetMillis(candidate);
+    return reset !== null && Math.abs(reset - until) <= 60_000;
+  });
+  if (matches.length > 0) {
+    const session = matches.find((candidate) => candidate.kind === "session");
+    return window === (session ?? matches[0]);
+  }
+  const weekly = until - now > 5 * 60 * 60_000 && windows.some((item) => item.kind === "weekly");
+  return window.kind === (weekly ? "weekly" : "session");
+}
+
+/** Only infer exhaustion and refills for saved readings. Live readings stand as reported. */
 export function antigravityWindowAt(
   account: LimitAccount,
   window: ServerProviderUsageWindow,
@@ -281,9 +298,11 @@ export function antigravityWindowAt(
   if (!account.snapshot) return window;
   const reset = resetMillis(window);
   const mark = markCovering(account, window);
-  // The mark does not say which window ran out. A reading that shows it keeps its other windows;
-  // only one taken before the quota ran out is read as spent across the board.
-  if (mark.until !== undefined && mark.until > now && !explainsMark(mark.windows, mark.until)) {
+  if (
+    mark.until !== undefined &&
+    mark.until > now &&
+    inferredSpentWindow(window, mark.windows, mark.until, now)
+  ) {
     return {
       ...window,
       usedPercent: 100,

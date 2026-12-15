@@ -1640,15 +1640,24 @@ describe("Antigravity instances with several accounts", () => {
     }
   });
 
-  it("empties only the windows of a spent quota group, keeping the later mark of each", () => {
+  it("keeps the other window before a refresh and merges the later mark for each group", () => {
     const reading = {
       checkedAt: "2026-09-03T08:00:00.000Z",
-      windows: ["gemini-5h", "3p-5h"].map((id) => ({
-        id,
-        kind: "session" as const,
-        label: id,
-        usedPercent: 20,
-      })),
+      windows: [
+        ...["gemini-5h", "3p-5h"].map((id) => ({
+          id,
+          kind: "session" as const,
+          label: id,
+          usedPercent: 20,
+        })),
+        {
+          id: "3p-weekly",
+          kind: "weekly" as const,
+          label: "Weekly",
+          usedPercent: 52,
+          resetsAt: "2026-09-08T00:00:00.000Z",
+        },
+      ],
     };
     const saved = (
       id: string,
@@ -1658,18 +1667,27 @@ describe("Antigravity instances with several accounts", () => {
         { id: "aaaaaaaaaaaaaaaa", email: "a@example.com", current: true },
         { id, email: "b@example.com", current: false, exhaustedGroups, usageLimits: reading },
       ]);
-    const spent = accountsOf([
-      saved("bbbbbbbbbbbbbbbb", [{ group: "3p", until: "2026-09-08T00:00:00.000Z" }]),
-    ]);
-    const [pool] = collectLimitPools(spent, now);
-    const used = Object.fromEntries(
-      pool!.windows.map((window) => [
-        window.id,
-        window.members.find((member) => member.account.email === "b@example.com")!.window
-          .usedPercent,
-      ]),
-    );
-    expect(used).toEqual({ "gemini-5h": 20, "3p-5h": 100 });
+    const shown = (until: string, at = now) => {
+      const accounts = accountsOf([saved("bbbbbbbbbbbbbbbb", [{ group: "3p", until }])]);
+      const [pool] = collectLimitPools(accounts, at);
+      return Object.fromEntries(
+        pool!.windows.map((window) => [
+          window.id,
+          window.members.find((member) => member.account.email === "b@example.com")!.window,
+        ]),
+      );
+    };
+    const sessionReset = "2026-09-03T17:00:00.000Z";
+    const weeklyReset = "2026-09-08T00:00:00.000Z";
+    expect(shown(sessionReset)).toMatchObject({
+      "gemini-5h": { usedPercent: 20 },
+      "3p-5h": { usedPercent: 100, resetsAt: sessionReset },
+      "3p-weekly": { usedPercent: 52, resetsAt: weeklyReset },
+    });
+    expect(shown(weeklyReset, Date.parse("2026-09-07T23:00:00.000Z"))).toMatchObject({
+      "3p-5h": { usedPercent: 20 },
+      "3p-weekly": { usedPercent: 100, resetsAt: weeklyReset },
+    });
 
     const merged = onEnvironments(
       ["env-a", [saved("bbbbbbbbbbbbbbbb", [{ group: "3p", until: "2026-09-08T00:00:00.000Z" }])]],
