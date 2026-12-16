@@ -19,6 +19,22 @@ import {
 } from "./stdio.ts";
 
 describe("Codex App Server child process termination", () => {
+  it.effect("keeps observed diagnostics out of the exit tail even across chunk boundaries", () =>
+    Effect.gen(function* () {
+      const stream = Stream.make(
+        new TextEncoder().encode("private"),
+        new TextEncoder().encode(" body"),
+      );
+      let count = 0;
+      const tail = yield* makeStderrTail(stream, (chunk) => {
+        count += chunk.length;
+      });
+      yield* tail.awaitDrained;
+      assert.equal(count, 12);
+      assert.equal(yield* tail.read, "");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("retains exit diagnostics when stderr stays open after stdout ends", () =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();

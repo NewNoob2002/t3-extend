@@ -22,6 +22,8 @@
     "会话": "\\bsessions?\\b"
   },
   "messages": {
+    "Observe response models": "观测响应模型",
+    "Read Codex diagnostics to show the model, reasoning effort and service tier reported by each response. Raw traces may contain conversation text and increase CPU usage.": "从 Codex 诊断信息读取每次响应声明的模型、推理强度和服务档位。原始诊断流可能含有对话正文，开启后会增加 CPU 开销。",
     "(optional)": "（可选）",
     "On desktop, open Sharing & access or run the pair command.": "在桌面打开「共享与访问」，或运行配对命令。",
     "{branch} · from origin": "{branch} · 来自 origin",

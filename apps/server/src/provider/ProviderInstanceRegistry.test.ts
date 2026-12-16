@@ -102,6 +102,7 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   shadowHomePath: "",
   launchArgs: "",
   readLimitsThroughCustomEndpoint: false, // fork:
+  observeResponseModels: false, // fork:
   customModels: [],
   ...overrides,
 });

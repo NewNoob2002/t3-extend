@@ -891,6 +891,15 @@ export const CodexSettings = makeProviderSettingsSchema(
       }),
     ),
     // fork:
+    observeResponseModels: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Observe response models",
+        description:
+          "Read Codex diagnostics to show the model, reasoning effort and service tier reported by each response. Raw traces may contain conversation text and increase CPU usage.",
+        providerSettingsForm: { control: "switch", clearWhenEmpty: "omit" },
+      }),
+    ),
     readLimitsThroughCustomEndpoint: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({
@@ -912,6 +921,7 @@ export const CodexSettings = makeProviderSettingsSchema(
       "shadowHomePath",
       "launchArgs",
       "readLimitsThroughCustomEndpoint", // fork:
+      "observeResponseModels", // fork:
     ],
   },
 );

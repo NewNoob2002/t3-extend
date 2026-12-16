@@ -1484,6 +1484,23 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
 });
 export type OrchestrationV2ContextHandoff = typeof OrchestrationV2ContextHandoff.Type;
 
+// fork: response ids stay local. Only declarations joined to this exact turn are shared.
+export const TurnModelObservation = Schema.Struct({
+  requestedModel: TrimmedNonEmptyString,
+  reroutedModel: Schema.optional(TrimmedNonEmptyString),
+  responseCount: NonNegativeInt,
+  responses: Schema.Array(
+    Schema.Struct({
+      ordinal: PositiveInt,
+      model: TrimmedNonEmptyString,
+      initialModel: Schema.optional(TrimmedNonEmptyString),
+      effort: Schema.optional(TrimmedNonEmptyString),
+      serviceTier: Schema.optional(TrimmedNonEmptyString),
+    }),
+  ).check(Schema.isMaxLength(32)),
+});
+export type TurnModelObservation = typeof TurnModelObservation.Type;
+
 export const OrchestrationV2ProviderTurn = Schema.Struct({
   id: ProviderTurnId,
   providerThreadId: ProviderThreadId,
@@ -1505,6 +1522,7 @@ export const OrchestrationV2ProviderTurn = Schema.Struct({
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
   tokenUsage: Schema.optional(OrchestrationV2ProviderTurnTokenUsage),
   turnTokenUsage: Schema.optional(TurnTokenUsage),
+  modelObservation: Schema.optional(TurnModelObservation), // fork:
   /** The model the provider reported running this turn's root agent, which can differ from the requested one. */
   model: Schema.optional(TrimmedNonEmptyString),
   /** True when the provider dropped this turn's request before persisting it to native history. */

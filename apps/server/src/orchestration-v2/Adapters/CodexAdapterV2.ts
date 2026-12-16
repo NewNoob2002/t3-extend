@@ -1,3 +1,7 @@
+import {
+  codexObservationEnvironment,
+  makeCodexResponseObserver,
+} from "../../provider/codexResponseModels.ts"; // fork:
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -62,6 +66,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   readCodexRolloutBreakdown,
+  readCodexTurnResponseIds, // fork:
   resolveCodexHome,
 } from "../../fork/contextBreakdown/codexRollout.ts"; // fork: context breakdown
 import {
@@ -1837,6 +1842,7 @@ export interface CodexAppServerClientFactoryShape {
     readonly providerSessionId: OrchestrationV2ProviderSession["id"];
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
     readonly settings: CodexSettings;
+    readonly consumeDiagnostics?: (chunk: string) => void; // fork:
     readonly environment: NodeJS.ProcessEnv;
   }) => Effect.Effect<
     CodexClient.CodexAppServerClient["Service"],
@@ -2272,6 +2278,7 @@ export const layerAppServerClientFactory: Layer.Layer<
         const scope = yield* Scope.Scope;
         const environment = {
           ...codexAppServerEnvironment(input.environment),
+          ...(input.consumeDiagnostics ? codexObservationEnvironment : {}), // fork:
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         const binaryPath = input.settings.binaryPath || "codex";
@@ -2317,7 +2324,12 @@ export const layerAppServerClientFactory: Layer.Layer<
                 logOutgoing: true,
                 logger: protocolLogger,
               };
-        const context = yield* Layer.build(CodexClient.layerChildProcess(handle, clientOptions));
+        const context = yield* Layer.build(
+          CodexClient.layerChildProcess(handle, {
+            ...clientOptions,
+            ...(input.consumeDiagnostics ? { consumeDiagnostics: input.consumeDiagnostics } : {}), // fork:
+          }),
+        );
         return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
           Effect.provide(context),
         );
@@ -2503,12 +2515,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
+        // fork: declarations and response ids are private to one app-server process.
+        const settings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const observer = settings.observeResponseModels ? makeCodexResponseObserver() : undefined;
         const client = yield* clientFactory.open({
+          ...(observer ? { consumeDiagnostics: observer.consumeDiagnostics } : {}),
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
+          settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
@@ -2577,7 +2593,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const userAgent = yield* client
               .request("initialize", {
                 clientInfo: buildCodexInitializeParams().clientInfo,
-                capabilities: CODEX_CLIENT_CAPABILITIES,
+                capabilities: observer
+                  ? {
+                      ...CODEX_CLIENT_CAPABILITIES,
+                      optOutNotificationMethods: [
+                        ...CODEX_CLIENT_CAPABILITIES.optOutNotificationMethods,
+                        "rawResponseItem/completed",
+                      ],
+                    }
+                  : CODEX_CLIENT_CAPABILITIES, // fork:
               })
               .pipe(
                 Effect.map((response) => response.userAgent),
@@ -6049,6 +6073,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             ),
           ),
         );
+        if (observer) {
+          // fork:
+          yield* client.handleServerNotification("rawResponse/completed", (event) =>
+            Effect.sync(() => observer.associate(event)),
+          );
+        }
         yield* client.handleServerNotification("model/rerouted", (payload) =>
           Effect.sync(() => {
             reroutedTurnModels.set(payload.turnId, payload.toModel);
@@ -8183,6 +8213,37 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 nativeThreadId != null &&
                 (goalsByNativeThread.get(nativeThreadId)?.status === "active" ||
                   (activation !== undefined && !activation.stopped));
+              // fork: a missing declaration is unknown, never a match with the selected model.
+              const reroutedModel = reroutedTurnModels.get(input.nativeTurnId);
+              if (nativeThreadId && observer?.needsLedger(nativeThreadId, input.nativeTurnId)) {
+                const ids = yield* readCodexTurnResponseIds({
+                  fileSystem,
+                  home: resolveCodexHome({
+                    homePath: settings.homePath,
+                    environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+                  }),
+                  nativeId: nativeThreadId,
+                  turnId: input.nativeTurnId,
+                }).pipe(
+                  Effect.timeout("200 millis"),
+                  Effect.orElseSucceed(() => []),
+                );
+                for (const responseId of ids)
+                  observer.associate({
+                    threadId: nativeThreadId,
+                    turnId: input.nativeTurnId,
+                    responseId,
+                  });
+              }
+              const modelObservation =
+                nativeThreadId && input.context.subagent === null
+                  ? observer?.take(
+                      nativeThreadId,
+                      input.nativeTurnId,
+                      input.context.input.modelSelection.model,
+                      reroutedModel,
+                    )
+                  : undefined;
               const executedModel = reportedTurnModel(nativeThreadId ?? "", input.nativeTurnId);
               const completedTurn: OrchestrationV2ProviderTurn = {
                 id: input.context.providerTurnId,
@@ -8200,6 +8261,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 startedAt: input.context.startedAt,
                 completedAt: input.completedAt,
                 ...(input.promptDropped === true ? { promptDropped: true } : {}),
+                ...(modelObservation ? { modelObservation } : {}), // fork:
                 turnTokenUsage: completeCodexTurnTokenUsage(
                   usageStateForThread(
                     input.context.providerThread.nativeThreadRef?.nativeId ??

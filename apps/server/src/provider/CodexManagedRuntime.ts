@@ -130,6 +130,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     return {
       config: decodeSettings({
         enabled: options.enabled,
+        observeResponseModels: options.config.observeResponseModels, // fork:
         setupMode: "managed",
         binaryPath: executable.executablePath,
         homePath,

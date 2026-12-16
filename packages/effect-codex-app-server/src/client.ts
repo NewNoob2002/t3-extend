@@ -20,6 +20,7 @@ import {
 import { makeChildStdio, makeStderrTail, makeTerminationError } from "./_internal/stdio.ts";
 
 export interface CodexAppServerClientOptions {
+  readonly consumeDiagnostics?: (chunk: string) => void; // fork: opt into response ids as well
   readonly logIncoming?: boolean;
   readonly logOutgoing?: boolean;
   readonly logger?: (
@@ -239,7 +240,18 @@ export const make = Effect.fn("effect-codex-app-server/CodexAppServerClient.make
     payload: CodexRpc.ClientRequestParamsByMethod[M],
   ): Effect.Effect<CodexRpc.ClientRequestResponsesByMethod[M], CodexError.CodexAppServerError> =>
     encodeOptionalPayload(method, getClientRequestParamSchema(method), payload).pipe(
-      Effect.flatMap((encoded) => transport.request(method, encoded)),
+      Effect.flatMap((encoded) =>
+        transport.request(
+          method,
+          // fork: the generated start schema omits this experimental flag.
+          method === "thread/start" &&
+            options.consumeDiagnostics &&
+            typeof encoded === "object" &&
+            encoded !== null
+            ? { ...encoded, experimentalRawEvents: true }
+            : encoded,
+        ),
+      ),
       Effect.flatMap(
         (
           raw,
@@ -312,7 +324,7 @@ export const layerChildProcess = (
 const makeChildProcessClient = Effect.fn(
   "effect-codex-app-server/CodexAppServerClient.makeChildProcessClient",
 )(function* (handle: ChildProcessSpawner.ChildProcessHandle, options: CodexAppServerClientOptions) {
-  const stderrTail = yield* makeStderrTail(handle.stderr);
+  const stderrTail = yield* makeStderrTail(handle.stderr, options.consumeDiagnostics); // fork:
   return yield* make(
     makeChildStdio(handle, stderrTail.awaitDrained),
     options,

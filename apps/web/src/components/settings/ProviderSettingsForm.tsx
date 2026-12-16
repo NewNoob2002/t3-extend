@@ -181,6 +181,13 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Additional CLI arguments passed to codex app-server on session start."),
   ],
   // fork:
+  ["Observe response models", msg("Observe response models")],
+  [
+    "Read Codex diagnostics to show the model, reasoning effort and service tier reported by each response. Raw traces may contain conversation text and increase CPU usage.",
+    msg(
+      "Read Codex diagnostics to show the model, reasoning effort and service tier reported by each response. Raw traces may contain conversation text and increase CPU usage.",
+    ),
+  ],
   [
     "Read subscription limits through a custom endpoint",
     msg("Read subscription limits through a custom endpoint"),

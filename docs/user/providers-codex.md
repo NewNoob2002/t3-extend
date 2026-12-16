@@ -23,6 +23,19 @@ endpoint**. The limits shown are those of the signed-in ChatGPT account, not any
 ledger the endpoint keeps. Leave it off for endpoints that do not use your
 subscription.
 
+### Check the model a response reported
+
+In **Settings → Providers**, edit a Codex instance and turn on **Observe response models**.
+Start a new session and open the context ring beside the composer after a reply. Under
+**Last completed turn**, compare the requested model with the model names returned by
+the service. **Response details** lists the latest 32 matched responses, including the
+reasoning effort and service tier when available. A name change can also reflect an alias.
+
+Observation is off by default. It processes Codex diagnostic output, which can contain
+conversation text and adds CPU overhead. The turn retains selected model metadata.
+If the CLI omits a response or T3 cannot associate it with this turn, coverage may be partial.
+Turn the switch off to stop collecting observations on new sessions.
+
 ## Use multiple accounts
 
 Configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:

@@ -255,3 +255,57 @@ export const readCodexRolloutBreakdown = Effect.fn("CodexRollout.read")(function
   const breakdown: ThreadContextBreakdown | undefined = reducer.finish(input.generatedAt);
   return breakdown;
 });
+
+// fork: a resumed Codex thread may omit rawResponse/completed. Join only its own ledger entries.
+const ledger = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literal("token_usage_record"),
+      payload: Schema.Struct({
+        turn_id: Schema.String,
+        response_id: Schema.String,
+        thread_id: Schema.optional(Schema.String),
+      }),
+    }),
+  ),
+);
+
+export const readCodexTurnResponseIds = Effect.fn("CodexRollout.readTurnResponseIds")(
+  function* (input: {
+    readonly fileSystem: FileSystem.FileSystem;
+    readonly home: string;
+    readonly nativeId: string;
+    readonly turnId: string;
+  }) {
+    if (startedAtMs(input.nativeId) === undefined) return [];
+    const file = yield* findCodexRollout(input);
+    if (!file.path.endsWith(".jsonl")) return [];
+    return yield* Effect.tryPromise({
+      try: async () => {
+        const handle = await NodeFS.promises.open(
+          file.path,
+          NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
+        );
+        try {
+          const { size } = await handle.stat();
+          const buffer = Buffer.alloc(Math.min(size, 512 * 1024));
+          const { bytesRead } = await handle.read(buffer, 0, buffer.length, size - buffer.length);
+          const ids: string[] = [];
+          for (const line of buffer.toString("utf8", 0, bytesRead).split("\n")) {
+            if (!line.includes('"token_usage_record"') || !line.includes(input.turnId)) continue;
+            const entry = Option.getOrUndefined(ledger(line))?.payload;
+            if (
+              entry?.turn_id === input.turnId &&
+              (!entry.thread_id || entry.thread_id === input.nativeId)
+            )
+              ids.push(entry.response_id);
+          }
+          return ids;
+        } finally {
+          await handle.close();
+        }
+      },
+      catch: (cause) => new CodexRolloutError({ reason: "unreadable", cause }),
+    });
+  },
+);

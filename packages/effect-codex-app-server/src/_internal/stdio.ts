@@ -104,11 +104,17 @@ export const stderrExcerpt = (tail: string): string | undefined => {
 
 export const makeStderrTail = Effect.fn("makeStderrTail")(function* (
   stderr: ChildProcessSpawner.ChildProcessHandle["stderr"],
+  consumeDiagnostics?: (chunk: string) => void, // fork:
 ) {
   const tail = yield* Ref.make("");
   const drain = yield* stderr.pipe(
     Stream.decodeText(),
-    Stream.runForEach((chunk) => Ref.update(tail, (current) => appendStderrTail(current, chunk))),
+    // fork: raw payloads can span chunks. Never put any part of that stream in exit errors.
+    Stream.runForEach((chunk) =>
+      consumeDiagnostics
+        ? Effect.sync(() => consumeDiagnostics(chunk))
+        : Ref.update(tail, (current) => appendStderrTail(current, chunk)),
+    ),
     Effect.ignore,
     Effect.forkScoped,
   );

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { makeCodexResponseObserver } from "../codexResponseModels.ts"; // fork:
 import { totalTokens } from "@t3tools/provider-core/server/usage";
 
 import {
@@ -385,5 +386,67 @@ describe("parseCodexLine", () => {
         parseCodexLine(stamped("2026-08-01T05:00:00.001Z", tokenCount(100, 0, 10, 0)), state),
       ).toBeNull();
     });
+  });
+});
+
+describe("Codex response models", () => {
+  const line = (id: string, model: string, type = "response.completed", ws = true) =>
+    JSON.stringify({
+      target: ws ? "tungstenite::protocol" : "codex_api::sse::responses",
+      fields: {
+        message:
+          (ws ? "Received message " : "SSE event: ") +
+          JSON.stringify({
+            type,
+            response: {
+              id,
+              model,
+              reasoning: { effort: "high" },
+              service_tier: "default",
+              instructions: "private prompt",
+            },
+          }),
+      },
+    }) + "\n";
+
+  it("joins split WS and SSE frames by response id within one process and turn", () => {
+    const observer = makeCodexResponseObserver();
+    const first = line("a", "initial", "response.created");
+    observer.consumeDiagnostics(first.slice(0, 12));
+    observer.associate({ threadId: "one", turnId: "t", responseId: "a" });
+    observer.consumeDiagnostics(
+      first.slice(12) + line("b", "other", "response.completed", false) + line("a", "returned"),
+    );
+    observer.associate({ threadId: "two", turnId: "t", responseId: "b" });
+    observer.associate({ threadId: "one", turnId: "t", responseId: "a" });
+    observer.associate({ threadId: "one", turnId: "t", responseId: "missing" });
+    expect(observer.take("one", "t", "chosen")).toEqual({
+      requestedModel: "chosen",
+      responseCount: 2,
+      responses: [
+        {
+          ordinal: 1,
+          model: "returned",
+          initialModel: "initial",
+          effort: "high",
+          serviceTier: "default",
+        },
+      ],
+    });
+    expect(observer.take("two", "t", "chosen").responses[0]?.model).toBe("other");
+    expect(observer.take("one", "t", "chosen").responseCount).toBe(0);
+  });
+
+  it("drops oversized, truncated and malformed records without retaining their text", () => {
+    const observer = makeCodexResponseObserver();
+    observer.consumeDiagnostics("x".repeat(1024 * 1024 + 1));
+    observer.consumeDiagnostics(
+      line("bad", "discarded") + "response.completed\n" + line("ok", "right"),
+    );
+    for (const responseId of ["bad", "ok"])
+      observer.associate({ threadId: "one", turnId: "t", responseId });
+    const result = observer.take("one", "t", "chosen");
+    expect(result.responses.map((entry) => entry.model)).toEqual(["right"]);
+    expect(JSON.stringify(result)).not.toContain("private prompt");
   });
 });
