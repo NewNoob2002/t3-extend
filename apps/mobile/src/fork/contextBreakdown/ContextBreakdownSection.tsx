@@ -217,7 +217,7 @@ export function ContextBreakdownSection(props: {
             <Text className="text-xs text-foreground-muted">{breakdownMcpNotCountedLabel(t)}</Text>
           ) : null}
           <Text className="text-xs text-foreground-muted">
-            {breakdownSourceLabel(t, view.estimated)}
+            {breakdownSourceLabel(t, view.estimated, view.antigravity)}
           </Text>
         </>
       ) : null}

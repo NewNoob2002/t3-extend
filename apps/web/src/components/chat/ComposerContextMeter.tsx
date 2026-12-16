@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/turn-speed";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { Gauge, Timer, Clock3, Layers3 } from "lucide-react"; // fork:
+import { TurnObservation } from "~/fork/contextBreakdown/TurnObservation"; // fork:
 import { memo, useState } from "react";
 import { useAtomValue } from "@effect/atom-react"; // fork: context breakdown
 import { turnDetails } from "@t3tools/client-runtime/fork/contextBreakdown/turnDetails"; // fork:
@@ -108,33 +110,44 @@ function ContextMeterDetails(props: {
   const breakdownAvailable = canBreakDown && supportsContextBreakdown(details?.driver ?? null);
   return (
     <div
-      className="flex max-h-[70vh] w-full flex-col gap-2 overflow-y-auto text-xs"
+      className="flex max-h-[min(75vh,var(--available-height,75vh))] w-full flex-col gap-2.5 overflow-y-auto px-1 py-1.5 text-xs [&>*]:shrink-0"
       data-context-meter-details=""
     >
-      <div className="flex flex-col items-start gap-1">
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          disabled={compactBlocker !== null}
-          onClick={onCompact}
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-sm font-semibold">
+          <Layers3 className="size-4 text-info" aria-hidden="true" />
+          {t("Context usage")}
+        </span>
+        <span
+          className={cn(
+            "text-lg font-semibold tabular-nums tracking-tight text-info-foreground",
+            toneTextClassName(meter.tone),
+          )}
         >
-          {t("Compact now")}
-        </Button>
-        {compactBlocker !== null ? (
-          <span className="text-muted-foreground" data-compact-blocker="">
-            {blockerLabel(compactBlocker)}
-          </span>
-        ) : null}
-      </div>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium text-foreground">{t("Context usage")}</span>
-        <span className={cn("font-medium tabular-nums", toneTextClassName(meter.tone))}>
           {meter.percent}%
         </span>
       </div>
-      <div className="flex flex-col gap-0.5 text-muted-foreground">
-        <span className="tabular-nums">
+      <div className="relative h-2 rounded-full bg-muted" aria-hidden="true">
+        <div
+          className={cn(
+            "h-full rounded-full",
+            meter.tone === "error"
+              ? "bg-error"
+              : meter.tone === "warning"
+                ? "bg-warning"
+                : "bg-info",
+          )}
+          style={{ width: Math.min(meter.percent, 100) + "%" }}
+        />
+        {meter.autoCompactPercent !== null ? (
+          <span
+            style={{ left: Math.min(meter.autoCompactPercent, 100) + "%" }}
+            className="absolute -top-0.5 h-3 w-0.5 rounded bg-foreground/60"
+          />
+        ) : null}
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-2xs tabular-nums text-muted-foreground">
+        <span>
           {t("{used} / {max} tokens", {
             used: meter.usedTokens.toLocaleString("en-US"),
             max: meter.maxTokens.toLocaleString("en-US"),
@@ -147,63 +160,56 @@ function ContextMeterDetails(props: {
         ) : null}
       </div>
       {details?.hitPercent == null ? null : <ContextCacheDetails details={details} />}
-      {speed !== null ? (
-        <span className="tabular-nums text-muted-foreground">
-          {speed.firstTokenMs !== null
-            ? t("Last turn ~{speed} tok/s · first token {latency}", {
-                speed: formatTokensPerSecond(speed.tokensPerSecond),
-                latency: formatTurnSeconds(speed.firstTokenMs),
-              })
-            : t("Last turn ~{speed} tok/s", {
-                speed: formatTokensPerSecond(speed.tokensPerSecond),
-              })}
-        </span>
-      ) : null}
-      {/* fork: only the response body can confirm a response model. */}
-      {last ? (
-        <div className="flex flex-col gap-1 border-t border-border pt-2" data-turn-observation="">
-          <span className="font-medium">{t("Last completed turn")}</span>
-          {last.rows.map(({ label, value }) => (
-            <div key={label} className="flex items-baseline justify-between gap-3">
-              <span className="shrink-0 text-muted-foreground">{label}</span>
-              <span className="min-w-0 text-end [overflow-wrap:anywhere]">{value}</span>
-            </div>
-          ))}
-          {last.notes.map((note, index) => (
-            <span
-              key={note}
-              className={cn(
-                "tabular-nums text-muted-foreground",
-                index === 0 && last.differs && "text-warning-foreground",
-              )}
-            >
-              {note}
+      {speed ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1 text-2xs text-muted-foreground tabular-nums">
+          <span
+            className="flex items-center gap-1 font-medium text-foreground"
+            aria-label={t("Generation speed")}
+          >
+            <Gauge className="size-3.5 text-info" aria-hidden="true" />
+            {t("~{speed} tok/s", { speed: formatTokensPerSecond(speed.tokensPerSecond) })}
+          </span>
+          {speed.firstTokenMs !== null ? (
+            <span className="flex items-center gap-1">
+              <Timer className="size-3.5" aria-hidden="true" />
+              {t("First token")} {formatTurnSeconds(speed.firstTokenMs)}
             </span>
-          ))}
-          {last.responses.length ? (
-            <details>
-              <summary className="cursor-pointer font-medium">{t("Response details")}</summary>
-              <ol className="mt-1 space-y-1">
-                {last.responses.map(({ ordinal, text }) => (
-                  <li key={ordinal} className="text-muted-foreground [overflow-wrap:anywhere]">
-                    #{ordinal} {text}
-                  </li>
-                ))}
-              </ol>
-            </details>
+          ) : null}
+          {speed.turnMs !== null ? (
+            <span className="flex items-center gap-1">
+              <Clock3 className="size-3.5" aria-hidden="true" />
+              {t("Total time")} {formatTurnSeconds(speed.turnMs)}
+            </span>
           ) : null}
         </div>
       ) : null}
-      {breakdownAvailable && !breakdownOpen ? (
+      {last ? <TurnObservation last={last} /> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <Button
           type="button"
           size="xs"
-          variant="ghost-muted"
-          className="self-start"
-          onClick={() => setBreakdownOpen(true)}
+          variant="outline"
+          disabled={compactBlocker !== null}
+          onClick={onCompact}
         >
-          {t("View breakdown")}
+          {t("Compact now")}
         </Button>
+        {breakdownAvailable && !breakdownOpen ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            className="self-start"
+            onClick={() => setBreakdownOpen(true)}
+          >
+            {t("View breakdown")}
+          </Button>
+        ) : null}
+      </div>
+      {compactBlocker !== null ? (
+        <span className="text-2xs text-muted-foreground" data-compact-blocker="">
+          {blockerLabel(compactBlocker)}
+        </span>
       ) : null}
       {breakdownAvailable && breakdownOpen ? (
         <ContextBreakdownSection
@@ -276,9 +282,6 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
     false,
     Schema.Boolean,
   );
-  const contextDetails = useThreadContextDetails(threadRef);
-  const meterWidth =
-    breakdownOpen && supportsContextBreakdown(contextDetails?.driver ?? null) ? "md" : "sm";
   if (threadRef === null || (ring === null && speed === null)) return null;
   return (
     <div
@@ -311,7 +314,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
           <PopoverPopup
             side="top"
             align="end"
-            width={meterWidth}
+            width="lg"
             padding="compact"
             variant="solid"
             initialFocus={false}

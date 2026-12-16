@@ -12,7 +12,7 @@ import type {
 import { keptProviderTurns, latestProviderTurnTokenUsage } from "../../state/contextWindow.ts";
 import type { ThreadStructure } from "../../state/models.ts";
 
-const BREAKDOWN_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+const BREAKDOWN_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex", "antigravity"]);
 
 export function supportsContextBreakdown(driver: string | null): boolean {
   return driver !== null && BREAKDOWN_DRIVERS.has(driver);
@@ -166,6 +166,7 @@ export interface ContextBreakdownView {
   readonly reserve: { readonly widthPercent: number } | null;
   /** Sized from the session file and scaled to the provider's total. */
   readonly estimated: boolean;
+  readonly antigravity: boolean;
   /** A short-lived copy of the session counted this, which holds no MCP tools. */
   readonly mcpNotCounted: boolean;
   /** The session continues an earlier one whose parts are not known, only their total. */
@@ -267,6 +268,7 @@ export function buildContextBreakdownView(
       })),
     reserve: reserveTokens > 0 ? { widthPercent: widthOf(reserveTokens) } : null,
     estimated: breakdown.basis === "estimated",
+    antigravity: breakdown.provider === "antigravity",
     mcpNotCounted,
     hasEarlierHistory: rows.some((row) => row.id === "earlier_history"),
   };

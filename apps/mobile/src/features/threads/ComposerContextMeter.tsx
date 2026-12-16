@@ -4,8 +4,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react"; // fork: context breakdown
 import { supportsContextBreakdown } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown"; // fork: context breakdown
 import { turnDetails } from "@t3tools/client-runtime/fork/contextBreakdown/turnDetails"; // fork:
-import { useState } from "react"; // fork:
-import { Pressable, View, ScrollView } from "react-native";
+import { TurnObservation } from "../../fork/contextBreakdown/TurnObservation"; // fork:
+import { Pressable, View, ScrollView, useWindowDimensions } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
@@ -98,6 +98,7 @@ export function ContextMeterControl(props: {
       accessibilityLabel={`${t("Context usage")} ${ring.percent}%`}
       renderIcon={(size) => <ContextRing size={size} percent={ring.percent} tone={ring.tone} />}
       iconOnly={!props.showPercent}
+      minTouchWidth={44}
       showChevron={false}
       selected={props.open}
       onPress={props.onPress}
@@ -160,7 +161,7 @@ export function ContextMeterCard(props: {
   const speed = useThreadLastTurnSpeed(props.threadRef);
   const details = useThreadContextDetails(props.threadRef); // fork: context breakdown
   const last = turnDetails(details?.lastTurn, t); // fork:
-  const [showResponses, setShowResponses] = useState(false); // fork:
+  const { height } = useWindowDimensions(); // fork:
   const canBreakDown = useAtomValue(
     contextBreakdownCommand.permissionAtom(props.threadRef.environmentId),
   ); // fork: context breakdown
@@ -168,142 +169,135 @@ export function ContextMeterCard(props: {
   // The speed control can open this card on a thread whose provider reports no context window.
   if (meter === null && speed === null) return null;
   return (
-    <View className="mb-2 gap-2 rounded-[20px] border-continuous bg-card px-4 py-3">
-      <View className="flex-row items-center justify-between gap-3">
+    <View className="mb-2 rounded-[20px] border-continuous bg-card px-4 pb-2 pt-1">
+      <View className="flex-row items-center gap-3">
+        <View className="size-2.5 rounded-full bg-blue-500" />
         <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
           {meter !== null ? t("Context usage") : t("Last turn")}
         </Text>
         {meter !== null ? (
-          <Text className={cn("text-base font-t3-medium", toneTextClassName(meter.tone))}>
+          <Text
+            className={cn(
+              "text-xl font-t3-medium tabular-nums",
+              meter.tone ? toneTextClassName(meter.tone) : "text-primary-text",
+            )}
+          >
             {meter.percent}%
           </Text>
         ) : null}
         <Pressable
           accessibilityLabel={t("Close")}
           accessibilityRole="button"
-          hitSlop={12}
           onPress={props.onClose}
-          className="-me-1 p-1 active:opacity-60"
+          style={{ minHeight: 44, minWidth: 44 }}
+          className="-me-3 items-center justify-center active:opacity-60"
         >
           <SymbolView
             name="xmark"
-            size={14}
+            size={15}
             tintColorClassName="accent-icon-muted"
             type="monochrome"
           />
         </Pressable>
       </View>
-      <Button
-        label={t("Compact now")}
-        size="compact"
-        disabled={compactBlocker !== null}
-        onPress={props.onCompact}
-      />
-      {compactBlocker !== null ? (
-        <Text className="text-xs text-foreground-muted">{blockerLabel(compactBlocker)}</Text>
-      ) : null}
-      <View className="gap-0.5">
-        {meter !== null ? (
-          <Text className="text-sm text-foreground-muted">
-            {t("{used} / {max} tokens", {
-              used: meter.usedTokens.toLocaleString("en-US"),
-              max: meter.maxTokens.toLocaleString("en-US"),
-            })}
-          </Text>
-        ) : null}
-        {meter !== null && meter.autoCompactPercent !== null ? (
-          <Text className="text-sm text-foreground-muted">
-            {t("Compacts automatically at {percent}%", { percent: meter.autoCompactPercent })}
-          </Text>
-        ) : null}
-        {speed !== null ? (
-          <Text className="text-sm text-foreground-muted">
-            {speed.firstTokenMs !== null
-              ? t("Last turn ~{speed} tok/s · first token {latency}", {
-                  speed: formatTokensPerSecond(speed.tokensPerSecond),
-                  latency: formatTurnSeconds(speed.firstTokenMs),
-                })
-              : t("Last turn ~{speed} tok/s", {
-                  speed: formatTokensPerSecond(speed.tokensPerSecond),
-                })}
-          </Text>
-        ) : null}
-        {speed !== null && speed.turnMs !== null ? (
-          <Text className="text-sm text-foreground-muted">
-            {`${t("Total time")} ${formatTurnSeconds(speed.turnMs)}`}
-            {details?.lastTurn?.turnTokenUsage?.usageStatus === "complete"
-              ? null
-              : ` · ${t("Output")} ${t("{tokens} tokens", { tokens: speed.outputTokens.toLocaleString("en-US") })}`}
-          </Text>
-        ) : null}
-      </View>
-      {details === null || details.hitPercent === null ? null : (
-        <ContextCacheDetails details={details} />
-      )}
-      {/* fork: model and usage details */}
-      {last ? (
-        <View className="gap-1">
-          <Text className="text-sm font-t3-medium text-foreground">{t("Last completed turn")}</Text>
-          {last.rows.map(({ label, value }) => (
-            <Text key={label} className="text-sm text-foreground-muted">
-              {label}
-              {"  "}
-              <Text className="text-sm text-foreground">{value}</Text>
-            </Text>
-          ))}
-          {last.notes.map((note, index) => (
-            <Text
-              key={note}
-              className={cn(
-                "text-xs text-foreground-muted",
-                index === 0 && last.differs && "text-warning-foreground",
-              )}
-            >
-              {note}
-            </Text>
-          ))}
-          {last.responses.length ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showResponses }}
-              onPress={() => setShowResponses((open) => !open)}
-              style={{ minHeight: 44 }}
-              className="justify-center py-2"
-            >
-              <Text className="text-sm font-t3-medium text-foreground">
-                {t("Response details")} {showResponses ? "−" : "+"}
-              </Text>
-            </Pressable>
-          ) : null}
-          {showResponses && last.responses.length ? (
-            <ScrollView className="max-h-32" nestedScrollEnabled>
-              {last.responses.map(({ ordinal, text }) => (
-                <Text key={ordinal} className="py-1 text-xs text-foreground-muted">
-                  #{ordinal} {text}
+      <ScrollView style={{ maxHeight: height * 0.52 }} keyboardShouldPersistTaps="handled">
+        <View className="gap-3 pb-1">
+          {meter ? (
+            <View className="gap-1.5">
+              <View className="h-2 rounded-full bg-border">
+                <View
+                  className={cn(
+                    "h-full rounded-full",
+                    meter.tone === "error"
+                      ? "bg-red-500"
+                      : meter.tone === "warning"
+                        ? "bg-amber-500"
+                        : "bg-blue-500",
+                  )}
+                  style={{ width: `${Math.min(100, meter.percent)}%` }}
+                />
+                {meter.autoCompactPercent !== null ? (
+                  <View
+                    className="absolute -top-0.5 h-3 w-0.5 rounded bg-foreground-muted"
+                    style={{ left: `${Math.min(100, meter.autoCompactPercent)}%` }}
+                  />
+                ) : null}
+              </View>
+              <View className="flex-row flex-wrap justify-between gap-1">
+                <Text className="text-xs text-foreground-muted tabular-nums">
+                  {t("{used} / {max} tokens", {
+                    used: meter.usedTokens.toLocaleString("en-US"),
+                    max: meter.maxTokens.toLocaleString("en-US"),
+                  })}
                 </Text>
-              ))}
-            </ScrollView>
+                {meter.autoCompactPercent !== null ? (
+                  <Text className="text-xs text-foreground-muted">
+                    {t("Compacts automatically at {percent}%", {
+                      percent: meter.autoCompactPercent,
+                    })}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+          {details?.hitPercent == null ? null : <ContextCacheDetails details={details} />}
+          {speed ? (
+            <View className="flex-row flex-wrap items-center justify-between gap-1">
+              <Text className="text-xs font-t3-medium text-primary-text tabular-nums">
+                {t("~{speed} tok/s", { speed: formatTokensPerSecond(speed.tokensPerSecond) })}
+              </Text>
+              {speed.firstTokenMs !== null ? (
+                <Text className="text-xs text-foreground-muted tabular-nums">
+                  {t("First token")} {formatTurnSeconds(speed.firstTokenMs)}
+                </Text>
+              ) : null}
+              {speed.turnMs !== null ? (
+                <Text className="text-xs text-foreground-muted tabular-nums">
+                  {t("Total time")} {formatTurnSeconds(speed.turnMs)}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          {last ? <TurnObservation last={last} /> : null}
+          {speed && !last?.metrics.length ? (
+            <Text className="text-xs text-foreground-muted">
+              {t("Output")}{" "}
+              {t("{tokens} tokens", { tokens: speed.outputTokens.toLocaleString("en-US") })}
+            </Text>
+          ) : null}
+          {canBreakDown && supportsContextBreakdown(details?.driver ?? null) ? (
+            breakdown.open ? (
+              <ContextBreakdownSection
+                key={props.threadRef.threadId}
+                environmentId={props.threadRef.environmentId}
+                threadId={props.threadRef.threadId}
+                windowTokens={meter?.maxTokens}
+                onHide={() => breakdown.setOpen(false)}
+              />
+            ) : (
+              <Button
+                label={t("View breakdown")}
+                size="compact"
+                tone="text"
+                onPress={() => breakdown.setOpen(true)}
+              />
+            )
           ) : null}
         </View>
-      ) : null}
-      {canBreakDown && supportsContextBreakdown(details?.driver ?? null) ? (
-        breakdown.open ? (
-          <ContextBreakdownSection
-            key={props.threadRef.threadId}
-            environmentId={props.threadRef.environmentId}
-            threadId={props.threadRef.threadId}
-            windowTokens={meter?.maxTokens}
-            onHide={() => breakdown.setOpen(false)}
-          />
-        ) : (
-          <Button
-            label={t("View breakdown")}
-            size="compact"
-            tone="text"
-            onPress={() => breakdown.setOpen(true)}
-          />
-        )
-      ) : null}
+      </ScrollView>
+      <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2">
+        {compactBlocker !== null ? (
+          <Text className="flex-1 text-xs text-foreground-muted">
+            {blockerLabel(compactBlocker)}
+          </Text>
+        ) : null}
+        <Button
+          label={t("Compact now")}
+          size="compact"
+          disabled={compactBlocker !== null}
+          onPress={props.onCompact}
+        />
+      </View>
     </View>
   );
 }

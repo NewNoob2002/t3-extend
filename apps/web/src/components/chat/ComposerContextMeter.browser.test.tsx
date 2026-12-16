@@ -75,7 +75,7 @@ it("shows usage and speed, and compacts from the popover", async () => {
   await screen.getByRole("button", { name: "Context usage 36%" }).click();
   await expect.element(page.getByText("97,807 / 272,000 tokens")).toBeVisible();
   await expect.element(page.getByText("Compacts automatically at 70%")).toBeVisible();
-  await expect.element(page.getByText("Last turn ~44 tok/s · first token 1.2s")).toBeVisible();
+  await expect.element(page.getByText("First token 1.2s")).toBeVisible();
 
   await page.getByRole("button", { name: "Compact now" }).click();
   expect(onCompact).toHaveBeenCalledOnce();
@@ -200,7 +200,7 @@ it("shows the cache and, once asked, what the context is made of", async () => {
 it("offers no breakdown for a provider that cannot give one", async () => {
   setup(44);
   state.details = {
-    driver: "antigravity",
+    driver: "other",
     promptTokens: null,
     cacheReadTokens: null,
     cacheWriteTokens: null,
@@ -317,5 +317,7 @@ it("shows an observed change, incomplete coverage and the per-response effort", 
   await expect.element(page.getByText("Model names differ")).toBeVisible();
   await expect.element(page.getByText("Partial response data")).toBeVisible();
   await page.getByText("Response details").click();
-  await expect.element(page.getByText("#2 model-b · Effort high · Tier default")).toBeVisible();
+  await expect.element(page.getByRole("cell", { name: "2" })).toBeVisible();
+  await expect.element(page.getByRole("cell", { name: "high" })).toBeVisible();
+  await expect.element(page.getByRole("cell", { name: "default" })).toBeVisible();
 });

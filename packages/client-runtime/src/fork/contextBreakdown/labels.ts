@@ -71,7 +71,13 @@ export function breakdownFailureLabel(
   }
 }
 
-export function breakdownSourceLabel(t: Translator, estimated: boolean): string {
+export function breakdownSourceLabel(
+  t: Translator,
+  estimated: boolean,
+  antigravity = false,
+): string {
+  if (antigravity)
+    return t("Estimated from the latest Antigravity context breakdown, scaled to the input size.");
   return estimated
     ? t(
         "Estimated. The total and reasoning are what Codex reported for its last request; the rest is sized from the length of the content in its session file. Tool definitions are what is left of a request's input, and show only when the file holds the whole history.",

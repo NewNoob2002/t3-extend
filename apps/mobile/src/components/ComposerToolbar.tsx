@@ -40,6 +40,7 @@ export function ComposerInlineControl(props: {
   readonly suffixWidth?: number;
   /** Show only the icon and chevron; the label still names the control for accessibility. */
   readonly iconOnly?: boolean;
+  readonly minTouchWidth?: number; // fork: keep the context control tappable when its label is hidden
   readonly maxWidth?: ViewStyle["maxWidth"];
   readonly onPress?: () => void;
   readonly selected?: boolean;
@@ -69,7 +70,11 @@ export function ComposerInlineControl(props: {
         className="h-[44px] flex-row items-center gap-2 rounded-xl px-2 active:bg-subtle"
         disabled={props.disabled || props.static}
         onPress={props.onPress}
-        style={{ opacity: props.disabled ? 0.45 : 1 }}
+        style={{
+          opacity: props.disabled ? 0.45 : 1,
+          minWidth: props.minTouchWidth,
+          justifyContent: props.minTouchWidth ? "center" : undefined,
+        }}
       >
         {props.renderIcon ? (
           <View

@@ -29,6 +29,23 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 }
 ```
 
+## Check the last turn
+
+Select the context ring next to the composer. The blue bar shows context usage and the green
+bar shows the last request’s cache hit rate. Reasoning tokens are included in output.
+Choose **View breakdown** for a closer look at Claude Code, Codex or Antigravity context.
+Antigravity estimates the share of each category from its latest generation record.
+
+Open **Response details** to see the model reported for each response, up to the latest 32
+available entries. The amber markers highlight name changes. Aliases, model variants and
+routing can all change a name. The data source appears above the list.
+
+Claude uses the main assistant’s messages, Antigravity reads its local session record,
+and Pi and omp show a response model when the underlying service provides one.
+A client-reported model alone leaves the response model unconfirmed. For Codex, enable
+[Observe response models](./providers-codex.md#check-the-model-a-response-reported)
+on the instance first.
+
 ## Subscription limits
 
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines). Every provider block folds from its heading (T3 Extend): the folded heading keeps the name, the account count and the tightest window's share left, red at 10% or less and amber at 25% or less. Antigravity's machine groups fold the same way. Which blocks are folded is remembered on each device.

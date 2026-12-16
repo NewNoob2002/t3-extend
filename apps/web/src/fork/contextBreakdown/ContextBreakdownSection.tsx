@@ -151,7 +151,7 @@ function SourceNote(props: { readonly view: ContextBreakdownView; readonly t: Tr
       {view.mcpNotCounted ? (
         <span data-context-breakdown-mcp-note="">{breakdownMcpNotCountedLabel(t)}</span>
       ) : null}
-      <span>{breakdownSourceLabel(t, view.estimated)}</span>
+      <span>{breakdownSourceLabel(t, view.estimated, view.antigravity)}</span>
     </div>
   );
 }

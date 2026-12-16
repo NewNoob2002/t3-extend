@@ -261,7 +261,7 @@ Cmd+Q、SIGTERM 触发的退出，在 `DesktopLifecycle.ts` 里最多等 25 秒�
 **额度分组**（12-02）：Antigravity 的额度分两组，各有自己的 5 小时和每周窗口：Gemini（`/usage` 的 `gemini-*` bucket）和 Claude & GPT（`3p-*`）。用完标记原来只按账号记，一个账号的 Claude & GPT 周额度用完就整个账号停一周，Gemini 对话撞限额时也找不到可切的账号。现在按账号 × 组记。模型 id → 组、bucket id → 组的映射只在 `packages/shared/src/fork/antigravityQuotaGroups.ts`：`gemini` 开头归 Gemini，`claude`、`gpt` 开头归 Claude & GPT，其他认不出。
 
 - **哪一组用完了**：先看错误 ErrorInfo 的 `metadata.model`（`AntigravityTurnOutcome` 读成 `quotaModelId`，JSON 和 Go map 两种写法都认），认不出或没有就用本回合选的模型（`antigravity-default` 按实例默认模型算）；都认不出就两组一起标（旧行为），这时只有一个标记都没有的账号才能接替。
-- **起 agy 前换号**：适配器把即将执行的回合的模型放进 `AcpAdapterV2RuntimeInput.modelId`（`// fork:`；文本生成同样传自己的模型），`ensureAvailable` 只有当前账号**这一组**用完才换。认不出模型时（登录、刷新模型）只离开两组都用完的账号。重试时，触发失败的回合单独携带目标账号和耗尽的组，跳过已知登录过期、缺失和身份不符的槽位。准备启动时检查目标账号，恢复会话后再核对当前文件，确认一致才显示切换通知并重新发送。已有进程仍可能改写共享文件。
+- **起 agy 前换号**：适配器把即将执行的回合的模型放进 `AcpAdapterV2RuntimeInput.modelId`（`// fork:`；文本生成同样传自己的模型），`ensureAvailable` 只有当前账号**这一组**用完才换。认不出模型时（登录、刷新模型）只离开两组都用完的账号。重试时，触发失败的回合单独携带目标账号和耗尽的组，跳过已知登录过期、缺失和身份不符的槽位。准备启动时检查目标账号，恢复会话后核对新进程的私有登录副本，确认一致才显示切换通知并重新发送。
 - **提前解除**：读数里某一组的窗口全部有余量、且包含上一次读数里这一组的每个窗口（同 id 同类型）时，只清这一组的标记；没有可对比的旧窗口时，要同时带 5 小时和每周两个窗口才算。其他账号走手动刷新（`finishProbe`），当前账号走 `observeUsage`，但只认在打标记**之后**才开始并读出的结果，复用窗口里返回的旧读数不算。一组里任何一个 `gemini-*`（含单独计量的 Argon、Carbon）还是 100%，整组就不解除，标记到期自然失效。
 - **state.json**：`version` 仍是 1，多一个 `quotaExhaustedUntil: {账号 id: {gemini?, "3p"?}}`（毫秒）。旧字段 `exhaustedUntil` 照写，但只列两组都用完的账号（值取先恢复的那个），给旧版本读；旧版本忽略新字段，写回时丢掉它。不升版本号是因为旧版本解码失败会当成空池，下次写盘就丢了账号顺序。没有 `quotaExhaustedUntil` 的文件（旧版本写的）里每个标记按两组都用完读，因为分不出当时是哪组；对这个账号按一次刷新（读取额度打开时），还有余量的组就会解除。
 - **wire**：`ServerProviderAccount.exhaustedGroups`（`[{group: "gemini" | "3p", until}]`）列出用完的组；`exhaustedUntil` 只在两组都用完时给，旧客户端把它当整个账号用完正好成立。新客户端连旧服务端时只有 `exhaustedUntil`，按整个账号显示。设置页账号列表和用量页按组写“{组} 额度已用完，{时间} 恢复”，用量页只把用完那组的格子变淡。
@@ -278,7 +278,7 @@ Cmd+Q、SIGTERM 触发的退出，在 `DesktopLifecycle.ts` 里最多等 25 秒�
 
 **移除账号**：`pool.remove` 删槽位目录（token、`usage.json`、`probe.json`）、内存里的读数和探测状态，这部分一直是对的。曾经的残留来自 `ProviderRegistry.carrySavedAntigravityAccount`：新快照的登录状态是 `unknown`（比如接手的账号额度读取失败）而旧快照是 `authenticated` 时，它把旧快照的整个 `auth` 搬过来，旧的 `auth.accounts` 连同被移除账号和它的读数一起回到设置页和用量页。现在只搬登录状态，账号列表永远取新快照的。
 
-没处理的：同一实例里别的线程还在跑的 agy 进程仍持有旧账号，它们刷新 token 时可能把旧账号写回当前文件，下一次起 agy 前会按用完标记再换一次；这是同一个 token 文件被多个 agy 进程共用的固有问题。新增的 web 和 mobile 界面没有在真实客户端里跑过，只过了类型检查和相关的现有测试。
+**运行目录隔离**：独立 Google 登录的 ACP 进程保留实例的 `--gemini-dir`，每次启动只把 `--app-data-dir` 指向 `antigravity-acp/tmp` 下独立的私有目录。会话、子任务和持久终端目录与实例共用，Windows 用目录联接。登录文件单独复制，按进程启动时的账号归属续期。回合结束和进程释放时都检查登录副本，只有账号相同且原存档仍与基线一致才写回。额度刷新写回、进程续期、账号选择共用同一把实例锁。重启清理沿用现有的临时目录回收机制。
 
 ## Antigravity 重启后沿用上次的模型和登录状态
 
@@ -549,11 +549,12 @@ mobile（Android 和 iOS 的对话列表，Home 和平板侧栏共用）：
 
 ### 上下文组成与缓存命中率
 
-弹层自上而下：立即压缩、用量、缓存命中率（读取/写入/未缓存，用最近一次请求的提示词算）、上一轮速度、"查看组成"。组成不随事件推送：点了"查看组成"才发一次 `threads.getContextBreakdown`（`packages/contracts/src/forkContextBreakdown.ts`，要 operate 权限），"刷新"再发一次。展开状态按设备记（web 是 `t3code:context-breakdown-open`，mobile 在偏好里 `contextBreakdownOpen`），记住后下次打开弹层自动取。
+弹层展示用量、最近请求的缓存命中率、上一轮速度、模型和 Token 统计。组成不随事件推送：点了"查看组成"才发一次 `threads.getContextBreakdown`（`packages/contracts/src/forkContextBreakdown.ts`，要 operate 权限），"刷新"再发一次。展开状态按设备记（web 是 `t3code:context-breakdown-open`，mobile 在偏好里 `contextBreakdownOpen`），记住后下次打开弹层自动取。
 
-- 服务端：`apps/server/src/fork/contextBreakdown/ContextBreakdown.ts` 是一个 Effect 服务，先问线程的活会话（`ProviderAdapterV2SessionRuntime.contextBreakdown`，60 秒超时），没有进程再问 adapter（`ProviderAdapterV2.contextBreakdown`，读文件 120 秒超时）。没有这两个方法的 provider 返回 `unsupported`，客户端也只对 `claudeAgent` 和 `codex` 显示入口（`supportsContextBreakdown`）。同一个线程同一时间只跑一次读取，结果在下一轮开始前复用（键是 provider 线程 id、最近一轮序号、是否在跑），读取不随请求方中断而取消；"刷新"带 `refresh: true` 跳过缓存。
+- 服务端：`apps/server/src/fork/contextBreakdown/ContextBreakdown.ts` 是一个 Effect 服务，先问线程的活会话（`ProviderAdapterV2SessionRuntime.contextBreakdown`，60 秒超时），没有进程再问 adapter（`ProviderAdapterV2.contextBreakdown`，读文件 120 秒超时）。没有这两个方法的 provider 返回 `unsupported`，客户端对 `claudeAgent`、`codex`、`antigravity` 显示入口（`supportsContextBreakdown`）。同一个线程同一时间只跑一次读取，结果在下一轮开始前复用（键是 provider 线程 id、最近一轮序号、是否在跑），读取不随请求方中断而取消；"刷新"带 `refresh: true` 跳过缓存。
 - Claude：`ClaudeAgentSdkQuerySession.getContextUsage`（`detail: "full"`）。有活进程时用它，`source: "live"`；没有时起一个 `persistSession: false` 的临时查询 resume 同一会话再关掉，`source: "resumed"`。临时查询不加载任何 MCP 服务（`strictMcpConfig`，去掉启动参数里的 `mcp-config`，关 claude.ai 的 MCP），不跑 hooks（`disableAllHooks`），所以结果去掉 MCP 各行，界面写明"这次没算上 MCP 工具"并列一行"未计入"。限制：用户设置里的 `apiKeyHelper` 仍会被 CLI 调用。行按 SDK 的 `id` 和 `kind` 分类，不看英文名，认不得的行显示成"其他"并带 CLI 给的名字；`isLoaded: false` 的 MCP 工具照样给出 token（淡色），百分比显示"-"。
 - 分母：条和百分比都按头部圆环用的模型窗口算。Claude 设了"自动压缩窗口"时 SDK 报的 `maxTokens` 是那个更小的有效窗口，客户端用 `buildContextBreakdownView(breakdown, windowTokens)` 重算空闲，让各行加起来等于头部的总量。条上已用部分在左，空闲在中间，自动压缩预留固定在最右端（web 是静态斜纹，mobile 是 SVG 斜纹，没有动画；明细里的图例小块也用同样的斜纹）。Claude 的 `/context` 命令把工具定义算进会话消息，SDK 把它们单独列出，所以两边分项不同、总数一致。
+- Antigravity：在已有会话数据库里按需读取最后一条生成记录的上下文分类，按输入量折算。模型观测以回合开始前的生成序号为界，会话数据库被替换时跳过。只认响应声明的型号，缺失时保留客户端报告的执行型号供对照。
 - Codex：`codexContextBreakdown.ts` 读本机 Codex home 的 rollout（`sessions` 和 `archived_sessions`，纯文本或 zstd），按内容长度估算各项（CJK 一字一个 token，其余约 3.6 字符一个，图片 765，不数 base64），再把各项按比例缩放到 Codex 最近一次报的总量，扣掉它自己报的推理。文件按行流式读：第一遍只数行长、认出最后一次压缩，第二遍只解析最后一次压缩之后的行；压缩之后超过 32MB 或整个文件超过 256MB 返回 `too_large`。工具定义是某次请求的输入减去已知文本，只在文件里有完整历史时才推（从会话开头，或最后一次压缩带 `replacement_history` 之后）；续接出来的文件（`history_base` 非空）开头缺历史：不推工具定义，已知各项按文本估算原样显示、不再缩放，Codex 报的总量减去它们的差值单列成「更早的历史（未记录）」（`earlier_history`，计入已用），弹层另加一句说明。界面标"约"，来源说明写明是估算。Codex home 取实例设置，其次 `CODEX_HOME`，其次 `~/.codex`。
 - 缓存写入来自 `OrchestrationV2ProviderTurnTokenUsage.cacheCreationInputTokens`（只有 Claude 报）；Codex 只显示读取和未缓存。命中率向下取整到一位小数，有未缓存的请求不会显示 100%。
 - 共享逻辑在 `packages/client-runtime/src/fork/contextBreakdown/`，web 的界面在 `apps/web/src/fork/contextBreakdown/`，mobile 在 `apps/mobile/src/fork/contextBreakdown/`。`apps/mobile-nitro` 原本就没有上下文圆环，这一块没有做。
