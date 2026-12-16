@@ -4072,6 +4072,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         let runtimeStartedAt = 0;
         let runtime!: AcpSessionRuntime.AcpSessionRuntime["Service"] & {
           readonly accountId?: string | null;
+          readonly accountConfirmed?: Effect.Effect<boolean>;
         }; // fork:
         let spawnModelId = input.modelSelection.model; // fork: the model the next agent start is for
         let runtimeMcpBridge: AcpMcpOverAcpBridge | undefined;
@@ -12264,7 +12265,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 // fork: session/load and session/resume can finish after a competing switch.
                 if (
                   accountSwitch &&
-                  (runtime.accountId !== accountSwitch.id || !(yield* accountSwitch.confirmed))
+                  (runtime.accountId !== accountSwitch.id ||
+                    !(yield* runtime.accountConfirmed ?? accountSwitch.confirmed))
                 ) {
                   return yield* failTurn;
                 }

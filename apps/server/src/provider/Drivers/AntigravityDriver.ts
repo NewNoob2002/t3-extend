@@ -115,6 +115,7 @@ import { makeAntigravityCatalogFile } from "../antigravityRememberedCatalog.ts";
 import {
   ANTIGRAVITY_TOKEN_FILE,
   makeAntigravityAccountPool,
+  type AntigravityAccountPool,
   type AntigravityAccountPoolError,
 } from "../antigravityAccountPool.ts"; // fork:
 import { makeAntigravityAccountProber } from "../antigravityAccountRefresh.ts"; // fork:
@@ -735,7 +736,9 @@ export const AntigravityDriver: ProviderDriver<
         readonly executable: AntigravityInstallation.AntigravityExecutable;
         readonly spawn: AcpSessionRuntime.AcpSpawnInput;
         // fork: the saved account this process signs in as; null without one.
-        readonly accountId: string | null;
+        readonly account: Effect.Success<
+          ReturnType<AntigravityAccountPool["openRuntime"]>
+        >["account"];
         readonly profileMcpNames: ReadonlyArray<string>;
       },
       AcpErrors.AcpError | ProviderSetupError,
@@ -760,31 +763,6 @@ export const AntigravityDriver: ProviderDriver<
             }),
         ),
       );
-      // fork: with the old agy gone, the account that takes over is put in place before the new one starts.
-      if (accountPool && privateHome === undefined) {
-        const group = antigravityModelQuotaGroup(
-          yield* antigravitySelectedModel(modelId, defaultModel),
-        );
-        const { swapped } = yield* accountPool
-          .ensureAvailable({
-            rotate: settings.accountRotation,
-            group: accountSwitch ? accountSwitch.group : group,
-            targetId: accountSwitch?.id,
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderSetupError({
-                  instanceId,
-                  operation: "start",
-                  detail: cause.detail,
-                  cause,
-                }),
-            ),
-          );
-        // The quota on screen belonged to the account that was just replaced.
-        if (swapped) yield* Effect.suspend(() => provider.onSignedIn);
-      }
       const profile = yield* prepareAntigravityProfile({
         profileDirectory: privateHome ?? profileDirectory, // fork:
         baseEnv: processEnvironment,
@@ -827,31 +805,46 @@ export const AntigravityDriver: ProviderDriver<
                 Effect.as(profileMcpLogFile),
                 Effect.orElseSucceed(() => undefined),
               );
-      // fork: read last, right before the process starts; a switch while it opens its session must
-      // not move what the session reports onto another account.
-      const accountId =
+      // fork: selection and snapshotting the runtime's private login hold one pool lock.
+      const prepared =
         accountPool && privateHome === undefined
-          ? yield* accountPool.currentId.pipe(Effect.orElseSucceed(() => null))
-          : null;
-      if (accountSwitch && accountId !== accountSwitch.id) {
-        return yield* new ProviderSetupError({
-          instanceId,
-          operation: "start",
-          detail: antigravityNotice("accountsChanged").message,
-        });
-      }
+          ? yield* accountPool
+              .openRuntime({
+                rotate: settings.accountRotation,
+                group: accountSwitch
+                  ? accountSwitch.group
+                  : antigravityModelQuotaGroup(
+                      yield* antigravitySelectedModel(modelId, defaultModel),
+                    ),
+                targetId: accountSwitch?.id,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderSetupError({
+                      instanceId,
+                      operation: "start",
+                      detail: cause.detail,
+                      cause,
+                    }),
+                ),
+              )
+          : undefined;
+      if (prepared?.swapped) yield* Effect.suspend(() => provider.onSignedIn);
+      const account = prepared?.account;
       return {
         executable,
         profileMcpNames,
         spawn: buildAntigravityAcpSpawnInput({
           installation: executable,
           profile,
+          appDataDir: account?.appDataDir, // fork:
           cwd,
           baseEnv,
           auth,
           logFile,
         }),
-        accountId,
+        account,
       };
     });
 
@@ -920,7 +913,10 @@ export const AntigravityDriver: ProviderDriver<
     const makeRuntime = Effect.fn("AntigravityDriver.makeRuntime")(function* (
       input: AntigravityAdapterV2RuntimeInput,
     ): Effect.fn.Return<
-      AcpSessionRuntime.AcpSessionRuntime["Service"] & { readonly accountId: string | null }, // fork:
+      AcpSessionRuntime.AcpSessionRuntime["Service"] & {
+        readonly accountId: string | null;
+        readonly accountConfirmed?: Effect.Effect<boolean>;
+      }, // fork:
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
     > {
@@ -933,7 +929,7 @@ export const AntigravityDriver: ProviderDriver<
         accountSwitch, // fork:
         ...runtimeInput
       } = input;
-      const { executable, spawn, profileMcpNames, accountId } = yield* prepareSpawn(
+      const { executable, spawn, profileMcpNames, account } = yield* prepareSpawn(
         runtimeInput.cwd,
         threadEnvironment === undefined
           ? processEnvironment
@@ -943,6 +939,7 @@ export const AntigravityDriver: ProviderDriver<
         profileMcpLogFile,
         accountSwitch, // fork:
       );
+      const accountId = account?.id ?? null; // fork:
       const runtime = yield* makeAntigravityAcpRuntime({
         ...runtimeInput,
         authMethod: auth.authMethod,
@@ -979,6 +976,13 @@ export const AntigravityDriver: ProviderDriver<
       });
       return {
         ...runtime,
+        ...(account
+          ? {
+              accountConfirmed: account.confirmed,
+              prompt: (...args: Parameters<typeof runtime.prompt>) =>
+                runtime.prompt(...args).pipe(Effect.ensuring(account.flush)),
+            }
+          : {}), // fork:
         accountId, // fork: charge a later limit to the process that reported it.
         setMode: (modeId: string) =>
           runtime.getModeState.pipe(
@@ -1436,6 +1440,7 @@ export const AntigravityDriver: ProviderDriver<
           authMethod: auth.authMethod,
           sharedLogin,
           run: usageRunner,
+          ...(accountPool ? { serializeLoginWrite: accountPool.serializeLoginWrite } : {}), // fork:
           oneAtATime: externalAgy.oneAtATime,
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),

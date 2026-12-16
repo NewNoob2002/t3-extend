@@ -425,6 +425,53 @@ describe("Antigravity account pool", () => {
 });
 
 describe("Antigravity account pool rotation", () => {
+  it.effect(
+    "keeps concurrent process logins apart, shares sessions, and saves only fresh renewals",
+    () =>
+      Effect.gen(function* () {
+        const { fs, path, acp, signIn, pool, readCurrent, slotText } = yield* fixture();
+        const a = yield* signIn("a@example.com");
+        const b = yield* signIn("b@example.com");
+        const root = path.dirname(acp);
+        const open = Effect.fnUntraced(function* () {
+          const { account } = yield* pool.openRuntime({ rotate: true });
+          if (!account) return expect.fail("missing isolated runtime");
+          const directory = path.join(root, account.appDataDir);
+          return { ...account, directory, file: path.join(directory, "antigravity-oauth-token") };
+        });
+        const first = yield* open();
+        const sibling = yield* open();
+        expect(first.file).not.toBe(sibling.file);
+        yield* fs.writeFileString(
+          path.join(first.directory, "conversations", "chat.db"),
+          "session",
+        );
+        yield* fs.writeFileString(path.join(first.directory, "brain", "child"), "work");
+        yield* pool.markExhausted(undefined, undefined, "gemini", a.id);
+        const next = yield* pool.openRuntime({ rotate: true, group: "gemini", targetId: b.id });
+        expect(next.account?.id).toBe(b.id);
+        const newPath = path.join(root, next.account!.appDataDir);
+        expect(yield* fs.readFileString(path.join(newPath, "conversations", "chat.db"))).toBe(
+          "session",
+        );
+        expect(yield* fs.readFileString(path.join(newPath, "brain", "child"))).toBe("work");
+        yield* fs.writeFileString(first.file, token("a@example.com", "renewed"));
+        yield* first.flush;
+        yield* fs.writeFileString(sibling.file, token("a@example.com", "late"));
+        yield* sibling.flush;
+        expect(yield* slotText(a.id)).toBe(token("a@example.com", "renewed"));
+        expect(yield* readCurrent()).toBe(token("b@example.com"));
+        yield* fs.writeFileString(first.file, token("b@example.com", "mismatch"));
+        expect(yield* first.confirmed).toBe(false);
+        yield* first.flush;
+        expect(yield* slotText(a.id)).toBe(token("a@example.com", "renewed"));
+        yield* pool.remove(a.id);
+        yield* fs.writeFileString(first.file, token("a@example.com", "removed"));
+        yield* first.flush;
+        expect(yield* fs.exists(path.join(acp, "accounts", a.id))).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.effect("names the next account, and swaps it in only when agy is about to start", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000_000);

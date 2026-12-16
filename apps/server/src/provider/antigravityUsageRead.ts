@@ -539,6 +539,9 @@ export const makeAntigravityCurrentUsage = Effect.fn("makeAntigravityCurrentUsag
     /** The sign-in is the agy CLI's own, in a keyring T3 does not open. */
     readonly sharedLogin: boolean;
     readonly run: AntigravityUsageRunner;
+    readonly serializeLoginWrite?: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     /** Holds every read behind any other agy that is reading limits. */
     readonly oneAtATime?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }) {
@@ -546,7 +549,8 @@ export const makeAntigravityCurrentUsage = Effect.fn("makeAntigravityCurrentUsag
     const path = yield* Path.Path;
     const signInPath = path.join(input.profileDirectory, "antigravity-acp", SIGN_IN_FILE);
     const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-    const writeLock = yield* Semaphore.make(1);
+    const serializeLoginWrite =
+      input.serializeLoginWrite ?? (yield* Semaphore.make(1)).withPermits(1);
     const oneAtATime = input.oneAtATime ?? (<A, E, R>(effect: Effect.Effect<A, E, R>) => effect);
     let remembered:
       | { readonly account: string; readonly at: number; readonly reading: AntigravityUsageReading }
@@ -623,16 +627,14 @@ export const makeAntigravityCurrentUsage = Effect.fn("makeAntigravityCurrentUsag
         account !== undefined &&
         antigravityTokenAccount(result.token) === account
       ) {
-        yield* writeLock
-          .withPermits(1)(
-            Effect.gen(function* () {
-              const current = yield* fs.readFileString(signInPath).pipe(Effect.option);
-              if (Option.isSome(current) && current.value === token) {
-                yield* writeFileStringAtomically({ filePath: signInPath, contents: result.token });
-              }
-            }),
-          )
-          .pipe(Effect.provide(context), Effect.ignore);
+        yield* serializeLoginWrite(
+          Effect.gen(function* () {
+            const current = yield* fs.readFileString(signInPath).pipe(Effect.option);
+            if (Option.isSome(current) && current.value === token) {
+              yield* writeFileStringAtomically({ filePath: signInPath, contents: result.token });
+            }
+          }),
+        ).pipe(Effect.provide(context), Effect.ignore);
       }
       // A read that never started agy says nothing worth keeping.
       const cacheable = result._tag !== "Failed" || result.reason !== "unavailable";

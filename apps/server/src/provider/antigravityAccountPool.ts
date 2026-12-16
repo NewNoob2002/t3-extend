@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Windows needs junctions for shared session directories.
+import * as NodeFSP from "node:fs/promises";
+import type * as Scope from "effect/Scope";
 import {
   type AntigravityQuotaGroup,
   ServerProviderUsageLimits,
@@ -7,6 +10,7 @@ import {
   ANTIGRAVITY_QUOTA_GROUPS,
   antigravityWindowQuotaGroup,
 } from "@t3tools/shared/fork/antigravityQuotaGroups";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -17,9 +21,8 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { antigravityNotice } from "./antigravityNotices.ts"; // fork:
 
-// fork: several Google accounts inside one Antigravity instance's own profile. agy only ever reads
-// and writes `antigravity-oauth-token`; the pool keeps one copy per account beside it and swaps the
-// copy in. Accounts join only through agy's own `--login`, nothing is imported from elsewhere.
+// fork: the current file selects an account for the next launch. Each child renews a private
+// copy and can commit it only to the same, still-current version of its own saved login.
 
 const TOKEN_FILE = "antigravity-oauth-token";
 /** The file agy reads and writes its sign-in in, under `<profile>/antigravity-acp/`. */
@@ -454,6 +457,22 @@ export interface AntigravityAccountPool {
    * that has spent `group` (without one, every group), or makes the switch `markExhausted` announced.
    * `swapped` when the file agy reads changed accounts; `spent` names the one rotated away from.
    */
+  readonly serializeLoginWrite: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  readonly openRuntime: (
+    options: Parameters<AntigravityAccountPool["ensureAvailable"]>[0],
+  ) => Effect.Effect<
+    {
+      readonly swapped: boolean;
+      readonly account?: {
+        readonly id: string;
+        readonly appDataDir: string;
+        readonly confirmed: Effect.Effect<boolean>;
+        readonly flush: Effect.Effect<void>;
+      };
+    },
+    AntigravityAccountPoolError,
+    Scope.Scope
+  >;
   readonly ensureAvailable: (options: {
     readonly rotate: boolean;
     readonly targetId?: string | undefined;
@@ -469,12 +488,15 @@ interface Identity {
   readonly email: string | null;
 }
 
+const isPoolError = Schema.is(AntigravityAccountPoolError);
+
 export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool")(function* (
   profileDirectory: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
+  const platform = yield* HostProcess.Platform;
   const lock = yield* Semaphore.make(1);
 
   const acpDirectory = path.join(profileDirectory, "antigravity-acp");
@@ -681,7 +703,7 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
     ),
   });
 
-  const synchronized = <A, E>(effect: Effect.Effect<A, E>) => lock.withPermits(1)(effect);
+  const synchronized = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
 
   const list: AntigravityAccountPool["list"] = synchronized(
     Effect.gen(function* () {
@@ -1105,64 +1127,153 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
     ),
   );
 
-  const ensureAvailable: AntigravityAccountPool["ensureAvailable"] = ({
+  const prepareAccount = Effect.fn("AntigravityAccountPool.prepareAccount")(function* ({
     rotate,
     group,
     targetId,
-  }) =>
+  }: Parameters<AntigravityAccountPool["ensureAvailable"]>[0]) {
+    const now = yield* Clock.currentTimeMillis;
+    const state = yield* readState;
+    const current = yield* currentIdentity;
+    if (targetId !== undefined) {
+      // The failed turn owns this choice. Concurrent starts and reordering cannot consume it.
+      if (!state.order.includes(targetId) || blockedUntil(state, targetId, group, now) !== null) {
+        return yield* poolError(antigravityNotice("accountsChanged").message);
+      }
+      if (current?.id === targetId) {
+        if ((yield* probeStatusOf(targetId)).failure?.reason === "expired") {
+          return yield* poolError(antigravityNotice("accountsChanged").message);
+        }
+        return { swapped: false };
+      }
+      if (!(yield* rotationCandidate(targetId))) {
+        return yield* poolError(antigravityNotice("accountNotSaved").message);
+      }
+      const captured = yield* captureCurrent(state);
+      yield* install(targetId);
+      yield* writeState(pruned(yield* withCurrent(captured.state, targetId), now));
+      return { swapped: true };
+    }
+    if (current === undefined) {
+      // A sign-in that never finished left no current file: bring the last account back.
+      if (state.currentId !== null && state.order.includes(state.currentId)) {
+        return yield* install(state.currentId).pipe(
+          Effect.as({ swapped: true }),
+          Effect.orElseSucceed(() => ({ swapped: false })),
+        );
+      }
+      return { swapped: false };
+    }
+    if (!rotate) return { swapped: false };
+    const spent =
+      group === undefined
+        ? wholeUntil(state, current.id, now)
+        : blockedUntil(state, current.id, group, now);
+    if (spent === null) return { swapped: false };
+    const captured = yield* captureCurrent(state);
+    const next = yield* nextUsable(captured.state, current.id, group, now);
+    if (!next) return { swapped: false };
+    yield* install(next.id);
+    yield* writeState(pruned(yield* withCurrent(captured.state, next.id), now));
+    return { swapped: true, spent: current.id };
+  });
+
+  const ensureAvailable: AntigravityAccountPool["ensureAvailable"] = (options) =>
+    synchronized(prepareAccount(options));
+
+  // Each child gets a private writable login. Only state belonging to the conversation
+  // follows a session across accounts, so a late refresh can never select another account.
+  const openRuntime: AntigravityAccountPool["openRuntime"] = (options) =>
     synchronized(
       Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const state = yield* readState;
-        const current = yield* currentIdentity;
-        if (targetId !== undefined) {
-          // The failed turn owns this choice. Concurrent starts and reordering cannot consume it.
-          if (
-            !state.order.includes(targetId) ||
-            blockedUntil(state, targetId, group, now) !== null
-          ) {
-            return yield* poolError(antigravityNotice("accountsChanged").message);
-          }
-          if (current?.id === targetId) {
-            if ((yield* probeStatusOf(targetId)).failure?.reason === "expired") {
-              return yield* poolError(antigravityNotice("accountsChanged").message);
+        const { swapped } = yield* prepareAccount(options);
+        const original = yield* currentIdentity;
+        if (!original) {
+          if (options.targetId || (yield* fs.exists(currentPath)))
+            return yield* poolError(antigravityNotice("accountInUseUnknown").message);
+          return { swapped };
+        }
+        const { id } = original;
+        const directory = path.join(acpDirectory, "tmp");
+        yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
+        const runtime = yield* fs.makeTempDirectoryScoped({
+          directory,
+          prefix: "account-" + id + "-",
+        });
+        const privateFile = path.join(runtime, TOKEN_FILE);
+        yield* writeAtomic(privateFile, original.text);
+        for (const name of ["settings.json", "installation_id"]) {
+          const source = path.join(acpDirectory, name);
+          if (yield* fs.exists(source)) yield* fs.copyFile(source, path.join(runtime, name));
+        }
+        for (const name of [
+          "conversations",
+          "brain",
+          "annotations",
+          "persistent_terminals",
+          "implicit",
+        ]) {
+          const shared = path.join(acpDirectory, name);
+          yield* fs.makeDirectory(shared, { recursive: true, mode: 0o700 });
+          yield* Effect.tryPromise({
+            try: async () => {
+              const info = await NodeFSP.lstat(shared);
+              if (!info.isDirectory()) throw new Error("Expected a session directory");
+              await NodeFSP.symlink(
+                path.resolve(shared),
+                path.join(runtime, name),
+                platform === "win32" ? "junction" : "dir",
+              );
+            },
+            catch: (cause) => poolError(antigravityNotice("accountSaveFailed").message, cause),
+          });
+        }
+        let baseline = original.text;
+        const privateIdentity = Effect.gen(function* () {
+          const text = yield* readText(privateFile);
+          if (text === undefined || (yield* identify(text))?.id !== id) return undefined;
+          return text;
+        });
+        const confirmed = privateIdentity.pipe(
+          Effect.map((text) => text !== undefined),
+          Effect.orElseSucceed(() => false),
+        );
+        const flush = synchronized(
+          Effect.gen(function* () {
+            const renewed = yield* privateIdentity;
+            if (!renewed || renewed === baseline) return;
+            const current = yield* currentIdentity;
+            if (current?.id === id) {
+              if (current.text !== baseline) return;
+              yield* writeAtomic(currentPath, renewed);
+            } else if ((yield* readText(slotPath(id))) !== baseline) {
+              return;
             }
-            return { swapped: false };
-          }
-          if (!(yield* rotationCandidate(targetId))) {
-            return yield* poolError(antigravityNotice("accountNotSaved").message);
-          }
-          const captured = yield* captureCurrent(state);
-          yield* install(targetId);
-          yield* writeState(pruned(yield* withCurrent(captured.state, targetId), now));
-          return { swapped: true };
-        }
-        if (current === undefined) {
-          // A sign-in that never finished left no current file: bring the last account back.
-          if (state.currentId !== null && state.order.includes(state.currentId)) {
-            return yield* install(state.currentId).pipe(
-              Effect.as({ swapped: true }),
-              Effect.orElseSucceed(() => ({ swapped: false })),
-            );
-          }
-          return { swapped: false };
-        }
-        if (!rotate) return { swapped: false };
-        const spent =
-          group === undefined
-            ? wholeUntil(state, current.id, now)
-            : blockedUntil(state, current.id, group, now);
-        if (spent === null) return { swapped: false };
-        const captured = yield* captureCurrent(state);
-        const next = yield* nextUsable(captured.state, current.id, group, now);
-        if (!next) return { swapped: false };
-        yield* install(next.id);
-        yield* writeState(pruned(yield* withCurrent(captured.state, next.id), now));
-        return { swapped: true, spent: current.id };
-      }),
+            yield* writeAtomic(slotPath(id), renewed);
+            baseline = renewed;
+            yield* forgetProbe(id);
+          }).pipe(
+            Effect.uninterruptible,
+            Effect.catch(() => Effect.logWarning("Could not save a refreshed Antigravity login.")),
+          ),
+        );
+        yield* Effect.addFinalizer(() => flush);
+        return {
+          swapped,
+          account: { id, appDataDir: path.relative(profileDirectory, runtime), confirmed, flush },
+        };
+      }).pipe(
+        Effect.mapError((cause) =>
+          isPoolError(cause)
+            ? cause
+            : poolError(antigravityNotice("accountSaveFailed").message, cause),
+        ),
+      ),
     );
 
   return {
+    openRuntime,
+    serializeLoginWrite: synchronized,
     list,
     currentId,
     add,

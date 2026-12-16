@@ -615,7 +615,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
-            "antigravity-acp",
+            expect.stringMatching(/^antigravity-acp[\\/]tmp[\\/]account-/), // fork:
           ]);
           expect(launch.profileDirectory).toBe(h.profileDirectory);
           expect(launch.forceFileStorage).toBe("1");
@@ -728,7 +728,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
-            "antigravity-acp",
+            expect.stringMatching(/^antigravity-acp[\\/]tmp[\\/]account-/), // fork:
           ]);
           expect(
             (yield* h.readRequests)

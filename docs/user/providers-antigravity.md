@@ -90,8 +90,10 @@ limit: **Gemini** models, and **Claude & GPT** models. An account that has used 
 still works for the other.
 
 Temporary rate limits leave the current account in place. Automatic selection skips saved
-accounts that require sign-in or have lost their saved login. If the selected account changes
-while a conversation is reopening, the turn stops so you can retry on the intended account.
+accounts that require sign-in or have lost their saved login. Each running agent uses a private
+copy of its sign-in. If another conversation switches accounts, the first agent can finish
+on its original account. When a turn resumes, T3 checks the replacement agent’s sign-in
+before sending the message again.
 
 Turn on **Switch accounts when quota runs out** to let T3 move on by itself. When a turn hits its
 usage limit, T3 marks that quota of the account as used up until its reset time, starts the agent on
