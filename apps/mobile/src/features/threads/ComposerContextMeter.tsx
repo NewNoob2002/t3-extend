@@ -3,7 +3,9 @@ import { formatTokensPerSecond, formatTurnSeconds } from "@t3tools/client-runtim
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react"; // fork: context breakdown
 import { supportsContextBreakdown } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown"; // fork: context breakdown
-import { Pressable, View } from "react-native";
+import { turnDetails } from "@t3tools/client-runtime/fork/contextBreakdown/turnDetails"; // fork:
+import { useState } from "react"; // fork:
+import { Pressable, View, ScrollView } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
@@ -157,6 +159,8 @@ export function ContextMeterCard(props: {
   const meter = useThreadContextMeter(props.threadRef);
   const speed = useThreadLastTurnSpeed(props.threadRef);
   const details = useThreadContextDetails(props.threadRef); // fork: context breakdown
+  const last = turnDetails(details?.lastTurn, t); // fork:
+  const [showResponses, setShowResponses] = useState(false); // fork:
   const canBreakDown = useAtomValue(
     contextBreakdownCommand.permissionAtom(props.threadRef.environmentId),
   ); // fork: context breakdown
@@ -226,16 +230,62 @@ export function ContextMeterCard(props: {
         ) : null}
         {speed !== null && speed.turnMs !== null ? (
           <Text className="text-sm text-foreground-muted">
-            {`${t("Total time")} ${formatTurnSeconds(speed.turnMs)} · ${t("Output")} ${t(
-              "{tokens} tokens",
-              { tokens: speed.outputTokens.toLocaleString("en-US") },
-            )}`}
+            {`${t("Total time")} ${formatTurnSeconds(speed.turnMs)}`}
+            {details?.lastTurn?.turnTokenUsage?.usageStatus === "complete"
+              ? null
+              : ` · ${t("Output")} ${t("{tokens} tokens", { tokens: speed.outputTokens.toLocaleString("en-US") })}`}
           </Text>
         ) : null}
       </View>
       {details === null || details.hitPercent === null ? null : (
         <ContextCacheDetails details={details} />
       )}
+      {/* fork: model and usage details */}
+      {last ? (
+        <View className="gap-1">
+          <Text className="text-sm font-t3-medium text-foreground">{t("Last completed turn")}</Text>
+          {last.rows.map(({ label, value }) => (
+            <Text key={label} className="text-sm text-foreground-muted">
+              {label}
+              {"  "}
+              <Text className="text-sm text-foreground">{value}</Text>
+            </Text>
+          ))}
+          {last.notes.map((note, index) => (
+            <Text
+              key={note}
+              className={cn(
+                "text-xs text-foreground-muted",
+                index === 0 && last.differs && "text-warning-foreground",
+              )}
+            >
+              {note}
+            </Text>
+          ))}
+          {last.responses.length ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showResponses }}
+              onPress={() => setShowResponses((open) => !open)}
+              style={{ minHeight: 44 }}
+              className="justify-center py-2"
+            >
+              <Text className="text-sm font-t3-medium text-foreground">
+                {t("Response details")} {showResponses ? "−" : "+"}
+              </Text>
+            </Pressable>
+          ) : null}
+          {showResponses && last.responses.length ? (
+            <ScrollView className="max-h-32" nestedScrollEnabled>
+              {last.responses.map(({ ordinal, text }) => (
+                <Text key={ordinal} className="py-1 text-xs text-foreground-muted">
+                  #{ordinal} {text}
+                </Text>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+      ) : null}
       {canBreakDown && supportsContextBreakdown(details?.driver ?? null) ? (
         breakdown.open ? (
           <ContextBreakdownSection

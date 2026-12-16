@@ -3789,10 +3789,32 @@ describe("PiAdapterV2", () => {
         live.type === "provider_turn.updated" ? live.providerTurn.tokenUsage : undefined,
         { inputTokens: 50_668, cachedInputTokens: 40_101 },
       );
+      // fork: count final messages once, independent of stream updates and session totals.
+      yield* fake.emit({ type: "message_end", message: { role: "assistant", usage } });
+      yield* fake.emit({
+        type: "message_end",
+        message: {
+          role: "assistant",
+          usage: { input: 7, output: 5, reasoning: 2, cacheRead: 3, cacheWrite: 1 },
+        },
+      });
       yield* fake.emit({ type: "agent_settled" });
       const completed = yield* takeEvent(
         (event) =>
           event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.deepInclude(
+        completed.type === "provider_turn.updated"
+          ? completed.providerTurn.turnTokenUsage
+          : undefined,
+        {
+          usageStatus: "complete",
+          inputTokens: 50679,
+          outputTokens: 128,
+          reasoningTokens: 2,
+          cachedInputTokens: 40104,
+          cacheCreationTokens: 10562,
+        },
       );
       assert.deepInclude(
         completed.type === "provider_turn.updated" ? completed.providerTurn.tokenUsage : undefined,

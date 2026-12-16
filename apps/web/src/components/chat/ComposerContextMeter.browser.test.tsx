@@ -292,3 +292,30 @@ it("names what a continued Codex conversation's file lacks instead of spreading 
   await expect.element(page.getByText("Earlier history (not recorded)")).toBeVisible();
   await expect.element(page.getByText("only the total is known", { exact: false })).toBeVisible();
 });
+
+// fork: the turn model is not evidence of a response declaration.
+it("shows an observed change, incomplete coverage and the per-response effort", async () => {
+  setup(36);
+  state.details = {
+    driver: "codex",
+    promptTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    uncachedTokens: null,
+    hitPercent: null,
+    lastTurn: {
+      model: "model-a",
+      modelObservation: {
+        requestedModel: "model-a",
+        responseCount: 2,
+        responses: [{ ordinal: 2, model: "model-b", effort: "high", serviceTier: "default" }],
+      },
+    },
+  };
+  await using screen = await renderMeter();
+  await screen.getByRole("button", { name: "Context usage 36%" }).click();
+  await expect.element(page.getByText("Model names differ")).toBeVisible();
+  await expect.element(page.getByText("Partial response data")).toBeVisible();
+  await page.getByText("Response details").click();
+  await expect.element(page.getByText("#2 model-b · Effort high · Tier default")).toBeVisible();
+});

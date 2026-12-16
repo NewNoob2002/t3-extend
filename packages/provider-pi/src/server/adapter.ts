@@ -233,6 +233,7 @@ const SESSION_HEADER_MAX_BYTES = 64 * 1024;
 
 // fork: the Pi behavior every dialect parameter defaults to.
 const PI_DIALECT: PiDialect = {
+  reportsTurnTokenUsage: true, // fork:
   driverKind: PI_PROVIDER,
   defaultBinary: "pi",
   capabilities: PiProviderCapabilitiesV2,
@@ -432,6 +433,8 @@ interface ActivePiTurn {
   /** The provider/model Pi reported on its latest assistant message. */
   reportedModel?: string;
   /** fork: running total of the turn's assistant message usage, for dialects that report it. */
+  usageIncomplete?: boolean; // fork:
+  hasSubagentWork?: boolean; // fork:
   usageTotals?: {
     input: number;
     output: number;
@@ -1677,6 +1680,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           },
         });
         if (toolName === "subagent") {
+          turn.hasSubagentWork = true; // fork:
           yield* emitSubagentTasks(turn, toolCallId, resultRecord, completed);
           if (completed) {
             yield* closeOpenSubagentTasks(turn, toolCallId, status, isError ? outputText : "");
@@ -2365,10 +2369,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   turnTokenUsage: {
                     usageScope: "main_agent" as const,
                     usageStatus:
-                      interrupted || failure !== null
+                      interrupted || failure !== null || turn.usageIncomplete
                         ? ("partial" as const)
                         : ("complete" as const),
-                    hasSubagents: false,
+                    hasSubagents: turn.hasSubagentWork === true,
                     inputTokens:
                       turn.usageTotals.input +
                       turn.usageTotals.cacheRead +
@@ -2380,7 +2384,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       : { cacheCreationTokens: turn.usageTotals.cacheWrite }),
                     ...(turn.usageTotals.reasoning === 0
                       ? {}
-                      : { reasoningTokens: turn.usageTotals.reasoning }),
+                      : {
+                          reasoningTokens: Math.min(
+                            turn.usageTotals.reasoning,
+                            turn.usageTotals.output,
+                          ),
+                        }),
                   },
                 }),
             ...(turn.reportedModel === undefined ? {} : { model: turn.reportedModel }),
@@ -2708,18 +2717,33 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (dialect.reportsTurnTokenUsage === true) {
               // fork: one provider request per assistant message, so the turn's total is their sum.
               const usage = recordField(message, "usage");
-              const totals = (turn.usageTotals ??= {
-                input: 0,
-                output: 0,
-                cacheRead: 0,
-                cacheWrite: 0,
-                reasoning: 0,
-              });
-              totals.input += nonNegativeInteger(usage, "input") ?? 0;
-              totals.output += nonNegativeInteger(usage, "output") ?? 0;
-              totals.cacheRead += nonNegativeInteger(usage, "cacheRead") ?? 0;
-              totals.cacheWrite += nonNegativeInteger(usage, "cacheWrite") ?? 0;
-              totals.reasoning += nonNegativeInteger(usage, "reasoningTokens") ?? 0;
+              const inputTokens = nonNegativeInteger(usage, "input");
+              const outputTokens = nonNegativeInteger(usage, "output");
+              const cacheRead = nonNegativeInteger(usage, "cacheRead") ?? 0;
+              const cacheWrite = nonNegativeInteger(usage, "cacheWrite") ?? 0;
+              if (
+                inputTokens === undefined ||
+                outputTokens === undefined ||
+                inputTokens + outputTokens + cacheRead + cacheWrite === 0
+              ) {
+                turn.usageIncomplete = true;
+              } else {
+                const totals = (turn.usageTotals ??= {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  reasoning: 0,
+                });
+                totals.input += inputTokens;
+                totals.output += outputTokens;
+                totals.cacheRead += cacheRead;
+                totals.cacheWrite += cacheWrite;
+                totals.reasoning +=
+                  nonNegativeInteger(usage, "reasoningTokens") ??
+                  nonNegativeInteger(usage, "reasoning") ??
+                  0;
+              }
             }
             const reportedProvider = recordString(message, "provider");
             const reportedModelId = recordString(message, "model");

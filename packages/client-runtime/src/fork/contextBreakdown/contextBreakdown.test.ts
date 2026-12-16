@@ -7,6 +7,8 @@ const projection = (usage: Record<string, unknown> | undefined, driver = "claude
   ({
     thread: { activeProviderThreadId: "pt-1", forkedFrom: null },
     contextTransfers: [],
+    runs: [],
+    attempts: [],
     providerThreads: [{ id: "pt-1", driver, contextUsage: null }],
     providerTurns:
       usage === undefined
@@ -20,6 +22,27 @@ const projection = (usage: Record<string, unknown> | undefined, driver = "claude
   }) as never;
 
 describe("deriveThreadContextDetails", () => {
+  it("ignores rolled back turns and retired providers when displaying a model", () => {
+    const result = deriveThreadContextDetails({
+      thread: { activeProviderThreadId: "active", forkedFrom: null },
+      contextTransfers: [],
+      providerThreads: [{ id: "active", driver: "codex", contextUsage: null }],
+      runs: [{ id: "undo", status: "rolled_back" }],
+      attempts: [{ id: "discarded", runId: "undo" }],
+      providerTurns: [
+        { providerThreadId: "active", status: "completed", model: "retained" },
+        {
+          providerThreadId: "active",
+          status: "completed",
+          model: "undone",
+          runAttemptId: "discarded",
+        },
+        { providerThreadId: "retired", status: "completed", model: "old" },
+      ],
+    } as never);
+    expect(result.lastTurn?.model).toBe("retained");
+  });
+
   it("splits the last request's prompt into read, written and uncached", () => {
     expect(
       deriveThreadContextDetails(

@@ -8,6 +8,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { memo, useState } from "react";
 import { useAtomValue } from "@effect/atom-react"; // fork: context breakdown
+import { turnDetails } from "@t3tools/client-runtime/fork/contextBreakdown/turnDetails"; // fork:
 import { supportsContextBreakdown } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown"; // fork: context breakdown
 import * as Schema from "effect/Schema"; // fork: context breakdown
 
@@ -97,6 +98,7 @@ function ContextMeterDetails(props: {
   const meter = useThreadContextMeter(threadRef);
   const speed = useThreadLastTurnSpeed(threadRef);
   const details = useThreadContextDetails(threadRef); // fork: context breakdown
+  const last = turnDetails(details?.lastTurn, t); // fork:
   const canBreakDown = useAtomValue(
     contextBreakdownCommand.permissionAtom(threadRef.environmentId),
   ); // fork: context breakdown
@@ -156,6 +158,41 @@ function ContextMeterDetails(props: {
                 speed: formatTokensPerSecond(speed.tokensPerSecond),
               })}
         </span>
+      ) : null}
+      {/* fork: only the response body can confirm a response model. */}
+      {last ? (
+        <div className="flex flex-col gap-1 border-t border-border pt-2" data-turn-observation="">
+          <span className="font-medium">{t("Last completed turn")}</span>
+          {last.rows.map(({ label, value }) => (
+            <div key={label} className="flex items-baseline justify-between gap-3">
+              <span className="shrink-0 text-muted-foreground">{label}</span>
+              <span className="min-w-0 text-end [overflow-wrap:anywhere]">{value}</span>
+            </div>
+          ))}
+          {last.notes.map((note, index) => (
+            <span
+              key={note}
+              className={cn(
+                "tabular-nums text-muted-foreground",
+                index === 0 && last.differs && "text-warning-foreground",
+              )}
+            >
+              {note}
+            </span>
+          ))}
+          {last.responses.length ? (
+            <details>
+              <summary className="cursor-pointer font-medium">{t("Response details")}</summary>
+              <ol className="mt-1 space-y-1">
+                {last.responses.map(({ ordinal, text }) => (
+                  <li key={ordinal} className="text-muted-foreground [overflow-wrap:anywhere]">
+                    #{ordinal} {text}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
+        </div>
       ) : null}
       {breakdownAvailable && !breakdownOpen ? (
         <Button

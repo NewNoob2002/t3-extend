@@ -1,6 +1,7 @@
 // fork: what the composer's context details show beyond the total: the prompt cache of the last
 // request, and what the context window is made of. Shared by web and mobile.
 import type {
+  OrchestrationV2ProviderTurn,
   ContextBreakdownCategory,
   ContextBreakdownCategoryId,
   ContextBreakdownCategoryKind,
@@ -8,7 +9,7 @@ import type {
   ThreadContextBreakdown,
 } from "@t3tools/contracts";
 
-import { latestProviderTurnTokenUsage } from "../../state/contextWindow.ts";
+import { keptProviderTurns, latestProviderTurnTokenUsage } from "../../state/contextWindow.ts";
 import type { ThreadStructure } from "../../state/models.ts";
 
 const BREAKDOWN_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
@@ -19,6 +20,10 @@ export function supportsContextBreakdown(driver: string | null): boolean {
 
 /** The prompt cache of the last request, in tokens; null where the provider does not report it. */
 export interface ContextDetails {
+  readonly lastTurn?: Pick<
+    OrchestrationV2ProviderTurn,
+    "model" | "turnTokenUsage" | "modelObservation"
+  >;
   readonly driver: string | null;
   readonly promptTokens: number | null;
   readonly cacheReadTokens: number | null;
@@ -34,14 +39,27 @@ const roundTenth = (value: number) => Math.round(value * 10) / 10;
 export function deriveThreadContextDetails(
   projection: Pick<
     ThreadStructure,
-    "thread" | "contextTransfers" | "providerThreads" | "providerTurns"
+    "thread" | "contextTransfers" | "providerThreads" | "providerTurns" | "runs" | "attempts"
   >,
 ): ContextDetails {
   const providerThread = projection.providerThreads.find(
     (thread) => thread.id === projection.thread.activeProviderThreadId,
   );
   const driver = providerThread?.driver ?? null;
-  const usage = latestProviderTurnTokenUsage(projection.providerTurns, projection, providerThread);
+  const turns = keptProviderTurns(projection);
+  const completed =
+    providerThread &&
+    turns.findLast(
+      (turn) => turn.providerThreadId === providerThread.id && turn.status === "completed",
+    );
+  const lastTurn =
+    completed &&
+    (completed.model ||
+      completed.modelObservation ||
+      completed.turnTokenUsage?.usageStatus === "complete")
+      ? { lastTurn: completed }
+      : {};
+  const usage = latestProviderTurnTokenUsage(turns, projection, providerThread);
   const prompt = usage?.inputTokens;
   if (
     usage === null ||
@@ -51,6 +69,7 @@ export function deriveThreadContextDetails(
   ) {
     return {
       driver,
+      ...lastTurn,
       promptTokens: null,
       cacheReadTokens: null,
       cacheWriteTokens: null,
@@ -62,6 +81,7 @@ export function deriveThreadContextDetails(
   const write = usage.cacheCreationInputTokens ?? null;
   return {
     driver,
+    ...lastTurn,
     promptTokens: prompt,
     cacheReadTokens: read,
     cacheWriteTokens: write,
