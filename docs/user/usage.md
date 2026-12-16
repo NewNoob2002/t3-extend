@@ -31,8 +31,9 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 
 ## Check the last turn
 
-Select the context ring next to the composer. The blue bar shows context usage and the green
-bar shows the last request’s cache hit rate. Reasoning tokens are included in output.
+Select the context ring next to the composer. The blue bar shows context usage. The percentage
+beside **Cache hit rate** shows how much of the last request’s input came from the cache.
+Reasoning tokens are included in output.
 Choose **View breakdown** for a closer look at Claude Code, Codex or Antigravity context.
 Antigravity estimates the share of each category from its latest generation record.
 
