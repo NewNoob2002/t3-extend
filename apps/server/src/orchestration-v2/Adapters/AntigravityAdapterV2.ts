@@ -1,5 +1,6 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  ThreadContextBreakdownError, // fork:
   ProviderDriverKind,
   ProviderInstanceId,
   type OrchestrationV2ProviderCapabilities,
@@ -43,7 +44,12 @@ import {
   readAntigravitySubagentTranscript,
 } from "../../provider/acp/AntigravityChildWork.ts";
 import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityClientFiles.ts";
-import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"; // fork:
+import {
+  readAntigravityContext,
+  readAntigravityResponseModels,
+  watchAntigravityPromptOutcome,
+} from "../../provider/acp/AntigravityTurnOutcome.ts";
 import {
   antigravityApprovalOptions,
   antigravityApprovalPresentation,
@@ -440,6 +446,7 @@ export function makeAntigravityAcpAdapterFlavor(
               rootSessionId: sessionId,
               agentStartedAt,
             }),
+          responseModels: readAntigravityResponseModels, // fork:
           executedModel: (sessionId: string) =>
             readAntigravityExecutedModel({ profileDirectory, sessionId }),
         }),
@@ -455,7 +462,7 @@ export const makeAntigravityAdapterV2 = Effect.fn("makeAntigravityAdapterV2")(fu
     path: yield* Path.Path,
     host: yield* ProviderHost.ProviderHost,
   };
-  return yield* makeAcpAdapterV2({
+  const adapter = yield* makeAcpAdapterV2({
     instanceId: options.instanceId,
     flavor: makeAntigravityAcpAdapterFlavor({ ...options, ...services }),
     selfInvocation: options.selfInvocation,
@@ -464,4 +471,22 @@ export const makeAntigravityAdapterV2 = Effect.fn("makeAntigravityAdapterV2")(fu
       ? {}
       : { continuationRequests: options.continuationRequests }),
   });
+  const profile = options.profileDirectory;
+  if (!profile) return adapter;
+  return {
+    ...adapter,
+    contextBreakdown: Effect.fn("AntigravityAdapterV2.contextBreakdown")(function* ({
+      threadId,
+      providerThread,
+    }) {
+      const session = providerThread.nativeThreadRef?.nativeId;
+      const answer = session ? yield* readAntigravityContext(profile, session) : undefined;
+      if (!answer)
+        return yield* new ThreadContextBreakdownError({
+          threadId,
+          reason: session ? "unsupported" : "no_session",
+        });
+      return answer;
+    }),
+  } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
 });

@@ -1,3 +1,4 @@
+import { makeResponseModels } from "@t3tools/provider-core/server/responseModels"; // fork:
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
@@ -432,6 +433,8 @@ interface ActivePiTurn {
   stopTreeRefs?: PiTurnTreeRefs | null;
   /** The provider/model Pi reported on its latest assistant message. */
   reportedModel?: string;
+  readonly observedModels: ReturnType<typeof makeResponseModels>; // fork:
+  requestedModelId?: string; // fork:
   /** fork: running total of the turn's assistant message usage, for dialects that report it. */
   usageIncomplete?: boolean; // fork:
   hasSubagentWork?: boolean; // fork:
@@ -2392,6 +2395,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                         }),
                   },
                 }),
+            modelObservation: turn.observedModels.snapshot(
+              turn.requestedModelId ?? turn.turnInput.modelSelection.model,
+            ), // fork:
             ...(turn.reportedModel === undefined ? {} : { model: turn.reportedModel }),
           },
         });
@@ -2747,6 +2753,24 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             }
             const reportedProvider = recordString(message, "provider");
             const reportedModelId = recordString(message, "model");
+            // fork: message.model is the configured id. A gateway may separately name its upstream.
+            if (
+              recordString(message, "stopReason") !== "error" &&
+              recordString(message, "stopReason") !== "aborted"
+            ) {
+              const requested = turn.turnInput.modelSelection.model;
+              if (
+                !turn.requestedModelId &&
+                reportedProvider &&
+                requested.startsWith(reportedProvider + "/")
+              ) {
+                turn.requestedModelId = requested.slice(reportedProvider.length + 1);
+              }
+              turn.observedModels.record(
+                recordString(message, "responseId") ?? recordString(event, "messageId"),
+                recordString(message, "upstreamModel") ?? recordString(message, "responseModel"),
+              );
+            }
             if (reportedProvider && reportedModelId) {
               turn.reportedModel = `${reportedProvider}/${reportedModelId}`;
             }
@@ -4217,6 +4241,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               interrupted: false,
               nativeAborted: false,
               sawAgentActivity: false,
+              observedModels: makeResponseModels(dialect.driverKind === "omp" ? "omp" : "pi"), // fork:
               adoptedWake: false,
               promptMayBeCommandOnly:
                 compactCommand !== null || (payload?.message.trimStart().startsWith("/") ?? false),

@@ -241,7 +241,11 @@ describe("OmpAdapterV2", () => {
       yield* startTurn(runtime, providerThread, "full-access");
       const prompt = yield* fake.takeRequest("prompt");
       assert.equal(prompt["message"], "Reply with exactly the single word: pong");
-      for (const frame of [...pongTurn(), ...agentEnd()]) yield* fake.emit(frame);
+      for (const frame of [
+        ...pongTurn(assistantMessage("pong", { upstreamModel: "served-omp" })),
+        ...agentEnd(),
+      ])
+        yield* fake.emit(frame);
 
       const answer = yield* takeEvent(
         (event) =>
@@ -260,6 +264,12 @@ describe("OmpAdapterV2", () => {
           event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
       );
       assert.equal(completed.driver, OMP_PROVIDER);
+      assert.deepInclude(
+        completed.type === "provider_turn.updated"
+          ? completed.providerTurn.modelObservation
+          : undefined,
+        { source: "omp", responseCount: 1, responses: [{ ordinal: 1, model: "served-omp" }] },
+      );
       // The speed meter reads this: input counts cache reads, and nothing is shown without it.
       assert.deepEqual(
         completed.type === "provider_turn.updated" && completed.providerTurn.turnTokenUsage,

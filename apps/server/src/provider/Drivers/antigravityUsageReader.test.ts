@@ -8,6 +8,11 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  watchAntigravityPromptOutcome,
+  readAntigravityResponseModels,
+  readAntigravityContext,
+} from "../acp/AntigravityTurnOutcome.ts"; // fork:
 import { parseRateTable, priceUsage } from "../../usage/usagePricing.ts";
 
 import {
@@ -75,6 +80,64 @@ const records = (result: Pick<Effect.Success<ReturnType<typeof readAntigravityUs
   result.files.flatMap((file) => file.records);
 
 describe("readAntigravityUsage", () => {
+  it.effect("attributes only new declarations and apportions the latest generation's input", () =>
+    Effect.gen(function* () {
+      const profile = yield* tempDir;
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const directory = path.join(profile, "antigravity-acp", "conversations");
+      yield* fs.makeDirectory(directory, { recursive: true });
+      const filename = path.join(directory, "fixture.db");
+      const row = (name: string, tokens: number) =>
+        protoBytes(1, [...protoText(1, name), ...protoNumber(4, tokens)]);
+      const breakdown = protoBytes(3, [...row("Mcp Tools", 40), ...row("Chat Messages", 60)]);
+      const context = protoBytes(10, [
+        ...protoNumber(1, 100),
+        ...breakdown,
+        ...protoNumber(4, 1000),
+      ]);
+      const generation = (model: string) =>
+        new Uint8Array(
+          protoBytes(1, [
+            ...protoText(21, "display-only"),
+            ...protoText(19, model),
+            ...protoBytes(4, [
+              ...protoNumber(2, 80),
+              ...protoNumber(5, 40),
+              ...protoText(13, "standard"),
+            ]),
+            ...protoBytes(9, context),
+          ]),
+        );
+      yield* seedDatabase(filename, (db) =>
+        Effect.gen(function* () {
+          yield* createTables(db);
+          yield* db.run("INSERT INTO gen_metadata VALUES (?,?)", [1, generation("previous")]);
+        }),
+      );
+      const check = yield* watchAntigravityPromptOutcome(profile, "fixture");
+      yield* seedDatabase(filename, (db) =>
+        Effect.gen(function* () {
+          yield* db.run("INSERT INTO gen_metadata VALUES (?,?)", [2, generation("")]);
+          yield* db.run("INSERT INTO gen_metadata VALUES (?,?)", [3, generation("actual")]);
+        }),
+      );
+      assert.deepEqual(yield* readAntigravityResponseModels(check, "requested"), {
+        source: "antigravity",
+        requestedModel: "requested",
+        responseCount: 2,
+        responses: [{ ordinal: 2, model: "actual", serviceTier: "standard" }],
+      });
+      const result = yield* readAntigravityContext(profile, "fixture");
+      assert.deepEqual(result?.categories, [
+        { id: "mcp_tools", kind: "used", tokens: 48 },
+        { id: "messages", kind: "used", tokens: 72 },
+        { id: "free_space", kind: "free", tokens: 880 },
+      ]);
+      assert.isUndefined(yield* readAntigravityContext(profile, "../fixture"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "deduplicates Antigravity generation and step usage while preserving retry model and token buckets",
     () =>

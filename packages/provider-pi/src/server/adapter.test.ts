@@ -3795,6 +3795,8 @@ describe("PiAdapterV2", () => {
         type: "message_end",
         message: {
           role: "assistant",
+          model: "configured",
+          responseModel: "served-pi",
           usage: { input: 7, output: 5, reasoning: 2, cacheRead: 3, cacheWrite: 1 },
         },
       });
@@ -3802,6 +3804,12 @@ describe("PiAdapterV2", () => {
       const completed = yield* takeEvent(
         (event) =>
           event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.deepInclude(
+        completed.type === "provider_turn.updated"
+          ? completed.providerTurn.modelObservation
+          : undefined,
+        { source: "pi", responseCount: 2, responses: [{ ordinal: 2, model: "served-pi" }] },
       );
       assert.deepInclude(
         completed.type === "provider_turn.updated"

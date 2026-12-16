@@ -9387,7 +9387,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         );
         const usage = { ...zeroUsage, input_tokens: 9_667, output_tokens: 2 };
         const frames = [
-          usageStreamFrame({ type: "message_start", message: { id: "msg_gateway", usage } }),
+          usageStreamFrame({
+            type: "message_start",
+            message: { id: "msg_gateway", model: "served-sonnet", usage },
+          }),
           makeResultFrame({
             uuid: "00000000-0000-4000-8000-000000000680",
             result: "OK",
@@ -9412,6 +9415,19 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
             ? [event.providerTurn.tokenUsage.maxTokens]
             : [],
+        );
+        const completed = harness.events.findLast(
+          (event) => event.type === "provider_turn.updated",
+        );
+        assert.deepInclude(
+          completed?.type === "provider_turn.updated"
+            ? completed.providerTurn.modelObservation
+            : undefined,
+          {
+            source: "claude",
+            responseCount: 1,
+            responses: [{ ordinal: 1, model: "served-sonnet" }],
+          },
         );
         assert.deepEqual(windows, [null, 1_048_576]);
         assert.strictEqual(harness.runtime.getModelContextWindow?.(modelSelection), 1_048_576);

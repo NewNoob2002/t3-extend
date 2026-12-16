@@ -11,6 +11,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
+import { makeResponseModels } from "@t3tools/provider-core/server/responseModels"; // fork:
+import {
+  antigravityGenerationContext,
+  antigravityResponseModel,
+} from "../Drivers/antigravityUsageReader.ts"; // fork:
 import { antigravityPlannerStepHasToolCalls } from "./AntigravityChildWork.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 
@@ -374,6 +379,7 @@ interface PromptBaseline {
   readonly sessionId: string;
   readonly identity: { readonly dev: number; readonly ino: number } | undefined;
   readonly startIndex: number;
+  readonly generationIndex: number | undefined; // fork:
 }
 
 // Where each check's prompt started, so a prompt-steer can read the whole turn.
@@ -418,12 +424,21 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     yield* Effect.logWarning("The Antigravity session log is not this session's own file.");
     return typedOnly;
   }
-  const startIndex =
-    before.startIndex ??
-    (yield* readSteps(NodePath.join(before.root, ...segments), lastStepIndex).pipe(
-      Effect.map((index) => index ?? -1),
-      Effect.orElseSucceed(() => undefined),
-    ));
+  // fork: generation indices and trajectory steps advance independently.
+  const baseline =
+    before.startIndex === -1
+      ? { step: -1, generation: -1 }
+      : yield* readSteps(NodePath.join(before.root, ...segments), (db) => {
+          const step = lastStepIndex(db);
+          // A CLI schema change must not disable the independent quota and error check.
+          try {
+            const idx = db.prepare("SELECT max(idx) AS idx FROM gen_metadata").get()?.idx;
+            return { step, generation: typeof idx === "number" ? idx : -1 };
+          } catch {
+            return { step, generation: undefined };
+          }
+        }).pipe(Effect.orElseSucceed(() => undefined));
+  const startIndex = baseline?.step;
   if (startIndex === undefined) {
     yield* Effect.logWarning("Could not read the Antigravity session log before the prompt.");
     return typedOnly;
@@ -475,6 +490,84 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     sessionId,
     identity: before.identity,
     startIndex,
+    generationIndex: baseline?.generation ?? (startIndex === -1 ? -1 : undefined), // fork:
   });
   return check;
 });
+
+// fork: on a steer or account switch the original prompt's check still owns the baseline.
+const generationFile = async (profile: string, sessionId: string) => {
+  if (!NATIVE_SESSION_ID.test(sessionId)) return undefined;
+  const root = await antigravityProfileRoot(profile);
+  if (!root) return undefined;
+  return antigravityManagedPath(root, [...conversationSegments, sessionId + ".db"], "file");
+};
+
+export const readAntigravityResponseModels = Effect.fn("AntigravityTurnOutcome.models")(
+  function* (check: PromptOutcomeCheck, requestedModel: string) {
+    const start = promptBaselines.get(check);
+    if (!start || start.generationIndex === undefined) return undefined;
+    const after = yield* Effect.tryPromise({
+      try: () => generationFile(start.root, start.sessionId),
+      catch: sessionLogError,
+    });
+    if (
+      !after ||
+      (start.identity &&
+        (after.info.dev !== start.identity.dev || after.info.ino !== start.identity.ino))
+    )
+      return undefined;
+    const from = start.generationIndex;
+    return yield* readSteps(after.path, (db) => {
+      const result = makeResponseModels("antigravity");
+      const statement = db.prepare(
+        "SELECT idx,CASE WHEN length(data)<=2097152 THEN data END AS blob FROM gen_metadata WHERE idx>? ORDER BY idx DESC LIMIT 32",
+      );
+      const count = Number(
+        db.prepare("SELECT count(*) AS n FROM gen_metadata WHERE idx>?").get(from)?.n ?? 0,
+      );
+      const entries: Array<ReturnType<typeof antigravityResponseModel> | undefined> = [];
+      for (const row of statement.iterate(from)) {
+        let model;
+        try {
+          model = row.blob instanceof Uint8Array ? antigravityResponseModel(row.blob) : undefined;
+        } catch {
+          model = undefined;
+        }
+        entries.push(model);
+      }
+      for (const entry of entries.reverse()) result.record(undefined, entry?.model, entry?.tier);
+      const observed = result.snapshot(requestedModel);
+      if (!observed || count <= entries.length) return observed;
+      return {
+        ...observed,
+        responseCount: count,
+        responses: observed.responses.map((item) => ({
+          ...item,
+          ordinal: item.ordinal + count - entries.length,
+        })),
+      };
+    });
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
+export const readAntigravityContext = Effect.fn("AntigravityTurnOutcome.context")(
+  function* (profile: string, sessionId: string) {
+    const file = yield* Effect.tryPromise({
+      try: () => generationFile(profile, sessionId),
+      catch: sessionLogError,
+    });
+    if (!file) return undefined;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    return yield* readSteps(file.path, (db) => {
+      const data = db
+        .prepare(
+          "SELECT CASE WHEN length(data)<=8388608 THEN data END AS blob FROM gen_metadata ORDER BY idx DESC LIMIT 1",
+        )
+        .get()?.blob;
+      return data instanceof Uint8Array ? antigravityGenerationContext(data, now) : undefined;
+    });
+  },
+  Effect.orElseSucceed(() => undefined),
+);

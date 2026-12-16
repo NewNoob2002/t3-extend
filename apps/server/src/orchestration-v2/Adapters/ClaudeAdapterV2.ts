@@ -1,3 +1,4 @@
+import { makeResponseModels } from "@t3tools/provider-core/server/responseModels"; // fork:
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -6157,6 +6158,7 @@ interface ActiveClaudeTurnContext {
   // Ledger growth of the steered segments; undefined once any segment's growth is unknown.
   steeredLedgerUsage: ClaudeLedgerUsage | undefined;
   readonly rootModels: Set<string>;
+  readonly observedModels: ReturnType<typeof makeResponseModels>; // fork:
   readonly subagentsByTaskId: Map<string, ActiveClaudeSubagent>;
   readonly subagentsByToolUseId: Map<string, ActiveClaudeSubagent>;
   readonly promptUuid: string | null;
@@ -11537,6 +11539,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     completedAt: input.completedAt,
                   }),
                   ...(promptDropped ? { promptDropped: true as const } : {}),
+                  modelObservation: input.context.observedModels.snapshot(
+                    input.context.input.modelSelection.model,
+                  ), // fork:
                   turnTokenUsage: normalizeClaudeTurnTokenUsage(
                     input.result,
                     input.context.subagentsByTaskId.size > 0 ||
@@ -12911,6 +12916,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const event = message.event;
             const reasoning = context.reasoning;
             if (event.type === "message_start") {
+              if (!input.replayed && event.message.model !== "<synthetic>") {
+                context.observedModels.record(
+                  event.message.id,
+                  event.message.model,
+                  event.message.usage?.service_tier,
+                ); // fork:
+              }
               reasoning.messageId = event.message.id;
               reasoning.streamBlocks.clear();
               context.assistant.streamBlocks.clear();
@@ -13098,6 +13110,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (message.parent_tool_use_id === null) {
               // CLI notices and API errors arrive as assistant messages from "<synthetic>".
               if (message.message.model && message.message.model !== "<synthetic>") {
+                context.observedModels.record(
+                  message.message.id,
+                  message.message.model,
+                  message.message.usage?.service_tier,
+                ); // fork:
                 context.rootModels.add(message.message.model);
                 context.executedModel = resolveClaudeReportedModelSlug(
                   modelCatalog,
@@ -16065,6 +16082,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               steersClosed: false,
               steeredLedgerUsage: { inputTokens: 0, outputTokens: 0 },
               rootModels: new Set(),
+              observedModels: makeResponseModels("claude"), // fork:
               subagentsByTaskId: new Map(),
               subagentsByToolUseId: new Map(),
               promptUuid,

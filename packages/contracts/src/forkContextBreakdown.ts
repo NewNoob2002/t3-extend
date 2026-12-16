@@ -78,6 +78,7 @@ export const ThreadContextBreakdown = Schema.Struct({
    * MCP tools; `transcript` the provider's session file.
    */
   source: Schema.Literals(["live", "resumed", "transcript"]),
+  provider: Schema.optional(Schema.Literal("antigravity")),
   model: Schema.NullOr(Schema.String.check(Schema.isMaxLength(256))),
   totalTokens: NonNegativeInt,
   maxTokens: NonNegativeInt,

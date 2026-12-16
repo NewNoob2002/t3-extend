@@ -5,6 +5,8 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 import { pipe } from "effect/Function";
 
+import type { ContextBreakdownCategoryId, ThreadContextBreakdown } from "@t3tools/contracts"; // fork:
+import { observedModel } from "@t3tools/provider-core/server/responseModels"; // fork:
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -95,6 +97,87 @@ const textAt = (value: Fields, key: number) => {
   const bytes = bytesAt(value, key);
   return bytes === undefined ? "" : utf8Decoder.decode(bytes).trim();
 };
+// fork: field 21 is a display name. Only field 19 declares a response model.
+const responseFields = new Set([4, 19]);
+export function antigravityResponseModel(bytes: Uint8Array) {
+  const chat = nested(fields(bytes, ROOT_FIELDS), 1, responseFields);
+  return {
+    model: observedModel(textAt(chat, 19)),
+    tier: observedModel(textAt(nested(chat, 4, new Set([13])), 13)),
+  };
+}
+
+const contextIds = new Map<string, ContextBreakdownCategoryId>([
+  ["system prompt", "system_prompt"],
+  ["mcp tools", "mcp_tools"],
+  ["tools", "system_tools"],
+  ["subagents", "custom_agents"],
+  ["skills", "skills"],
+  ["rules", "memory_files"],
+  ["chat messages", "messages"],
+  ["messages", "messages"],
+  ["tool calls", "tool_calls"],
+]);
+export function antigravityGenerationContext(
+  bytes: Uint8Array,
+  generatedAt: string,
+): ThreadContextBreakdown | undefined {
+  const chat = nested(fields(bytes, ROOT_FIELDS), 1, GEN_FIELDS);
+  const context = nested(nested(chat, 9, new Set([10])), 10, new Set([1, 3, 4]));
+  const maxTokens = numberAt(context, 4);
+  const usage = nested(chat, 4, USAGE_FIELDS);
+  const totalTokens = numberAt(usage, 2) + numberAt(usage, 5) || numberAt(context, 1);
+  if (maxTokens <= 0 || totalTokens <= 0 || totalTokens > maxTokens) return undefined;
+  const categories = new Map<ContextBreakdownCategoryId, number>();
+  const groups = nested(context, 3, new Set([1])).get(1) ?? [];
+  const add = (id: ContextBreakdownCategoryId, tokens: number) => {
+    if (tokens > 0) categories.set(id, (categories.get(id) ?? 0) + tokens);
+  };
+  for (const payload of groups) {
+    if (!(payload instanceof Uint8Array)) continue;
+    const row = fields(payload, new Set([1, 4, 5]));
+    const id = contextIds.get(textAt(row, 1).toLowerCase()) ?? "other";
+    let tokens = numberAt(row, 4);
+    if (id === "system_prompt") {
+      for (const part of row.get(5) ?? []) {
+        if (!(part instanceof Uint8Array)) continue;
+        const sub = fields(part, new Set([1, 3]));
+        if (textAt(sub, 1).toLowerCase() !== "skills") continue;
+        const skills = Math.min(tokens, numberAt(sub, 3));
+        add("skills", skills);
+        tokens -= skills;
+      }
+    }
+    add(id, tokens);
+  }
+  const sum = [...categories.values()].reduce((a, b) => a + b, 0);
+  if (!Number.isSafeInteger(sum) || sum === 0) return undefined;
+  // Cumulative rounding keeps estimated rows equal to the reported input total.
+  let weight = 0;
+  let allocated = 0;
+  const rows = [...categories].map(([id, count]) => {
+    weight += count;
+    const next = Math.round((weight / sum) * totalTokens);
+    const tokens = next - allocated;
+    allocated = next;
+    return { id, kind: "used" as const, tokens };
+  });
+  return {
+    basis: "estimated",
+    source: "transcript",
+    provider: "antigravity",
+    model: observedModel(textAt(chat, 19)) ?? null,
+    totalTokens,
+    maxTokens,
+    generatedAt,
+    categories: [...rows, { id: "free_space", kind: "free", tokens: maxTokens - totalTokens }],
+    memoryFiles: [],
+    skills: [],
+    agents: [],
+    mcpTools: [],
+  };
+}
+
 const timestamp = (value: Fields) => {
   const seconds = numberAt(value, 1);
   return seconds > 0 ? seconds * 1000 + Math.floor(numberAt(value, 2) / 1_000_000) : null;

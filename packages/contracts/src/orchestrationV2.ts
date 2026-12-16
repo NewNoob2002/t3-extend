@@ -1486,6 +1486,8 @@ export type OrchestrationV2ContextHandoff = typeof OrchestrationV2ContextHandoff
 
 // fork: response ids stay local. Only declarations joined to this exact turn are shared.
 export const TurnModelObservation = Schema.Struct({
+  // Earlier observations came exclusively from Codex responses.
+  source: Schema.optional(Schema.Literals(["claude", "omp", "pi", "antigravity"])),
   requestedModel: TrimmedNonEmptyString,
   reroutedModel: Schema.optional(TrimmedNonEmptyString),
   responseCount: NonNegativeInt,
