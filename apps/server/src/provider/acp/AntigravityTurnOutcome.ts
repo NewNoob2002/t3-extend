@@ -58,6 +58,7 @@ const decodeVerificationErrorInfo = Schema.decodeUnknownOption(
   }),
 );
 // Details arrive as a Go map (`reason:QUOTA_EXHAUSTED`) or as the HTTP JSON body (`"reason": "QUOTA_EXHAUSTED"`).
+const TEMPORARY_RATE_LIMIT = /\breason"?\s*:\s*"?RATE_LIMIT_EXCEEDED\b/; // fork:
 const QUOTA_EXHAUSTED = /\breason"?\s*:\s*"?QUOTA_EXHAUSTED\b/;
 // Claude rejects a saved thinking block without a valid signature. It sits in the native
 // history, so every later prompt to that session fails the same way.
@@ -273,7 +274,10 @@ function turnFailure(
     ({ failure, threadDisposition: "reusable" }) as const;
   const quotaModelId = QUOTA_MODEL.exec(text)?.[1]; // fork:
   const namingQuotaModel = quotaModelId === undefined ? {} : { quotaModelId }; // fork:
-  if (stopReason === "refusal" || QUOTA_EXHAUSTED.test(text)) {
+  if (
+    QUOTA_EXHAUSTED.test(text) ||
+    (stopReason === "refusal" && !TEMPORARY_RATE_LIMIT.test(text))
+  ) {
     return {
       ...reusable(
         makeProviderFailure({
@@ -334,13 +338,22 @@ function turnFailure(
     );
   }
   const [, httpStatus, message, status] = apiError;
-  const rateLimited = httpStatus === "429" || status === "RESOURCE_EXHAUSTED";
+  const rateLimited =
+    httpStatus === "429" || status === "RESOURCE_EXHAUSTED" || TEMPORARY_RATE_LIMIT.test(text); // fork:
   // A 404 before the model answered is an unknown or unentitled model; after, a transient edge error.
   const transientNotFound = httpStatus === "404" && step?.reachedModel === true;
   const failure = makeProviderFailure({
     class: rateLimited ? "usage_limit" : "provider_error",
     message: message!.trim(),
-    code: status ?? null,
+    // fork: ordinary throttling carries the same status as an exhausted account.
+    code:
+      TEMPORARY_RATE_LIMIT.test(text) ||
+      (rateLimited &&
+        !RESET_TIMESTAMP.test(text) &&
+        !RESET_DELAY.test(text) &&
+        !RESETS_IN.test(text))
+        ? "RATE_LIMIT_EXCEEDED"
+        : (status ?? null),
     retryable: rateLimited || transientNotFound || Number(httpStatus) >= 500,
     resetAt: resetAtFrom(text, now) ?? null,
   });

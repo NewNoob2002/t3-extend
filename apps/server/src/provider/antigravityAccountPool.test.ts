@@ -437,7 +437,7 @@ describe("Antigravity account pool rotation", () => {
       expect(plan).toEqual({
         _tag: "Rotate",
         from: { email: "a@example.com", resetAt },
-        to: { email: "b@example.com" },
+        to: { id: (yield* pool.list)[1]!.id, email: "b@example.com" },
       });
       // The old agy may still be running, so the file is untouched until the next start.
       expect(yield* readCurrent()).toBe(token("a@example.com"));
@@ -563,7 +563,7 @@ describe("Antigravity account pool rotation", () => {
         expect(yield* readCurrent()).toBe(token("b@example.com"));
         yield* TestClock.adjust(1);
         const second = yield* pool.markExhausted(1_000_000 + HOUR, sentAt);
-        expect(second).toEqual({ _tag: "Moved", to: { email: "b@example.com" } });
+        expect(second).toMatchObject({ _tag: "Moved", to: { email: "b@example.com" } });
         expect((yield* pool.list).map((account) => account.exhaustedUntil)).toEqual([
           1_000_000 + HOUR,
           null,
@@ -1338,10 +1338,54 @@ describe("Antigravity account pool usage snapshots", () => {
     it.effect("makes the promised switch when the spent group is not the turn model's", () =>
       Effect.gen(function* () {
         const { pool, inUse } = yield* accountsInUseFirst("a", "b");
-        // A Claude turn whose Gemini helper ran out.
-        yield* pool.markExhausted(1_000_000 + HOUR, undefined, "gemini");
-        expect((yield* pool.ensureAvailable({ rotate: true, group: "3p" })).swapped).toBe(true);
+        const plan = yield* pool.markExhausted(1_000_000 + HOUR, undefined, "gemini");
+        if (plan._tag !== "Rotate") return expect.fail("expected a replacement");
+        expect((yield* pool.ensureAvailable({ rotate: true, group: "3p" })).swapped).toBe(false);
+        expect(
+          (yield* pool.ensureAvailable({ rotate: true, group: "gemini", targetId: plan.to.id }))
+            .swapped,
+        ).toBe(true);
         expect(yield* inUse).toBe("b");
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+
+    it.effect("keeps concurrent handovers tied to the failed quota and process", () =>
+      Effect.gen(function* () {
+        const { pool, ids, inUse } = yield* accountsInUseFirst("a", "b", "c", "d");
+        yield* pool.select(ids[1]!);
+        yield* pool.markExhausted(undefined, undefined, "gemini");
+        yield* pool.select(ids[0]!);
+        const first = yield* pool.markExhausted(undefined, undefined, "gemini", ids[0]);
+        const second = yield* pool.markExhausted(undefined, undefined, "3p", ids[0]);
+        if (first._tag !== "Rotate" || second._tag !== "Rotate")
+          return expect.fail("expected two replacements");
+        expect(first.to.id).toBe(ids[2]);
+        expect(second.to.id).toBe(ids[1]);
+        yield* pool.reorder([ids[0]!, ids[3]!, ids[1]!, ids[2]!]);
+        yield* pool.ensureAvailable({ rotate: true, group: "gemini", targetId: first.to.id });
+        expect(yield* inUse).toBe("c");
+        const late = yield* pool.markExhausted(undefined, 1_000_001, "gemini", ids[0]);
+        expect(late._tag).toBe("Moved");
+        expect((yield* pool.list).find((account) => account.current)?.exhaustedGroups).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    );
+
+    it.effect("skips expired and missing slots and rejects a stale handover", () =>
+      Effect.gen(function* () {
+        const { pool, ids, fs, path, acp, inUse } = yield* accountsInUseFirst("a", "b", "c", "d");
+        const lease = (yield* pool.beginProbe(ids[1]!))!;
+        yield* pool.finishProbe(lease, { _tag: "Failed", reason: "expired" });
+        yield* fs.remove(path.join(acp, "accounts", ids[2]!, "antigravity-oauth-token"));
+        const plan = yield* pool.markExhausted(undefined, undefined, "gemini");
+        expect(plan).toMatchObject({ _tag: "Rotate", to: { id: ids[3] } });
+        yield* pool.ensureAvailable({ rotate: true, group: "gemini" });
+        expect(yield* inUse).toBe("d");
+        yield* pool.markExhausted(undefined, undefined, "gemini");
+        expect(
+          yield* pool
+            .ensureAvailable({ rotate: true, group: "gemini", targetId: ids[3] })
+            .pipe(Effect.flip),
+        ).toBeDefined();
       }).pipe(Effect.scoped, Effect.provide(layer)),
     );
 

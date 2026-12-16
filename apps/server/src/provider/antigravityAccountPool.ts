@@ -357,10 +357,10 @@ export type AntigravityRotationPlan =
   | {
       readonly _tag: "Rotate";
       readonly from: { readonly email: string | null; readonly resetAt: number };
-      readonly to: { readonly email: string | null };
+      readonly to: Identity;
     }
   /** Another turn already moved the instance on; the failed account was the one before. */
-  | { readonly _tag: "Moved"; readonly to: { readonly email: string | null } }
+  | { readonly _tag: "Moved"; readonly to: Identity }
   | {
       readonly _tag: "AllExhausted";
       /** Absent when the failure did not say which quota ran out. */
@@ -410,6 +410,7 @@ export interface AntigravityAccountPool {
     promptSentAt?: number,
     /** The quota that ran out. Absent marks every group. */
     group?: AntigravityQuotaGroup,
+    failedAccountId?: string,
   ) => Effect.Effect<AntigravityRotationPlan>;
   /**
    * Runs a quota read for the account in use and remembers a usable result beside that account,
@@ -455,6 +456,7 @@ export interface AntigravityAccountPool {
    */
   readonly ensureAvailable: (options: {
     readonly rotate: boolean;
+    readonly targetId?: string | undefined;
     readonly group?: AntigravityQuotaGroup | undefined;
   }) => Effect.Effect<
     { readonly swapped: boolean; readonly spent?: string },
@@ -496,12 +498,6 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
   // When each mark was set (`id group`), so an older reading cannot clear it. A restart forgets
   // both the times and every cached reading. Changed under the lock.
   const markedAt = new Map<string, number>();
-  // The switch `markExhausted` announced and the next agy start owes: a helper model of another
-  // group can run out inside a turn, so the turn's own model would not always ask for it.
-  let handover:
-    | { readonly from: string; readonly group: AntigravityQuotaGroup | undefined }
-    | undefined;
-
   const poolError = (detail: string, cause?: unknown) =>
     new AntigravityAccountPoolError({ detail, ...(cause === undefined ? {} : { cause }) });
 
@@ -635,7 +631,7 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
 
   const install = Effect.fn("AntigravityAccountPool.install")(function* (id: string) {
     const text = yield* readText(slotPath(id));
-    if (text === undefined || (yield* identify(text)) === undefined) {
+    if (text === undefined || (yield* identify(text))?.id !== id) {
       return yield* poolError(antigravityNotice("accountNotSaved").message);
     }
     yield* writeAtomic(currentPath, text);
@@ -651,6 +647,28 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
     }
     return undefined;
   };
+
+  const rotationCandidate = Effect.fnUntraced(function* (id: string) {
+    if ((yield* probeStatusOf(id)).failure?.reason === "expired") return undefined;
+    const candidate = yield* slotIdentity(id);
+    return candidate?.id === id ? candidate : undefined;
+  });
+
+  const nextUsable = Effect.fnUntraced(function* (
+    state: PoolState,
+    currentId: string,
+    group: AntigravityQuotaGroup | undefined,
+    now: number,
+  ) {
+    const start = state.order.indexOf(currentId);
+    for (let step = 1; step < state.order.length; step++) {
+      const id = state.order[(start + step) % state.order.length]!;
+      if (blockedUntil(state, id, group, now) !== null) continue;
+      const candidate = yield* rotationCandidate(id);
+      if (candidate) return candidate;
+    }
+    return undefined;
+  });
 
   // Expired marks carry no information.
   const pruned = (state: PoolState, now: number): PoolState => ({
@@ -750,7 +768,6 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
         ) {
           yield* install(added.id);
           yield* writeState(yield* withCurrent({ ...captured.state, order }, added.id));
-          handover = undefined;
           return { id: added.id, email: added.email, switched: true };
         }
         yield* writeState({ ...captured.state, order });
@@ -789,7 +806,6 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
         yield* install(id);
         yield* writeState(yield* withCurrent({ ...captured.state, marks: otherMarks }, id));
         for (const group of ANTIGRAVITY_QUOTA_GROUPS) markedAt.delete(`${id} ${group}`);
-        handover = undefined;
       }),
     );
 
@@ -841,7 +857,12 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
       }),
     );
 
-  const markExhausted: AntigravityAccountPool["markExhausted"] = (resetAt, promptSentAt, group) =>
+  const markExhausted: AntigravityAccountPool["markExhausted"] = (
+    resetAt,
+    promptSentAt,
+    group,
+    failedAccountId,
+  ) =>
     synchronized(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
@@ -852,38 +873,41 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
         // Several threads share the instance: one that failed on the old account must not mark
         // the account another thread has just switched to.
         const movedOn =
-          promptSentAt !== undefined &&
-          captured.state.currentSince !== undefined &&
-          captured.state.currentSince > promptSentAt;
-        const known = captured.state.marks[current.id];
+          failedAccountId !== undefined
+            ? failedAccountId !== current.id
+            : promptSentAt !== undefined &&
+              captured.state.currentSince !== undefined &&
+              captured.state.currentSince > promptSentAt;
+        const owner = movedOn ? failedAccountId : current.id;
+        const canMark = owner !== undefined && captured.state.order.includes(owner);
+        const known = canMark ? captured.state.marks[owner] : undefined;
         // A failure that names no group must not shorten what is known about one.
         const added = marksOf(group === undefined ? ANTIGRAVITY_QUOTA_GROUPS : [group], (each) =>
           group === undefined ? Math.max(until, known?.[each] ?? 0) : until,
         );
-        if (!movedOn) {
+        if (canMark) {
           for (const each of ANTIGRAVITY_QUOTA_GROUPS) {
-            if (added[each] !== undefined) markedAt.set(`${current.id} ${each}`, now);
+            if (added[each] !== undefined) markedAt.set(`${owner} ${each}`, now);
           }
         }
         const state = pruned(
-          movedOn
+          !canMark
             ? captured.state
             : {
                 ...captured.state,
-                marks: { ...captured.state.marks, [current.id]: { ...known, ...added } },
+                marks: { ...captured.state.marks, [owner]: { ...known, ...added } },
               },
           now,
         );
         yield* writeState(state);
         if (movedOn && blockedUntil(state, current.id, group, now) === null) {
-          return { _tag: "Moved", to: { email: current.email } } as const;
+          return { _tag: "Moved", to: { id: current.id, email: current.email } } as const;
         }
-        const next = nextAfter(
-          state,
-          current.id,
-          (id) => blockedUntil(state, id, group, now) === null,
-        );
+        const next = yield* nextUsable(state, current.id, group, now);
         if (next === undefined) {
+          if (state.order.some((id) => blockedUntil(state, id, group, now) === null)) {
+            return { _tag: "NoAccount" } as const;
+          }
           const earliest = Math.min(
             ...state.order.map(
               (id) => blockedUntil(state, id, group, now) ?? Number.POSITIVE_INFINITY,
@@ -895,14 +919,13 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
             earliestResetAt: Number.isFinite(earliest) ? earliest : until,
           } as const;
         }
-        handover = { from: current.id, group };
         return {
           _tag: "Rotate",
           from: {
             email: current.email,
             resetAt: blockedUntil(state, current.id, group, now) ?? until,
           },
-          to: { email: (yield* slotIdentity(next))?.email ?? null },
+          to: next,
         } as const;
       }).pipe(Effect.orElseSucceed((): AntigravityRotationPlan => ({ _tag: "NoAccount" }))),
     );
@@ -1073,7 +1096,6 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
       plans.clear();
       probeStatus.clear();
       markedAt.clear();
-      handover = undefined;
       yield* fs.remove(accountsDirectory, { recursive: true, force: true });
       yield* fs.remove(currentPath, { force: true });
     }).pipe(
@@ -1083,12 +1105,38 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
     ),
   );
 
-  const ensureAvailable: AntigravityAccountPool["ensureAvailable"] = ({ rotate, group }) =>
+  const ensureAvailable: AntigravityAccountPool["ensureAvailable"] = ({
+    rotate,
+    group,
+    targetId,
+  }) =>
     synchronized(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const state = yield* readState;
         const current = yield* currentIdentity;
+        if (targetId !== undefined) {
+          // The failed turn owns this choice. Concurrent starts and reordering cannot consume it.
+          if (
+            !state.order.includes(targetId) ||
+            blockedUntil(state, targetId, group, now) !== null
+          ) {
+            return yield* poolError(antigravityNotice("accountsChanged").message);
+          }
+          if (current?.id === targetId) {
+            if ((yield* probeStatusOf(targetId)).failure?.reason === "expired") {
+              return yield* poolError(antigravityNotice("accountsChanged").message);
+            }
+            return { swapped: false };
+          }
+          if (!(yield* rotationCandidate(targetId))) {
+            return yield* poolError(antigravityNotice("accountNotSaved").message);
+          }
+          const captured = yield* captureCurrent(state);
+          yield* install(targetId);
+          yield* writeState(pruned(yield* withCurrent(captured.state, targetId), now));
+          return { swapped: true };
+        }
         if (current === undefined) {
           // A sign-in that never finished left no current file: bring the last account back.
           if (state.currentId !== null && state.order.includes(state.currentId)) {
@@ -1100,29 +1148,16 @@ export const makeAntigravityAccountPool = Effect.fn("makeAntigravityAccountPool"
           return { swapped: false };
         }
         if (!rotate) return { swapped: false };
-        const owed =
-          handover?.from === current.id &&
-          blockedUntil(state, current.id, handover.group, now) !== null
-            ? handover
-            : undefined;
-        // With no group to go by, only an account with nothing left is certainly of no use.
-        const leaves =
-          owed !== undefined ||
-          (group === undefined
-            ? wholeUntil(state, current.id, now) !== null
-            : blockedUntil(state, current.id, group, now) !== null);
-        if (!leaves) return { swapped: false };
-        const wanted = owed === undefined ? group : owed.group;
+        const spent =
+          group === undefined
+            ? wholeUntil(state, current.id, now)
+            : blockedUntil(state, current.id, group, now);
+        if (spent === null) return { swapped: false };
         const captured = yield* captureCurrent(state);
-        const next = nextAfter(
-          captured.state,
-          current.id,
-          (id) => blockedUntil(captured.state, id, wanted, now) === null,
-        );
-        if (next === undefined) return { swapped: false };
-        yield* install(next);
-        yield* writeState(pruned(yield* withCurrent(captured.state, next), now));
-        handover = undefined;
+        const next = yield* nextUsable(captured.state, current.id, group, now);
+        if (!next) return { swapped: false };
+        yield* install(next.id);
+        yield* writeState(pruned(yield* withCurrent(captured.state, next.id), now));
         return { swapped: true, spent: current.id };
       }),
     );

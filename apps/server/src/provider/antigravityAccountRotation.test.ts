@@ -58,16 +58,32 @@ describe("Antigravity usage-limit recovery", () => {
     expect(maskAntigravityEmail("no-at-sign")).toBe("another account");
   });
 
+  it.effect("leaves the pool alone on a transient rate limit without a reset", () =>
+    Effect.gen(function* () {
+      const { pool, recover } = yield* fixture(["alice@example.com", "bob@example.com"]);
+      expect(yield* recover({ ...quota(null), code: "RATE_LIMIT_EXCEEDED" })).toBeUndefined();
+      expect((yield* pool.list).every((account) => account.exhaustedGroups.length === 0)).toBe(
+        true,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.effect("names the account that takes over, in a notice that hides the local part", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000_000);
-      const { recover } = yield* fixture(["alice@example.com", "bob@example.com"]);
+      const { pool, recover } = yield* fixture(["alice@example.com", "bob@example.com"]);
       const recovery = yield* recover(quota(1_000_000 + 2 * HOUR));
       expect(recovery).toBeDefined();
       const notice = recovery && "notice" in recovery ? recovery.notice : "";
       expect(notice).toContain("a•••@example.com used its Antigravity quota");
       expect(notice).toContain("Switched to b•••@example.com and continued this turn.");
       expect(notice).not.toContain("alice");
+      if (!recovery || !("notice" in recovery)) return expect.fail("expected a handover");
+      expect(yield* recovery.accountSwitch.confirmed).toBe(false);
+      yield* pool.ensureAvailable({ rotate: true, targetId: recovery.accountSwitch.id });
+      expect(yield* recovery.accountSwitch.confirmed).toBe(true);
+      yield* pool.select((yield* pool.list)[0]!.id);
+      expect(yield* recovery.accountSwitch.confirmed).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 

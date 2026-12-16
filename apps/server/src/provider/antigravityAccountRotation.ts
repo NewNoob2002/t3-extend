@@ -138,18 +138,20 @@ export const antigravitySelectedModel = (
  */
 export const makeAntigravityUsageLimitRecovery =
   (
-    pool: Pick<AntigravityAccountPool, "markExhausted" | "list">,
+    pool: Pick<AntigravityAccountPool, "markExhausted" | "list" | "currentId">,
     options?: { readonly defaultModel?: Effect.Effect<string | undefined> },
   ) =>
   (
     failure: OrchestrationV2ProviderFailure,
     turn?: {
       readonly promptSentAt: number | null;
+      readonly accountId?: string | undefined;
       readonly modelId?: string | undefined;
       readonly quotaModelId?: string | undefined;
     },
   ) =>
     Effect.gen(function* () {
+      if (failure.code === "RATE_LIMIT_EXCEEDED") return undefined;
       const parsed = failure.resetAt ? Date.parse(failure.resetAt) : Number.NaN;
       const group =
         antigravityModelQuotaGroup(turn?.quotaModelId) ??
@@ -160,18 +162,30 @@ export const makeAntigravityUsageLimitRecovery =
         Number.isFinite(parsed) ? parsed : undefined,
         turn?.promptSentAt ?? undefined,
         group,
+        turn?.accountId,
       );
       const groupParam = group === undefined ? {} : { group };
-      if (plan._tag === "Moved") {
-        return turnNotice("accountAlreadySwitched", accountParams("to", plan.to.email));
-      }
-      if (plan._tag === "Rotate") {
-        return turnNotice("accountSwitched", {
-          ...accountParams("from", plan.from.email),
-          ...accountParams("to", plan.to.email),
-          ...groupParam,
-          resetAt: isoOf(plan.from.resetAt),
-        });
+      if (plan._tag === "Rotate" || plan._tag === "Moved") {
+        const notice =
+          plan._tag === "Moved"
+            ? turnNotice("accountAlreadySwitched", accountParams("to", plan.to.email))
+            : turnNotice("accountSwitched", {
+                ...accountParams("from", plan.from.email),
+                ...accountParams("to", plan.to.email),
+                ...groupParam,
+                resetAt: isoOf(plan.from.resetAt),
+              });
+        return {
+          ...notice,
+          accountSwitch: {
+            id: plan.to.id,
+            group,
+            confirmed: pool.currentId.pipe(
+              Effect.map((id) => id === plan.to.id),
+              Effect.orElseSucceed(() => false),
+            ),
+          },
+        };
       }
       // With one account there is nobody to switch to, so the plain usage-limit failure stands.
       if (plan._tag === "AllExhausted" && (yield* pool.list).length > 1) {

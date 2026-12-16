@@ -89,6 +89,10 @@ Antigravity counts two quotas separately on every account, each with its own 5-h
 limit: **Gemini** models, and **Claude & GPT** models. An account that has used up one of them
 still works for the other.
 
+Temporary rate limits leave the current account in place. Automatic selection skips saved
+accounts that require sign-in or have lost their saved login. If the selected account changes
+while a conversation is reopening, the turn stops so you can retry on the intended account.
+
 Turn on **Switch accounts when quota runs out** to let T3 move on by itself. When a turn hits its
 usage limit, T3 marks that quota of the account as used up until its reset time, starts the agent on
 the next saved account that still has it, and sends the same message again in the same thread. The

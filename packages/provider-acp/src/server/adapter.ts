@@ -1,4 +1,5 @@
 import {
+  type AntigravityQuotaGroup, // fork:
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
@@ -274,7 +275,15 @@ const ACP_PROMPT_ACTIVITY_UPDATES: ReadonlySet<string> = new Set([
   "compaction_summary_chunk",
 ]);
 
+// fork: a replacement process must use the account selected for this particular failure.
+interface AcpAccountSwitch {
+  readonly id: string;
+  readonly confirmed: Effect.Effect<boolean>;
+  readonly group: AntigravityQuotaGroup | undefined;
+}
+
 export interface AcpAdapterV2RuntimeInput {
+  readonly accountSwitch?: AcpAccountSwitch; // fork:
   readonly cwd: string;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly extraRoots?: ReadonlyArray<string>;
@@ -886,12 +895,17 @@ export interface AcpAdapterV2Flavor {
     failure: OrchestrationV2ProviderFailure,
     turn: {
       readonly promptSentAt: number | null;
+      readonly accountId?: string | undefined; // fork:
       /** The model the turn selected, and the one the error names as spent, if it names one. */
       readonly modelId: string;
       readonly quotaModelId: string | undefined;
     },
   ) => Effect.Effect<
-    | { readonly notice: string; readonly i18n?: LocalizedNotice }
+    | {
+        readonly notice: string;
+        readonly i18n?: LocalizedNotice;
+        readonly accountSwitch?: AcpAccountSwitch;
+      }
     | { readonly failure: OrchestrationV2ProviderFailure }
     | undefined
   >;
@@ -4056,7 +4070,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         };
         let runtimeScope: Scope.Closeable | undefined;
         let runtimeStartedAt = 0;
-        let runtime!: AcpSessionRuntime.AcpSessionRuntime["Service"];
+        let runtime!: AcpSessionRuntime.AcpSessionRuntime["Service"] & {
+          readonly accountId?: string | null;
+        }; // fork:
         let spawnModelId = input.modelSelection.model; // fork: the model the next agent start is for
         let runtimeMcpBridge: AcpMcpOverAcpBridge | undefined;
         // The process environment carries this thread's identity and MCP access.
@@ -9993,6 +10009,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const spawnAcpRuntime = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
           resumeSessionId?: string,
+          accountSwitch?: AcpAccountSwitch, // fork:
         ) {
           if (runtimeScope !== undefined) {
             yield* Scope.close(runtimeScope, Exit.void);
@@ -10005,9 +10022,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const runtimeGeneration = yield* Ref.get(runtimeCallbackGeneration);
           openAgentRequests = new Set();
           runtime = yield* flavor
-            .makeRuntime(
-              makeRuntimeInput(runtimeGeneration, openAgentRequests, mcpContext, resumeSessionId),
-            )
+            .makeRuntime({
+              ...makeRuntimeInput(
+                runtimeGeneration,
+                openAgentRequests,
+                mcpContext,
+                resumeSessionId,
+              ),
+              ...(accountSwitch ? { accountSwitch } : {}), // fork:
+            })
             .pipe(
               Effect.provideService(Scope.Scope, runtimeScope),
               Effect.provideService(SecureRandom.SecureRandom, random),
@@ -10032,8 +10055,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
         });
 
-        const restartAcpRuntime = Effect.fnUntraced(function* (threadId: ThreadId | null) {
-          yield* spawnAcpRuntime(threadId);
+        const restartAcpRuntime = Effect.fnUntraced(function* (
+          threadId: ThreadId | null,
+          accountSwitch?: AcpAccountSwitch,
+        ) {
+          yield* spawnAcpRuntime(threadId, undefined, accountSwitch); // fork:
           yield* wireAcpRuntimeHandlers(runtime, yield* Ref.get(runtimeCallbackGeneration));
         });
 
@@ -11766,11 +11792,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 
         const restartRuntimeAfterTeardownIfRequired = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
+          accountSwitch?: AcpAccountSwitch, // fork:
         ) {
           const restartRequired = yield* Ref.get(runtimeRestartRequired);
           if (!restartRequired) return false;
           yield* reportStartupPhase("launch");
-          yield* restartAcpRuntime(threadId).pipe(
+          yield* restartAcpRuntime(threadId, accountSwitch).pipe(
+            // fork:
             Effect.onError(() => reportStartupPhase(undefined)),
           );
           yield* Ref.set(runtimeRestartRequired, false);
@@ -11958,6 +11986,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ) {
                     const recovery = yield* flavor.recoverFromUsageLimit(hiddenFailure.failure, {
                       promptSentAt: context.promptSentAt,
+                      accountId: runtime.accountId ?? undefined, // fork:
                       modelId: context.input.modelSelection.model,
                       quotaModelId: hiddenFailure.quotaModelId,
                     });
@@ -11976,6 +12005,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         hiddenFailure.failure,
                         recovery.notice,
                         recovery.i18n,
+                        recovery.accountSwitch,
                       ).pipe(Effect.forkIn(sessionScope));
                       return;
                     }
@@ -12193,6 +12223,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           failure: OrchestrationV2ProviderFailure,
           notice: string,
           noticeI18n?: LocalizedNotice, // fork:
+          accountSwitch?: AcpAccountSwitch, // fork:
         ): Effect.fn.Return<void> {
           const failTurn = Effect.gen(function* () {
             yield* Ref.set(runtimeRestartRequired, true);
@@ -12211,7 +12242,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 if (context.finalized || context.interrupted) return;
                 yield* awaitRuntimeTeardown();
                 const threadId = context.input.threadId;
-                yield* restartRuntimeAfterTeardownIfRequired(threadId);
+                yield* restartRuntimeAfterTeardownIfRequired(threadId, accountSwitch);
                 // A loaded session replays its history; with no turn open it only fills the snapshot.
                 yield* Ref.set(activeTurn, null);
                 yield* Effect.gen(function* () {
@@ -12230,6 +12261,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     context.input.runtimePolicy.interactionMode,
                   );
                 }).pipe(Effect.ensuring(Ref.set(activeTurn, context)));
+                // fork: session/load and session/resume can finish after a competing switch.
+                if (
+                  accountSwitch &&
+                  (runtime.accountId !== accountSwitch.id || !(yield* accountSwitch.confirmed))
+                ) {
+                  return yield* failTurn;
+                }
                 const generation = yield* Ref.get(runtimeCallbackGeneration);
                 const checkPromptOutcome =
                   flavor.watchPromptOutcome === undefined

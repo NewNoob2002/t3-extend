@@ -1374,7 +1374,13 @@ describe("AcpAdapterV2", () => {
         (make: AcpAdapterV2Flavor["makeRuntime"]): AcpAdapterV2Flavor["makeRuntime"] =>
         (runtimeInput) => {
           spawnModels.push(runtimeInput.modelId);
-          return make(runtimeInput);
+          // fork: a restarted runtime must receive this turn's precise handover.
+          return make(runtimeInput).pipe(
+            Effect.map((runtime) => ({
+              ...runtime,
+              accountId: runtimeInput.accountSwitch?.id ?? "first",
+            })),
+          );
         };
       const adapter = yield* makeAcpAdapterV2({
         instanceId,
@@ -1401,7 +1407,15 @@ describe("AcpAdapterV2", () => {
               // The pool needs the send time to tell whose account the failure was.
               asked.push(`${failure.code ?? ""}:${turn.promptSentAt === null ? "unsent" : "sent"}`);
               askedModels.push([turn.modelId, turn.quotaModelId]);
-              return { notice };
+              assert.equal(turn.accountId, "first");
+              return {
+                notice,
+                accountSwitch: {
+                  id: "second",
+                  group: "gemini" as const,
+                  confirmed: Effect.succeed(true),
+                },
+              };
             }),
           makeRuntime: recordingSpawnModels(
             makeMockRuntime({
@@ -1569,6 +1583,19 @@ describe("AcpAdapterV2", () => {
         }
         assert.deepEqual(spent.terminal.failure, allSpent);
         assert.equal(spent.prompts, 1);
+
+        // fork: no success notice or prompt on an unconfirmed runtime.
+        const changed = yield* run("changed", () =>
+          Effect.succeed({
+            notice: "Switched.",
+            accountSwitch: { id: "other", group: "gemini", confirmed: Effect.succeed(false) },
+          }),
+        );
+        assert.equal(changed.prompts, 1);
+        assert.equal(
+          changed.terminal?.type === "turn.terminal" ? changed.terminal.status : null,
+          "failed",
+        );
 
         // A hook that always finds another account still cannot loop for ever.
         const endless = yield* run("endless", () => Effect.succeed({ notice: "Switched." }));

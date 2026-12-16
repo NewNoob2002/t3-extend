@@ -729,6 +729,7 @@ export const AntigravityDriver: ProviderDriver<
       // fork: the model of the turn agy is started for; its quota decides whether to change account.
       modelId?: string,
       profileMcpLogFile?: string,
+      accountSwitch?: AntigravityAdapterV2RuntimeInput["accountSwitch"], // fork:
     ): Effect.fn.Return<
       {
         readonly executable: AntigravityInstallation.AntigravityExecutable;
@@ -765,12 +766,20 @@ export const AntigravityDriver: ProviderDriver<
           yield* antigravitySelectedModel(modelId, defaultModel),
         );
         const { swapped } = yield* accountPool
-          .ensureAvailable({ rotate: settings.accountRotation, group })
+          .ensureAvailable({
+            rotate: settings.accountRotation,
+            group: accountSwitch ? accountSwitch.group : group,
+            targetId: accountSwitch?.id,
+          })
           .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not prepare the Antigravity account.", { cause }).pipe(
-                Effect.as({ swapped: false }),
-              ),
+            Effect.mapError(
+              (cause) =>
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "start",
+                  detail: cause.detail,
+                  cause,
+                }),
             ),
           );
         // The quota on screen belonged to the account that was just replaced.
@@ -824,6 +833,13 @@ export const AntigravityDriver: ProviderDriver<
         accountPool && privateHome === undefined
           ? yield* accountPool.currentId.pipe(Effect.orElseSucceed(() => null))
           : null;
+      if (accountSwitch && accountId !== accountSwitch.id) {
+        return yield* new ProviderSetupError({
+          instanceId,
+          operation: "start",
+          detail: antigravityNotice("accountsChanged").message,
+        });
+      }
       return {
         executable,
         profileMcpNames,
@@ -904,7 +920,7 @@ export const AntigravityDriver: ProviderDriver<
     const makeRuntime = Effect.fn("AntigravityDriver.makeRuntime")(function* (
       input: AntigravityAdapterV2RuntimeInput,
     ): Effect.fn.Return<
-      AcpSessionRuntime.AcpSessionRuntime["Service"],
+      AcpSessionRuntime.AcpSessionRuntime["Service"] & { readonly accountId: string | null }, // fork:
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
     > {
@@ -914,6 +930,7 @@ export const AntigravityDriver: ProviderDriver<
         processEnvironment: threadEnvironment,
         profileMcpLogFile,
         modelId,
+        accountSwitch, // fork:
         ...runtimeInput
       } = input;
       const { executable, spawn, profileMcpNames, accountId } = yield* prepareSpawn(
@@ -924,6 +941,7 @@ export const AntigravityDriver: ProviderDriver<
         undefined, // fork:
         modelId, // fork:
         profileMcpLogFile,
+        accountSwitch, // fork:
       );
       const runtime = yield* makeAntigravityAcpRuntime({
         ...runtimeInput,
@@ -961,6 +979,7 @@ export const AntigravityDriver: ProviderDriver<
       });
       return {
         ...runtime,
+        accountId, // fork: charge a later limit to the process that reported it.
         setMode: (modeId: string) =>
           runtime.getModeState.pipe(
             Effect.flatMap((modeState) =>

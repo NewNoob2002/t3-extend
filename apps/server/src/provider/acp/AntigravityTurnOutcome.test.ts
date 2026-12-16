@@ -277,7 +277,7 @@ describe("watchAntigravityPromptOutcome", () => {
         reusable({
           class: "usage_limit",
           message: "Resource has been exhausted (e.g. check quota).",
-          code: "RESOURCE_EXHAUSTED",
+          code: "RATE_LIMIT_EXCEEDED",
           retryable: true,
           resetAt: "1970-01-01T00:00:42.000Z",
         }),
@@ -306,7 +306,7 @@ describe("watchAntigravityPromptOutcome", () => {
         reusable({
           class: "usage_limit",
           message: "Resource has been exhausted (e.g. check quota).",
-          code: "RESOURCE_EXHAUSTED",
+          code: "RATE_LIMIT_EXCEEDED",
           retryable: true,
           resetAt: "1970-01-01T00:00:42.500Z",
         }),

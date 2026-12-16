@@ -96,6 +96,7 @@ export type AntigravityAdapterV2RuntimeInput = Omit<
   "spawn" | "childProcessSpawner"
 > & {
   readonly processEnvironment?: NodeJS.ProcessEnv;
+  readonly accountSwitch?: AcpAdapterV2RuntimeInput["accountSwitch"]; // fork:
   readonly modelId?: string; // fork: the model of the turn agy is started for
   readonly profileMcpLogFile?: string;
 };
