@@ -1723,7 +1723,6 @@ export default {
   "Text generation model": "文本生成模型",
   "Usage data": "使用数据",
   "Welcome page": "欢迎页",
-  "Text generators": "文本生成器",
   "Include app text": "包含应用文本",
   "Capture shortcut": "截图快捷键",
   "Capture sound": "截图音效",
@@ -2437,8 +2436,8 @@ export default {
   "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.":
     "将对话状态（如需要审批）和名称放在窗口标题开头，便于屏幕阅读器在切换应用时优先朗读。任务栏、共享屏幕和时间记录工具也会显示这些内容。",
   "Screen reader window title": "屏幕阅读器窗口标题",
-  "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.":
-    "用于生成对话标题和其他文本。版本控制有单独的设置。“Agent provider”中添加的文本生成器也会显示在这里。",
+  "For thread titles and other generated text. Source control has its own setting.":
+    "用于生成对话标题和其他文本。版本控制有单独的设置。",
   "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.":
     "Agent 工作时阻止电脑进入睡眠，完成后恢复正常睡眠。合上笔记本盖仍会进入睡眠。",
   "Keep awake while agents work": "Agent 工作时保持唤醒",
@@ -2453,8 +2452,8 @@ export default {
   "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.":
     "提交标题不超过 60 个字符，pull request 说明保持简短直白。",
   "Custom commit and pull request instructions": "自定义提交与 pull request 指令",
-  "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.":
-    "必须是编程 Agent：它会分多步阅读 pull request。关闭时使用文案模型；若文案模型是文本生成器，则改用 Codex 或 Claude。",
+  "Review guides require an agent that can read the checkout. Turn this off to use the writer model when supported.":
+    "审查导览需要能读取工作目录的 Agent。关闭后，优先使用支持此功能的文案模型。",
   "Use the repository's pull request template when it has one.":
     "仓库有 pull request 模板时使用该模板。",
   "Follow pull request templates": "遵循 PR 模板",
@@ -2466,14 +2465,8 @@ export default {
     "使用约定式提交前缀，pull request 标题和说明保持简短。",
   "Your instructions shape commit messages and pull request titles and descriptions.":
     "按你的指令编写提交信息以及 pull request 的标题和说明。",
-  "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.":
-    "添加一个模型 API，无需启动编程 Agent 即可撰写对话标题、提交信息等短文本。",
-  "Add a text generator": "添加文本生成器",
-  "Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.":
-    "无需启动编程 Agent 即可撰写对话标题、提交信息等短文本。你的 API 密钥存储在此环境中。",
   Service: "服务",
   "API key (optional)": "API 密钥（可选）",
-  "e.g. My local model": "例如：我的本地模型",
   model: "个模型",
   models: "个模型",
   "Save and continue": "保存并继续",
@@ -2492,7 +2485,6 @@ export default {
   "tool calls in chat": "聊天中的工具调用",
   "Commits & pull requests": "提交与 PR",
   "commit and pull request writing": "提交和 PR 写作",
-  "No text generators yet": "还没有文本生成器",
   "Installed at {path} and added to PATH in {file}. Open a new terminal to use it.":
     "已安装在 {path}，并已在 {file} 中添加到 PATH。打开新终端即可使用。",
   "Installed at {path}, which is not on your PATH yet.":
@@ -2524,22 +2516,6 @@ export default {
     "{label} 上的 T3 Extend 会停止、重建数据库并重新启动，约 {minutes} 分钟内无法使用。重启时，运行中的 Agent 会停止。",
   "More actions for {name}": "{name} 的更多操作",
   "Enable {name}": "启用 {name}",
-  "This deletes the API key stored on {environment}. Anything set to use this generator falls back to the text generation model.":
-    "这会删除保存在 {environment} 上的 API key。所有设为使用此生成器的任务会回退到文本生成模型。",
-  "{name} is connected and lists 1 model. Switch any of these to it, or keep what they use now.":
-    "{name} 已连接，提供 1 个模型。可以把下面任一项切换过去，也可以保持现状。",
-  "{name} is connected and lists {count} models. Switch any of these to it, or keep what they use now.":
-    "{name} 已连接，提供 {count} 个模型。可以把下面任一项切换过去，也可以保持现状。",
-  "Couldn't load {name} models": "无法加载 {name} 的模型",
-  "{name} models": "{name} 的模型",
-  "1 model available. Pick one in a text generation model picker.":
-    "有 1 个模型可用，可在文本生成模型选择器中选用。",
-  "{count} models available. Pick one in a text generation model picker.":
-    "有 {count} 个模型可用，可在文本生成模型选择器中选用。",
-  "Thread titles and other generated text": "对话标题和其他生成的文本",
-  "Commit messages, pull requests, and branch names": "提交信息、pull request 和分支名称",
-  "Voice transcript cleanup": "语音转写文本整理",
-  "Custom (OpenAI-compatible)": "自定义（兼容 OpenAI）",
   "Writer model not saved": "未保存文案模型",
   "Pick a time.": "请选择时间。",
   Preferences: "偏好设置",

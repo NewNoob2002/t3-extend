@@ -1,4 +1,4 @@
-// fork: the text generator wraps this editing task in its single-string response schema.
+// fork: the selected agent wraps this editing task in its single-string response schema.
 export function draftEnhancementPrompt(text: string): string {
   return [
     "Edit a draft message to a coding assistant. Return only the revised message in the original language and voice.",

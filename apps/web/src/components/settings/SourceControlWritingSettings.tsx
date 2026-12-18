@@ -4,7 +4,6 @@ import {
   type ProviderInstanceId,
   type ServerSettings,
   type SourceControlWritingStyleMode,
-  textGeneratorForSelection,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -22,7 +21,6 @@ import {
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { useTextGenerationTargets } from "../../textGenerators";
 import {
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
@@ -122,21 +120,12 @@ export function SourceControlWritingSettingsSection() {
     settings,
     target?.projectId ?? null,
   );
-  // Text generators may write source control text, but never review guides.
-  const writerTargets = useTextGenerationTargets({
-    environmentId,
-    settings,
-    providers: textGenerationProviders,
-    projectId: target?.projectId ?? null,
-    selections: [settings.sourceControlWriterModelSelection, settings.textGenerationModelSelection],
-  });
-  const writerEntries = writerTargets.entries;
   const projectEnabledInstanceIds = new Set(
-    writerEntries
+    instanceEntries
       .filter((entry) => entry.enabled && entry.isAvailable)
       .map((entry) => entry.instanceId),
   );
-  const projectEffectiveTextGenerationProviders = writerTargets.providers.filter((provider) =>
+  const projectEffectiveTextGenerationProviders = textGenerationProviders.filter((provider) =>
     projectEnabledInstanceIds.has(provider.instanceId),
   );
   const defaultModelSelection = resolveAppModelSelectionState(
@@ -155,7 +144,7 @@ export function SourceControlWritingSettingsSection() {
     },
     projectEffectiveTextGenerationProviders,
   );
-  const canEnableDedicatedModel = writerEntries.some(
+  const canEnableDedicatedModel = instanceEntries.some(
     (entry) =>
       entry.instanceId === defaultModelSelection.instanceId && entry.enabled && entry.isAvailable,
   );
@@ -165,31 +154,25 @@ export function SourceControlWritingSettingsSection() {
     activeSelection.instanceId,
     activeSelection.model,
   );
-  const writerModelDisabledReason = useScopedModelDisabledReason(settings, writerEntries, true);
-  const writerInstanceEntry = writerEntries.find(
+  const writerModelDisabledReason = useScopedModelDisabledReason(settings, instanceEntries, true);
+  const writerInstanceEntry = instanceEntries.find(
     (entry) => entry.instanceId === activeSelection.instanceId,
   );
   const usesReviewGuideModel = settings.reviewGuideModelSelection !== null;
-  // Resolve against agents this project can use, so the fallback never lands on one it turned off.
-  const projectAgentProviders = textGenerationProviders.filter((provider) =>
-    instanceEntries.some(
-      (entry) => entry.instanceId === provider.instanceId && entry.enabled && entry.isAvailable,
-    ),
-  );
   const reviewGuideSelection = resolveAppModelSelectionState(
     {
       ...settings,
       textGenerationModelSelection: resolveReviewGuideModelSelection(
         settings,
-        projectAgentProviders,
+        projectEffectiveTextGenerationProviders,
         target?.projectId ?? null,
       ),
     },
-    projectAgentProviders,
+    projectEffectiveTextGenerationProviders,
   );
   const reviewGuideModelOptionsByInstance = getTextGenerationModelOptionsByInstance(
     settings,
-    projectAgentProviders,
+    projectEffectiveTextGenerationProviders,
     reviewGuideSelection.instanceId,
     reviewGuideSelection.model,
   );
@@ -343,7 +326,7 @@ export function SourceControlWritingSettingsSection() {
             serverScoped
             settingKeys={["reviewGuideModelSelection"]}
             {...setting("review-guide-model")}
-            description={gt`Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.`}
+            description={gt`Review guides require an agent that can read the checkout. Turn this off to use the writer model when supported.`}
             control={
               !hasServerTargets ? (
                 <span className="text-sm text-muted-foreground">
@@ -415,10 +398,10 @@ export function SourceControlWritingSettingsSection() {
                         updateSettings({ reviewGuideModelSelection: null });
                         return;
                       }
-                      const seed = textGeneratorForSelection(settings, activeSelection.instanceId)
-                        ? reviewGuideSelection
-                        : activeSelection;
-                      const reason = writerModelDisabledReason(seed.instanceId, seed.model);
+                      const reason = writerModelDisabledReason(
+                        activeSelection.instanceId,
+                        activeSelection.model,
+                      );
                       if (reason) {
                         toastManager.add({
                           type: "error",
@@ -429,9 +412,9 @@ export function SourceControlWritingSettingsSection() {
                       }
                       updateSettings({
                         reviewGuideModelSelection: createModelSelection(
-                          seed.instanceId,
-                          seed.model,
-                          seed.options,
+                          activeSelection.instanceId,
+                          activeSelection.model,
+                          activeSelection.options,
                         ),
                       });
                     }}
@@ -551,7 +534,7 @@ export function SourceControlWritingSettingsSection() {
                     activeInstanceId={activeSelection.instanceId}
                     model={activeSelection.model}
                     lockedProvider={null}
-                    instanceEntries={writerEntries}
+                    instanceEntries={instanceEntries}
                     modelOptionsByInstance={modelOptionsByInstance}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                     triggerAriaLabel={gt`Source control writer model`}

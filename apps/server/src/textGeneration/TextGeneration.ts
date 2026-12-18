@@ -19,8 +19,6 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
-import * as TextGenerators from "./TextGenerators.ts";
-import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 
 export type {
   BranchNameGenerationInput,
@@ -73,7 +71,6 @@ export const make = Effect.gen(function* () {
   const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-  const textGenerators = yield* TextGenerators.TextGenerators;
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
@@ -83,14 +80,7 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
-    if (textGenerator !== undefined && operation !== "generateReviewGuide") {
-      return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
-      );
-    }
     const instances = yield* registry.listInstances;
     const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
     const investigates = (instanceId: string) =>
@@ -100,11 +90,8 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
-    // A review guide reaches a text generator or non-investigating agent only through a fallback.
     const cannotInvestigate =
-      operation === "generateReviewGuide" &&
-      (textGenerator !== undefined ||
-        (selected !== undefined && !investigates(selected.instanceId)));
+      operation === "generateReviewGuide" && !investigates(selection.instanceId);
     // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
       cannotInvestigate ||
@@ -243,6 +230,4 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(TextGeneration, make).pipe(
-  Layer.provideMerge(TextGenerators.layer),
-);
+export const layer = Layer.effect(TextGeneration, make);

@@ -324,7 +324,6 @@ describe("searchSettings", () => {
       hasPeerLinkHost: true,
       hasFastWorktreeCheckoutEnvironment: true,
       hasAgentFeedbackEnvironment: true,
-      hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");

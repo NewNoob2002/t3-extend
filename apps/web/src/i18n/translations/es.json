@@ -6499,7 +6499,6 @@
   "e3da1d6d6694b748": "Agrupar por repositorio",
   "36831bc0db6942ef": "Agrupar por ruta del repositorio",
   "8d8e2265dc1a2795": "Mantener separados",
-  "9540ac14fc2ed0ee": "Personalizado (compatible con OpenAI)",
   "ad2f325760285323": [
     "El color de \"",
     ["role"],
@@ -20064,7 +20063,7 @@
   "35529621835469c0": "Cualquier actividad nueva quita automáticamente un hilo de resueltos.",
   "a615ef88ebb1a9d0": "La inactividad no resuelve los hilos con pull request. Fusionar y cerrar sí.",
   "2817cd8f9d90912d": "Generación de texto",
-  "2853fd05d87932f7": "Para los títulos de hilos y otros textos generados. El control de versiones tiene su propio ajuste. Los generadores de texto de Proveedores también aparecen aquí.",
+  "aee6158204a6a5fd": "For thread titles and other generated text. Source control has its own setting.",
   "539e8eba01e1978b": "Restablecer el modelo de generación de texto al valor predeterminado",
   "05747a6c1e5a21d8": "No se guardó el modelo de generación de texto",
   "cd3bbca43f9ed096": "Los destinos seleccionados usan modos de streaming distintos.",
@@ -20882,7 +20881,7 @@
   "d368f8bcfca38fdd": "Instrucciones personalizadas de commits y pull requests",
   "dbfe853f1c951250": "Añade una pestaña Guía a las pull requests. Un agente explica los cambios y señala las decisiones que requieren revisión.",
   "1376d0133ea47960": "Guías de revisión",
-  "d5369c73812d6bce": "Debe ser un agente de código: lee la pull request en muchos pasos. Desactivado usa el modelo de escritura, o Codex o Claude si ese modelo es un generador de texto.",
+  "0dc553998c8d3299": "Review guides require an agent that can read the checkout. Turn this off to use the writer model when supported.",
   "dec43e2a35a7a286": "Modelo de la guía de revisión",
   "6250776b73dd2d26": "No se guardó el modelo de la guía de revisión",
   "74892f6cb1b355a4": "Usar un modelo distinto para la guía de revisión",
@@ -21129,92 +21128,6 @@
       }
     }
   ],
-  "9d751177d2dfe094": "Conectar",
-  "1be0173cb31a7f78": "Usarlo",
-  "55691ca2a2110600": "Títulos de hilos y otros textos generados",
-  "2445d23d94ec5409": "Mensajes de commit, pull requests y nombres de ramas",
-  "59380ed34b3c571f": "Limpieza de transcripciones de voz",
-  "6cb5f2443c1202cc": "Aún no hay generadores de texto",
-  "797a847b60405422": "Añade una API de modelos para escribir títulos de hilos, mensajes de commit y otros textos breves sin iniciar un agente de código.",
-  "6cd8b646b9e46f4f": "Desactivado · ",
-  "9f06f839d33cb550": ["Más acciones para ", ["name"]],
-  "0faf99576edf98ea": "Añadir un generador de texto",
-  "cb48e98d00817f82": "Escribe títulos de hilos, mensajes de commit y otros textos breves sin iniciar un agente de código. Tu clave de API se guarda en este entorno.",
-  "cb36fd455e309749": "Servicio",
-  "88f5cba93a760f4f": "Clave de API (opcional)",
-  "ffbf921b3789f430": "p. ej., Mi modelo local",
-  "bae6d4da2ef6cb25": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["name"],
-          " está conectado y ofrece ",
-          ["count"],
-          " modelo. Cambia cualquiera de estos a él o mantén lo que usan ahora."
-        ],
-        "other": [
-          ["name"],
-          " está conectado y ofrece ",
-          ["count"],
-          " modelos. Cambia cualquiera de estos a él o mantén lo que usan ahora."
-        ]
-      }
-    ]
-  ],
-  "62ed9af1f3e53073": "Guardar y continuar",
-  "9ad488fdfbc6d6b0": ["No se pudieron cargar los modelos de ", ["name"]],
-  "58515932773d9d0e": ["Modelos de ", ["name"]],
-  "b396d0685d40620a": "No se pudo cargar la lista de modelos.",
-  "760ab7c557e51486": "Cargando la lista de modelos.",
-  "a7b6785a711810c2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " modelo disponible. Elige uno en un selector de modelo de generación de texto."
-        ],
-        "other": [
-          ["count"],
-          " modelos disponibles. Elige uno en un selector de modelo de generación de texto."
-        ]
-      }
-    ]
-  ],
-  "6ea933f0a2f54eea": "Añadir generador",
-  "c38a2b82dbc18e94": "Mostrar modelos",
-  "c9ce3a4f828ff265": [
-    "¿Quitar",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "?"
-  ],
-  "8848060105e09176": [
-    "Esto elimina la clave de API guardada en ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Todo lo configurado para usar este generador vuelve al modelo de generación de texto."
-  ],
-  "2e487089c231536b": "Servicio",
-  "c732b08a5fa8c3d7": "URL base",
-  "3953d1cccd71ab7e": "Nombre (opcional)",
-  "ab87d14b862648c5": "Este generador de texto ya no existe.",
-  "9d9bb2b3999c408b": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " respondió. Funciona."
-  ],
-  "74718b8533319acb": "Sigue al modelo de generación de texto",
   "726e44c1a56e4a44": "Fondo",
   "89d6e86f80c8fc6b": "Fondo de la barra de herramientas",
   "27fa2e889df0f1ce": "Texto de la barra de herramientas",
@@ -21980,8 +21893,6 @@
   "7d8c4fc69eb08bd8": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar",
   "c7d523a8080278d1": "Proveedores de uso",
   "5adabd515ad931c3": "fuentes de uso CLIProxyAPI proxy de CLI hub cuota suscripción límites gestión clave añadir quitar",
-  "9064800223f7e641": "Generadores de texto",
-  "4789486105d5b4aa": "modelo api clave de api openai openrouter anthropic ollama lm studio endpoint personalizado url base títulos de hilos mensajes de commit",
   "ba742ef27be1950e": "Intervalo de comprobación de estado",
   "17705d2a5c2f4986": "actualizar disponibilidad versiones estado de autenticación modelos sondeos en segundo plano segundos desactivado",
   "d0a704131bf21945": "herramientas tools mcp servidor añadir editar quitar iniciar sesión cerrar sesión oauth gateway conector token revocar",

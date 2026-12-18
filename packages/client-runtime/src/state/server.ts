@@ -2725,10 +2725,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:enhance-draft",
       tag: WS_METHODS.serverEnhanceDraft,
     }),
-    listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:list-text-generator-models",
-      tag: WS_METHODS.serverListTextGeneratorModels,
-    }),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

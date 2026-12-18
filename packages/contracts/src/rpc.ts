@@ -465,9 +465,7 @@ import {
   ServerSettingsError,
   ServerSettingsUpdateResult,
   ClientServerSettingsPatch,
-  ListTextGeneratorModelsInput,
-  ListTextGeneratorModelsResult,
-  TextGeneratorError,
+  DraftEnhancementError,
 } from "./settings.ts";
 import {
   WorkflowAnswerInput,
@@ -699,7 +697,6 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
-  serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverEnhanceDraft: "server.enhanceDraft", // fork: draft enhancement
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -1375,18 +1372,12 @@ const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint
   error: EnvironmentAuthorizationError,
 });
 
-const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
-  payload: ListTextGeneratorModelsInput,
-  success: ListTextGeneratorModelsResult,
-  error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
-});
-
 // fork: preserve whitespace in code blocks and inline attachment references.
 const DraftText = NonBlankString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS));
 const WsServerEnhanceDraftRpc = Rpc.make(WS_METHODS.serverEnhanceDraft, {
   payload: Schema.Struct({ text: DraftText, projectId: Schema.NullOr(ProjectId) }),
   success: Schema.Struct({ text: DraftText }),
-  error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
+  error: Schema.Union([DraftEnhancementError, EnvironmentAuthorizationError]),
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -2885,7 +2876,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
-  WsServerListTextGeneratorModelsRpc,
   WsServerEnhanceDraftRpc, // fork: draft enhancement
   WsServerPrepareTriageRpc,
   WsServerGetReplyMetricsRpc, // fork: per-reply measurements

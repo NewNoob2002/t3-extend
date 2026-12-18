@@ -10,8 +10,6 @@ import {
   isUnconfiguredDefaultInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
-  resolveTextGenerationSelectionEnabled,
-  textGeneratorForSelection,
   isProviderTextGenerationCapable,
   type ModelSelection,
   type ProjectId,
@@ -50,8 +48,6 @@ export function isModelSelectionProviderEnabled(
   settings: ServerSettings,
   selection: ModelSelection,
 ): boolean {
-  const generator = textGeneratorForSelection(settings, selection.instanceId);
-  if (generator !== undefined) return generator.enabled;
   const instanceConfig = Object.hasOwn(settings.providerInstances, selection.instanceId)
     ? settings.providerInstances[selection.instanceId]
     : undefined;
@@ -118,15 +114,11 @@ function defaultTextGenerationModel(driver: ProviderDriverKind): string {
   );
 }
 
-/** A text generator, or a provider whose snapshot can generate text; no snapshots trusts settings. */
 function isTextGenerationTargetUsable(
-  settings: ServerSettings,
   providers: ReadonlyArray<ServerProvider> | undefined,
   instanceId: ProviderInstanceId,
 ): boolean {
-  if (providers === undefined || textGeneratorForSelection(settings, instanceId) !== undefined) {
-    return true;
-  }
+  if (providers === undefined) return true;
   const provider = providers.find((candidate) => candidate.instanceId === instanceId);
   return (
     provider?.enabled === true &&
@@ -142,8 +134,8 @@ export function resolveSourceControlWriterModelSelection(
 ): ModelSelection {
   const selection = settings.sourceControlWriterModelSelection;
   return selection &&
-    resolveTextGenerationSelectionEnabled(settings, projectId, selection.instanceId) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+    resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId) &&
+    isTextGenerationTargetUsable(providers, selection.instanceId)
     ? selection
     : settings.textGenerationModelSelection;
 }
@@ -154,11 +146,9 @@ export function resolveReviewGuideModelSelection(
   projectId: ProjectId | null,
 ): ModelSelection {
   const selection = settings.reviewGuideModelSelection;
-  // Text generators cannot investigate a checkout, so they never write review guides.
   return selection &&
-    textGeneratorForSelection(settings, selection.instanceId) === undefined &&
     resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+    isTextGenerationTargetUsable(providers, selection.instanceId)
     ? selection
     : resolveSourceControlWriterModelSelection(settings, providers, projectId);
 }
@@ -171,7 +161,7 @@ export function resolveSpeechPostProcessingModelSelection(
   const selection = settings.speechPostProcessingModelSelection;
   return selection &&
     isModelSelectionProviderEnabled(settings, selection) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+    isTextGenerationTargetUsable(providers, selection.instanceId)
     ? selection
     : settings.textGenerationModelSelection;
 }
@@ -406,7 +396,6 @@ export function applyServerSettingsPatch(
     worktreeCleanup: worktreeCleanupPatch,
     // Merged per entry below; its `null` removals must not reach deepMerge.
     usageLimitSources: usageLimitSourcesPatch,
-    textGenerators: textGeneratorsPatch,
     secretProviders: secretProvidersPatch,
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
@@ -631,22 +620,6 @@ export function applyServerSettingsPatch(
           usageLimitSources: mergeSettingsEntries(
             current.usageLimitSources,
             usageLimitSourcesPatch,
-          ),
-        }
-      : {}),
-    ...(textGeneratorsPatch !== undefined
-      ? {
-          textGenerators: mergeSettingsEntries(
-            current.textGenerators,
-            Object.fromEntries(
-              Object.entries(textGeneratorsPatch).flatMap(([id, entry]) =>
-                entry === null || !("update" in entry)
-                  ? [[id, entry]]
-                  : Object.hasOwn(current.textGenerators, id)
-                    ? [[id, entry.update]]
-                    : [],
-              ),
-            ),
           ),
         }
       : {}),

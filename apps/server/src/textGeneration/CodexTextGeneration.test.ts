@@ -30,7 +30,6 @@ import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
 import * as TextGeneration from "./TextGeneration.ts";
-import * as TextGenerators from "./TextGenerators.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -684,7 +683,6 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
                 }
               : {}),
           }),
-          Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
           Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
             resolveLink: () => Effect.die("unused"),
           }),
@@ -728,7 +726,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
   }),
 );
 
-it.effect.each(["openrouter", "opencode"] as const)(
+it.effect.each(["missing", "opencode"] as const)(
   "a review guide aimed at %s falls back to an agent that can read the checkout",
   (writer) =>
     Effect.gen(function* () {
@@ -807,14 +805,6 @@ it.effect.each(["openrouter", "opencode"] as const)(
                   Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
               }),
               ServerSettings.layerTest({}),
-              Layer.mock(TextGenerators.TextGenerators)({
-                runner: (id) =>
-                  Effect.succeed(
-                    id === "openrouter"
-                      ? () => Effect.die("a text generator cannot investigate")
-                      : undefined,
-                  ),
-              }),
               Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
                 resolveLink: () => Effect.die("unused"),
               }),

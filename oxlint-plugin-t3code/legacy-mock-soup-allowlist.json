@@ -348,7 +348,6 @@
   "apps/server/src/terminal/Manager.startup.test.ts",
   "apps/server/src/terminal/Manager.test.ts",
   "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
-  "apps/server/src/textGeneration/TextGenerators.test.ts",
   "apps/server/src/textGeneration/ThreadTitleLinks.test.ts",
   "apps/server/src/usage/UsageLimitSources.test.ts",
   "apps/server/src/usage/UsageService.test.ts",

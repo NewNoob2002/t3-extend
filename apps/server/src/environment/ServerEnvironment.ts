@@ -247,7 +247,6 @@ export const make = Effect.gen(function* () {
       databaseStorage: true,
       t3CodeImport: true, // fork: import from official T3 Code
       otlpEndpointCheck: true,
-      textGeneratorUpdates: true,
       secretSourceCheck: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,

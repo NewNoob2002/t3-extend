@@ -2,7 +2,7 @@
 import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ProjectId,
-  TextGeneratorError,
+  DraftEnhancementError,
 } from "@t3tools/contracts";
 import {
   collectComposerContextReferences,
@@ -28,11 +28,11 @@ export class DraftEnhancement extends Context.Service<
   {
     readonly enhance: (
       input: DraftInput,
-    ) => Effect.Effect<{ readonly text: string }, TextGeneratorError>;
+    ) => Effect.Effect<{ readonly text: string }, DraftEnhancementError>;
   }
 >()("t3/fork/DraftEnhancement") {}
 
-const isTextGeneratorError = Schema.is(TextGeneratorError);
+const isDraftEnhancementError = Schema.is(DraftEnhancementError);
 
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -42,7 +42,7 @@ const make = Effect.gen(function* () {
   const enhance = Effect.fn("DraftEnhancement.enhance")(
     function* ({ text, projectId }: DraftInput) {
       if (!replaceComposerContextReferences(text, () => "").trim()) {
-        return yield* new TextGeneratorError({ detail: "Enter a draft to enhance." });
+        return yield* new DraftEnhancementError({ detail: "Enter a draft to enhance." });
       }
       const resolved = resolveProjectSettings(yield* settings.getSettings, projectId);
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-draft-" });
@@ -57,7 +57,7 @@ const make = Effect.gen(function* () {
         revised.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS ||
         !replaceComposerContextReferences(revised, () => "").trim()
       ) {
-        return yield* new TextGeneratorError({ detail: "Invalid draft length." });
+        return yield* new DraftEnhancementError({ detail: "Invalid draft length." });
       }
       const before = collectComposerContextReferences(text);
       const after = collectComposerContextReferences(revised);
@@ -65,7 +65,7 @@ const make = Effect.gen(function* () {
         before.length !== after.length ||
         before.some((ref, i) => ref.source !== after[i]?.source)
       ) {
-        return yield* new TextGeneratorError({
+        return yield* new DraftEnhancementError({
           detail: "The revision changed an attached reference.",
         });
       }
@@ -73,9 +73,9 @@ const make = Effect.gen(function* () {
     },
     Effect.scoped,
     Effect.mapError((error) =>
-      isTextGeneratorError(error)
+      isDraftEnhancementError(error)
         ? error
-        : new TextGeneratorError({ detail: "Could not enhance this draft." }),
+        : new DraftEnhancementError({ detail: "Could not enhance this draft." }),
     ),
   );
   return DraftEnhancement.of({ enhance });

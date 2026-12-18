@@ -6381,7 +6381,6 @@
   "e3da1d6d6694b748": "Group by repository",
   "36831bc0db6942ef": "Group by repository path",
   "8d8e2265dc1a2795": "Keep separate",
-  "9540ac14fc2ed0ee": "Custom (OpenAI-compatible)",
   "ad2f325760285323": [
     "The color for \"",
     ["role"],
@@ -19841,7 +19840,7 @@
   "35529621835469c0": "Any new activity un-settles a thread automatically.",
   "a615ef88ebb1a9d0": "Inactivity does not settle threads with a pull request. Merge and close still do.",
   "2817cd8f9d90912d": "Text generation",
-  "2853fd05d87932f7": "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
+  "aee6158204a6a5fd": "For thread titles and other generated text. Source control has its own setting.",
   "539e8eba01e1978b": "Reset text generation model to default",
   "05747a6c1e5a21d8": "Text generation model not saved",
   "cd3bbca43f9ed096": "The selected targets use different streaming modes.",
@@ -20662,7 +20661,7 @@
   "d368f8bcfca38fdd": "Custom commit and pull request instructions",
   "dbfe853f1c951250": "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
   "1376d0133ea47960": "Review guides",
-  "d5369c73812d6bce": "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.",
+  "0dc553998c8d3299": "Review guides require an agent that can read the checkout. Turn this off to use the writer model when supported.",
   "dec43e2a35a7a286": "Review guide model",
   "6250776b73dd2d26": "Review guide model not saved",
   "74892f6cb1b355a4": "Use a separate review guide model",
@@ -20902,86 +20901,6 @@
       }
     }
   ],
-  "9d751177d2dfe094": "Connect",
-  "1be0173cb31a7f78": "Use it",
-  "55691ca2a2110600": "Thread titles and other generated text",
-  "2445d23d94ec5409": "Commit messages, pull requests, and branch names",
-  "59380ed34b3c571f": "Voice transcript cleanup",
-  "6cb5f2443c1202cc": "No text generators yet",
-  "797a847b60405422": "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.",
-  "6cd8b646b9e46f4f": "Off · ",
-  "9f06f839d33cb550": ["More actions for ", ["name"]],
-  "0faf99576edf98ea": "Add a text generator",
-  "cb48e98d00817f82": "Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.",
-  "cb36fd455e309749": "Service",
-  "88f5cba93a760f4f": "API key (optional)",
-  "ffbf921b3789f430": "e.g. My local model",
-  "bae6d4da2ef6cb25": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["name"],
-          " is connected and lists ",
-          ["count"],
-          " model. Switch any of these to it, or keep what they use now."
-        ],
-        "other": [
-          ["name"],
-          " is connected and lists ",
-          ["count"],
-          " models. Switch any of these to it, or keep what they use now."
-        ]
-      }
-    ]
-  ],
-  "62ed9af1f3e53073": "Save and continue",
-  "9ad488fdfbc6d6b0": ["Couldn't load ", ["name"], " models"],
-  "58515932773d9d0e": [["name"], " models"],
-  "b396d0685d40620a": "The model list couldn't load.",
-  "760ab7c557e51486": "Loading the model list.",
-  "a7b6785a711810c2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " model available. Pick one in a text generation model picker."],
-        "other": [["count"], " models available. Pick one in a text generation model picker."]
-      }
-    ]
-  ],
-  "6ea933f0a2f54eea": "Add generator",
-  "c38a2b82dbc18e94": "Show models",
-  "c9ce3a4f828ff265": [
-    "Remove",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "?"
-  ],
-  "8848060105e09176": [
-    "This deletes the API key stored on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Anything set to use this generator falls back to the text generation model."
-  ],
-  "2e487089c231536b": "Service",
-  "c732b08a5fa8c3d7": "Base URL",
-  "3953d1cccd71ab7e": "Name (optional)",
-  "ab87d14b862648c5": "This text generator no longer exists.",
-  "9d9bb2b3999c408b": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " answered. It works."
-  ],
-  "74718b8533319acb": "Follows the text generation model",
   "726e44c1a56e4a44": "Background",
   "89d6e86f80c8fc6b": "Toolbar background",
   "27fa2e889df0f1ce": "Toolbar text",
@@ -21735,8 +21654,6 @@
   "7d8c4fc69eb08bd8": "agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "c7d523a8080278d1": "Usage providers",
   "5adabd515ad931c3": "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
-  "9064800223f7e641": "Text generators",
-  "4789486105d5b4aa": "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
   "ba742ef27be1950e": "Health check interval",
   "17705d2a5c2f4986": "refresh availability versions auth state models background probes seconds off",
   "d0a704131bf21945": "tools mcp server add edit remove sign in sign out oauth gateway connector token revoke",

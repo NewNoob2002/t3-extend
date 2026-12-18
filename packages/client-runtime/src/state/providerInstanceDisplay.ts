@@ -28,7 +28,7 @@ export function resolveProviderInstanceDisplayName(
 }
 
 /** Whole user-perceived characters: a flag, a joined or skin-toned emoji, or a letter with its marks. */
-export function providerInstanceGlyphs(text: string): string[] {
+function providerInstanceGlyphs(text: string): string[] {
   const characters = Array.from(text);
   const ends = [...characters.keys(), characters.length].filter(
     (end) => end > 0 && (end === characters.length || graphemeCutIndex(characters, end) === end),

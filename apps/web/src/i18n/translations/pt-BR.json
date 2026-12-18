@@ -6491,7 +6491,6 @@
   "e3da1d6d6694b748": "Agrupar por repositório",
   "36831bc0db6942ef": "Agrupar por caminho do repositório",
   "8d8e2265dc1a2795": "Manter separados",
-  "9540ac14fc2ed0ee": "Personalizado (compatível com OpenAI)",
   "ad2f325760285323": [
     "A cor de \"",
     ["role"],
@@ -20078,7 +20077,7 @@
   "35529621835469c0": "Qualquer nova atividade reabre automaticamente uma thread concluída.",
   "a615ef88ebb1a9d0": "A inatividade não conclui threads com pull request. Merge e fechamento continuam concluindo.",
   "2817cd8f9d90912d": "Geração de texto",
-  "2853fd05d87932f7": "Para títulos de threads e outros textos gerados. O controle de versão tem uma configuração própria. Os geradores de texto de Provedores também aparecem aqui.",
+  "aee6158204a6a5fd": "For thread titles and other generated text. Source control has its own setting.",
   "539e8eba01e1978b": "Redefinir o modelo de geração de texto para o padrão",
   "05747a6c1e5a21d8": "Modelo de geração de texto não salvo",
   "cd3bbca43f9ed096": "Os destinos selecionados usam modos de streaming diferentes.",
@@ -20899,7 +20898,7 @@
   "d368f8bcfca38fdd": "Instruções personalizadas de commits e pull requests",
   "dbfe853f1c951250": "Adiciona uma aba Guia aos pull requests. Um agente explica as alterações e aponta as decisões que precisam de revisão.",
   "1376d0133ea47960": "Guias de revisão",
-  "d5369c73812d6bce": "Precisa ser um agente de código: ele lê o pull request em várias etapas. Desativado usa o modelo de escrita, ou o Codex ou o Claude se esse modelo for um gerador de texto.",
+  "0dc553998c8d3299": "Review guides require an agent that can read the checkout. Turn this off to use the writer model when supported.",
   "dec43e2a35a7a286": "Modelo do guia de revisão",
   "6250776b73dd2d26": "Modelo do guia de revisão não salvo",
   "74892f6cb1b355a4": "Usar um modelo separado para o guia de revisão",
@@ -21146,92 +21145,6 @@
       }
     }
   ],
-  "9d751177d2dfe094": "Conectar",
-  "1be0173cb31a7f78": "Usar",
-  "55691ca2a2110600": "Títulos de threads e outros textos gerados",
-  "2445d23d94ec5409": "Mensagens de commit, pull requests e nomes de branches",
-  "59380ed34b3c571f": "Limpeza da transcrição de voz",
-  "6cb5f2443c1202cc": "Nenhum gerador de texto ainda",
-  "797a847b60405422": "Adicione uma API de modelo para escrever títulos de threads, mensagens de commit e outros textos curtos sem iniciar um agente de código.",
-  "6cd8b646b9e46f4f": "Desativado · ",
-  "9f06f839d33cb550": ["Mais ações para ", ["name"]],
-  "0faf99576edf98ea": "Adicionar um gerador de texto",
-  "cb48e98d00817f82": "Escreve títulos de threads, mensagens de commit e outros textos curtos sem iniciar um agente de código. Sua chave de API é armazenada neste ambiente.",
-  "cb36fd455e309749": "Serviço",
-  "88f5cba93a760f4f": "Chave de API (opcional)",
-  "ffbf921b3789f430": "ex.: Meu modelo local",
-  "bae6d4da2ef6cb25": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["name"],
-          " está conectado e lista ",
-          ["count"],
-          " modelo. Mude qualquer um destes para ele ou mantenha o que usam agora."
-        ],
-        "other": [
-          ["name"],
-          " está conectado e lista ",
-          ["count"],
-          " modelos. Mude qualquer um destes para ele ou mantenha o que usam agora."
-        ]
-      }
-    ]
-  ],
-  "62ed9af1f3e53073": "Salvar e continuar",
-  "9ad488fdfbc6d6b0": ["Não foi possível carregar os modelos de ", ["name"]],
-  "58515932773d9d0e": ["Modelos de ", ["name"]],
-  "b396d0685d40620a": "Não foi possível carregar a lista de modelos.",
-  "760ab7c557e51486": "Carregando a lista de modelos.",
-  "a7b6785a711810c2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " modelo disponível. Escolha um em um seletor de modelo de geração de texto."
-        ],
-        "other": [
-          ["count"],
-          " modelos disponíveis. Escolha um em um seletor de modelo de geração de texto."
-        ]
-      }
-    ]
-  ],
-  "6ea933f0a2f54eea": "Adicionar gerador",
-  "c38a2b82dbc18e94": "Mostrar modelos",
-  "c9ce3a4f828ff265": [
-    "Remover",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "?"
-  ],
-  "8848060105e09176": [
-    "Isso exclui a chave de API armazenada em ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Tudo o que estiver configurado para usar este gerador volta para o modelo de geração de texto."
-  ],
-  "2e487089c231536b": "Serviço",
-  "c732b08a5fa8c3d7": "URL base",
-  "3953d1cccd71ab7e": "Nome (opcional)",
-  "ab87d14b862648c5": "Este gerador de texto não existe mais.",
-  "9d9bb2b3999c408b": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " respondeu. Funciona."
-  ],
-  "74718b8533319acb": "Segue o modelo de geração de texto",
   "726e44c1a56e4a44": "Fundo",
   "89d6e86f80c8fc6b": "Fundo da barra de ferramentas",
   "27fa2e889df0f1ce": "Texto da barra de ferramentas",
@@ -22006,8 +21919,6 @@
   "7d8c4fc69eb08bd8": "agentes cli codex claude cursor grok fx kiro opencode antigravity google entrar sair instalar assinatura instâncias autenticação chave de api modelos configuração caminho do binário diretório de configuração codex_home shadow home endpoint argumentos variáveis de ambiente nome de exibição cor de destaque personalizado favorito oculto compactação automática sessões nativas importar retomar",
   "c7d523a8080278d1": "Provedores de uso",
   "5adabd515ad931c3": "fontes de uso CLIProxyAPI proxy de CLI hub cota assinatura limites chave de gerenciamento adicionar remover",
-  "9064800223f7e641": "Geradores de texto",
-  "4789486105d5b4aa": "modelo api chave de api openai openrouter anthropic ollama lm studio endpoint personalizado url base títulos de threads mensagens de commit",
   "ba742ef27be1950e": "Intervalo de verificação de saúde",
   "17705d2a5c2f4986": "atualizar disponibilidade versões estado de autenticação modelos verificações em segundo plano segundos desativado",
   "d0a704131bf21945": "ferramentas tools mcp servidor adicionar editar remover entrar sair oauth gateway conector token revogar",
