@@ -849,7 +849,6 @@
       "types": "./src/fork/antigravityAccounts/*.ts",
       "default": "./src/fork/antigravityAccounts/*.ts"
     },
-    "./fork/draftEnhancement": "./src/fork/draftEnhancement.ts",
     "./fork/contextBreakdown/*": {
       "types": "./src/fork/contextBreakdown/*.ts",
       "default": "./src/fork/contextBreakdown/*.ts"

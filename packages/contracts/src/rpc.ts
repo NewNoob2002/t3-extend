@@ -57,7 +57,6 @@ import {
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
-  NonBlankString, // fork: draft enhancement
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -159,7 +158,6 @@ import {
 } from "./assets.ts";
 import {
   PersistChatAttachmentsError,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS, // fork: draft enhancement
   PersistChatAttachmentsInput,
   PersistChatAttachmentsResult,
 } from "./chatAttachment.ts";
@@ -465,7 +463,6 @@ import {
   ServerSettingsError,
   ServerSettingsUpdateResult,
   ClientServerSettingsPatch,
-  DraftEnhancementError,
 } from "./settings.ts";
 import {
   WorkflowAnswerInput,
@@ -697,7 +694,6 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
-  serverEnhanceDraft: "server.enhanceDraft", // fork: draft enhancement
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1370,14 +1366,6 @@ const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint
   payload: OtlpEndpointCheckInput,
   success: OtlpEndpointCheckResult,
   error: EnvironmentAuthorizationError,
-});
-
-// fork: preserve whitespace in code blocks and inline attachment references.
-const DraftText = NonBlankString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS));
-const WsServerEnhanceDraftRpc = Rpc.make(WS_METHODS.serverEnhanceDraft, {
-  payload: Schema.Struct({ text: DraftText, projectId: Schema.NullOr(ProjectId) }),
-  success: Schema.Struct({ text: DraftText }),
-  error: Schema.Union([DraftEnhancementError, EnvironmentAuthorizationError]),
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -2876,7 +2864,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
-  WsServerEnhanceDraftRpc, // fork: draft enhancement
   WsServerPrepareTriageRpc,
   WsServerGetReplyMetricsRpc, // fork: per-reply measurements
   WsServerGetUsageSummaryRpc,

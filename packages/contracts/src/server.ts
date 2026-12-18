@@ -1178,7 +1178,6 @@ export const ServerConfig = Schema.Struct({
   threadResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /** Send window fields only when advertised. */
   threadSnapshotPagination: Schema.optionalKey(Schema.Boolean),
-  draftEnhancement: Schema.optionalKey(Schema.Boolean), // fork: draft enhancement
   threadFind: Schema.optionalKey(Schema.Boolean),
   threadFindProgressive: Schema.optionalKey(Schema.Boolean),
   /** Server resolves skill labels from its provider catalog when `searchThread` omits `skills`. */

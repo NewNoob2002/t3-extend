@@ -2720,11 +2720,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:check-secret-source",
       tag: WS_METHODS.serverCheckSecretSource,
     }),
-    // fork: draft enhancement
-    enhanceDraft: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:enhance-draft",
-      tag: WS_METHODS.serverEnhanceDraft,
-    }),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

@@ -138,7 +138,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetResourceTelemetryHistory]: "server",
   [WS_METHODS.serverRetryResourceTelemetry]: "server",
   [WS_METHODS.serverCheckOtlpEndpoint]: "server",
-  [WS_METHODS.serverEnhanceDraft]: "server", // fork: draft enhancement
   [WS_METHODS.serverPrepareTriage]: "server",
   [WS_METHODS.serverGetReplyMetrics]: "orchestration", // fork: per-reply measurements
   [WS_METHODS.serverGetUsageSummary]: "server",

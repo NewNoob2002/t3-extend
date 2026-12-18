@@ -43,7 +43,7 @@ import {
   type ScopedMobileSettingsTarget,
 } from "./settings-scoped-server";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { TextGenerationModelSetting } from "../../fork/TextGenerationModelSetting"; // fork: draft enhancement
+import { TextGenerationModelSetting } from "../../fork/TextGenerationModelSetting"; // fork: text generation model
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 
@@ -62,7 +62,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
-    "textGenerationModelSelection", // fork: draft enhancement
+    "textGenerationModelSelection", // fork: text generation model
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
   ],
@@ -409,7 +409,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
-                {/* fork: draft enhancement */}
+                {/* fork: text generation model */}
                 <TextGenerationModelSetting
                   key={targetsKey}
                   targets={displayTargets}

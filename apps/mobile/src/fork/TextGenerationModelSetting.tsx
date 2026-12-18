@@ -1,4 +1,4 @@
-// fork: one model for titles and draft edits, using the Threads page’s scoped settings writer.
+// fork: choose the model for titles, using the Threads page’s scoped settings writer.
 import { useAtomValue } from "@effect/atom-react";
 import { isProviderTextGenerationCapable, type ServerSettingsPatch } from "@t3tools/contracts";
 import { useState } from "react";
@@ -51,7 +51,7 @@ function ModelSetting({
   const [open, setOpen] = useState(false);
   const footer =
     managedSettingReason(targets, ["textGenerationModelSelection"]) ??
-    t("Used for draft enhancement and thread titles.");
+    t("Used for thread titles and other generated text.");
   const expanded = open && !disabled && !!config;
   const choices = expanded
     ? buildModelOptions(

@@ -9,7 +9,6 @@ import connection from "./connection.ts";
 import contextMeter from "./contextMeter.ts"; // fork: context meter
 import desktop from "./desktop.ts";
 import devices from "./devices.ts"; // fork: self-hosted devices
-import draftEnhancement from "./draftEnhancement.ts"; // fork: draft enhancement
 import footer from "./footer.ts";
 import issues from "./issues.ts";
 import mcpConnect from "./mcpConnect.ts"; // fork: MCP connect and linking
@@ -49,7 +48,6 @@ export const ZH_HANS_AREAS: Readonly<Record<string, Catalog>> = {
   contextMeter, // fork: context meter
   desktop,
   devices, // fork: self-hosted devices
-  draftEnhancement, // fork: draft enhancement
   footer,
   issues,
   mcpConnect, // fork: MCP connect and linking

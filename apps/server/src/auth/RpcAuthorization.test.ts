@@ -63,13 +63,6 @@ describe("RPC authorization scopes", () => {
     );
   });
 
-  // fork: draft enhancement
-  it("requires thread operation permission to spend the configured model on a draft", () => {
-    expect(requiredScopeForRpcMethod(WS_METHODS.serverEnhanceDraft)).toBe(
-      AuthOrchestrationOperateScope,
-    );
-  });
-
   it("keeps triage, which seeds an agent that reads logs and the database, behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.serverPrepareTriage)).toBe(
       AuthOrchestrationOperateScope,

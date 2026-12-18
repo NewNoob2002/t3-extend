@@ -213,7 +213,6 @@ import {
 } from "../composerFooterLayout";
 import type { CompactNowBlocker } from "@t3tools/client-runtime/state/context-window"; // fork: composer context meter
 import { ComposerContextMeter } from "./ComposerContextMeter"; // fork: composer context meter
-import { DraftEnhancement } from "../../fork/DraftEnhancement"; // fork: draft enhancement
 import { ChatTabsPaneContext } from "../../fork/chatTabsPane"; // fork: chat tabs
 import {
   type ComposerCitationCommentRequest,
@@ -2258,23 +2257,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   };
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
-
-  // fork: the editor and the persisted draft can advance independently during a preview.
-  const readEnhancementDraft = useStableCallback((targetKey: string) => {
-    if (
-      !composerMountedRef.current ||
-      hiddenThreadRef.current ||
-      composerDraftTargetKeyRef.current !== targetKey
-    )
-      return null;
-    const current = readComposerSnapshot().value;
-    return current === promptRef.current && current === readComposerDraftPrompt(composerDraftTarget)
-      ? current
-      : null;
-  });
-  const writeEnhancementDraft = useStableCallback((text: string) => {
-    applyPromptReplacement(0, prompt.length, text, { expectedText: prompt });
-  });
 
   const dictationDisabled =
     !canOperateThread ||
@@ -5067,25 +5049,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
-                  {/* fork: draft enhancement */}
-                  {!hiddenThread &&
-                  !dictationDisabled &&
-                  !voiceInputActive &&
-                  !composerSendHeld &&
-                  !isSendBusy &&
-                  pendingUserInputs.length === 0 &&
-                  prompt.trim() ? (
-                    <DraftEnhancement
-                      key={JSON.stringify([environmentId, activeProjectId, composerDraftTargetKey])}
-                      environmentId={environmentId}
-                      projectId={activeProjectId ?? null}
-                      text={prompt}
-                      model={settings.textGenerationModelSelection.model}
-                      targetKey={composerDraftTargetKey}
-                      read={readEnhancementDraft}
-                      write={writeEnhancementDraft}
-                    />
-                  ) : null}
                   {tilePane !== null && props.meterSlot
                     ? createPortal(contextMeter, props.meterSlot)
                     : contextMeter}

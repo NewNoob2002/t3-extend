@@ -53,7 +53,6 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
-import * as DraftEnhancement from "./fork/DraftEnhancement.ts"; // fork: draft enhancement
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -847,7 +846,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-  DraftEnhancement.layer, // fork: draft enhancement
   ReplyMetrics.layer, // fork: per-reply measurements
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
