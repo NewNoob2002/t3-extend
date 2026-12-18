@@ -308,7 +308,11 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
       historyController.loadEarlier(TARGET.environmentId, THREAD_ID, undefined, anchorId),
     loadEarlier: (
       throughEntryId?: string,
-      range?: { readonly detach?: boolean; readonly gapSeamItemId?: string },
+      range?: {
+        readonly detach?: boolean;
+        readonly gapSeamItemId?: string;
+        readonly toolOrdinal?: number;
+      },
     ) =>
       historyController.loadEarlier(
         TARGET.environmentId,
@@ -1105,6 +1109,34 @@ describe("EnvironmentThreads", () => {
             ),
           ).toBe(true);
         }),
+    );
+
+    // fork: a tool-only range has no deferredTurn flag or older history cursor.
+    it.effect("jumps to a search hit inside deferred tools", () =>
+      Effect.gen(function* () {
+        const anchor = {
+          ...command("anchor", "completed", 0, 1),
+          deferredWork: { cursor: "tools", itemCount: 2, lastOrdinal: 2 },
+        };
+        const item = command("hit", "completed", 0, 2);
+        const harness = yield* makeHarness({
+          cached: cachedItem(anchor),
+          cachedHistory: { historyCursor: null, hasMoreHistory: false },
+          historyHttpClient: HttpClient.make((request, url) => {
+            expect(url.searchParams.get("view")).toBe("work");
+            expect(url.searchParams.get("cursor")).toBe("tools");
+            return Effect.succeed(historyPage(request, [localRow(item, 0)], null));
+          }),
+        });
+        expect((yield* harness.loadEarlier(item.id, { toolOrdinal: 2, detach: true }))._tag).toBe(
+          "loaded",
+        );
+        const state = yield* SubscriptionRef.get(harness.threadState);
+        expect(Option.getOrThrow(state.data).visibleTurnItems.map((row) => row.item.id)).toEqual([
+          anchor.id,
+          item.id,
+        ]);
+      }),
     );
 
     it.effect("loads deferred work on demand and resumes a failed page", () =>

@@ -54,6 +54,7 @@ import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboarding
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { ThreadOutputsRouteScreen } from "./features/outputs/ThreadOutputsRouteScreen"; // fork: outputs
+import { ThreadFindRouteScreen } from "./fork/ThreadFindRouteScreen"; // fork: tool search
 import { ThreadBookmarksRouteScreen } from "./features/bookmarks/ThreadBookmarksRouteScreen"; // fork: message bookmarks
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
 import {
@@ -73,6 +74,7 @@ import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
+import { ThreadExportSheet } from "./fork/ThreadExportSheet"; // fork: Markdown export
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
@@ -800,6 +802,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: `${THREAD_LINKING_PREFIX}/outputs`,
       options: pageRoute({ header: "solid" }),
     }),
+    // fork: tool search
+    ThreadFind: createNativeStackScreen({
+      screen: ThreadFindRouteScreen,
+      options: pageRoute({ header: "solid" }),
+    }),
     // fork: message bookmarks
     ThreadBookmarks: createNativeStackScreen({
       screen: ThreadBookmarksRouteScreen,
@@ -848,6 +855,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     LinkedThreadFullscreen: createNativeStackScreen({
       screen: LinkedThreadSheet,
       options: modalRoute({ header: "glass", itemStyle: "editor", duoMinimize: "onScrollUp" }),
+    }),
+    // fork: Markdown export
+    ThreadExport: createNativeStackScreen({
+      screen: ThreadExportSheet,
+      options: sheetRoute({ detent: 0.5 }),
     }),
     ThreadGuestShare: createNativeStackScreen({
       screen: ThreadGuestShareSheet,

@@ -3694,6 +3694,19 @@ it.each(["hideAll", "hideSuccessful"] as const)(
       expanded.some((row) => row.type === "activity-group" || row.type === "work-toggle"),
     ).toBe(false);
 
+    // fork: selecting a hidden command must expose the exact tool, not its group.
+    const target = MessageId.make("cmd-anchor");
+    const revealed = deriveThreadFeedPresentation(
+      makeFeed(false),
+      latestRun,
+      new Set([runId]),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: target },
+    );
+    expect(revealed.some((row) => threadFeedEntryMatchesSource(row, target))).toBe(true);
     const legacyCollapsed = deriveThreadFeedPresentation(
       makeFeed(false),
       latestRun,

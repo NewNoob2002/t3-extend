@@ -192,6 +192,7 @@ type RawThreadFeedEntry = (
     }
   | {
       readonly type: "html-render";
+      readonly sourceItemId?: string; // fork: tool search
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
@@ -199,6 +200,7 @@ type RawThreadFeedEntry = (
     }
   | {
       readonly type: "sent-message";
+      readonly sourceItemId?: string; // fork: tool search
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
@@ -1395,13 +1397,18 @@ export function threadFeedEntryMatchesSource(
     readonly type: string;
     readonly id: string;
     readonly activities?: ReadonlyArray<ThreadFeedActivity>;
+    readonly sourceItemId?: string;
   },
   sourceId: string,
 ): boolean {
   if (entry.type === "message") return entry.id === sourceId;
-  if (entry.type !== "activity-group") return false;
-  const item = entry.activities?.[0]?.projectedItem.item;
-  return item?.type === "proposed_plan" && item.id === sourceId;
+  // fork: a tool can be inside a group or rendered as a standalone response.
+  if (entry.type === "sent-message" || entry.type === "html-render")
+    return entry.sourceItemId === sourceId;
+  return (
+    entry.type === "activity-group" &&
+    entry.activities?.some((activity) => activity.projectedItem.item.id === sourceId) === true
+  );
 }
 
 /**
@@ -1992,7 +1999,23 @@ function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
 function activityGroupForVisibility(
   entry: ThreadFeedActivityGroup,
   visibility: ToolCallVisibility,
+  revealedId: string | null,
 ): ThreadFeedActivityGroup | null {
+  // fork: preserve the selected item through visibility filtering and group summaries.
+  if (revealedId !== null && threadFeedEntryMatchesSource(entry, revealedId)) {
+    const shown =
+      visibility === "showAll" ? entry : activityGroupForVisibility(entry, visibility, null);
+    const visible = new Set(shown?.activities);
+    return {
+      ...entry,
+      activities: entry.activities.flatMap((activity) => {
+        if (activity.projectedItem.item.id === revealedId)
+          return [{ ...activity, prominent: true }];
+        return visible.has(activity) ? [activity] : [];
+      }),
+    };
+  }
+  if (visibility === "showAll") return entry;
   const cached = visibleActivityGroups.get(entry);
   if (cached?.visibility === visibility) return cached.group;
   const activities = entry.activities.filter((activity) =>
@@ -2316,10 +2339,10 @@ export function deriveThreadFeedPresentation(
     }
     if (
       entry.type === "activity-group" &&
-      toolCallVisibility !== "showAll" &&
+      (toolCallVisibility !== "showAll" || revealedMessageId !== null) &&
       !(display.hasSubagents && isAgentGroup(entry))
     ) {
-      const shown = activityGroupForVisibility(entry, toolCallVisibility);
+      const shown = activityGroupForVisibility(entry, toolCallVisibility, revealedMessageId);
       if (shown === null) continue;
       entry = shown;
     } else if (
@@ -2555,6 +2578,15 @@ export function deriveThreadFeedPresentation(
       )
     )
       continue;
+    // fork: an earlier-work fold can have a synthetic id. Reveal just the
+    // searched activity, keeping the rest of a collapsed group out of view.
+    if (collapsedEntryIds.has(entry.id) && entry.type === "activity-group" && revealedMessageId) {
+      const target = entry.activities.find(
+        (activity) => String(activity.projectedItem.item.id) === revealedMessageId,
+      );
+      if (target) result.push({ ...entry, activities: [target] });
+      continue;
+    }
     if (!collapsedEntryIds.has(entry.id)) {
       let visibleEntry: typeof entry | null = entry;
       if (
@@ -2564,6 +2596,7 @@ export function deriveThreadFeedPresentation(
       ) {
         const activities = visibleEntry.activities.filter(
           (activity) =>
+            String(activity.projectedItem.item.id) === revealedMessageId || // fork: keep the selected tool visible
             !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
         );
         visibleEntry =
@@ -3321,6 +3354,7 @@ export function buildThreadFeed(
     if (render) {
       const entry: RawThreadFeedEntry = {
         type: "html-render",
+        sourceItemId: item.id, // fork: tool search
         id: `html-render:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
         historyEndOrdinal: item.ordinal,
         createdAt,
@@ -3339,6 +3373,7 @@ export function buildThreadFeed(
     if (sentMessage !== undefined) {
       const entry: RawThreadFeedEntry = {
         type: "sent-message",
+        sourceItemId: item.id, // fork: tool search
         id: `sent-message:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
         historyEndOrdinal: item.ordinal,
         createdAt,

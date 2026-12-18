@@ -730,7 +730,7 @@ export default function ChatView(props: ChatViewProps) {
   const serverVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
   const hasDeferredTurnWork = serverVisibleTurnItems.some(
-    (row) => row.item.deferredWork?.deferredTurn === true,
+    (row) => row.item.deferredWork !== undefined, // fork: include tool-only folds
   );
   const threadHistoryControls = (() => {
     const historyGaps = serverThreadHistory.gaps ?? [];
@@ -747,7 +747,8 @@ export default function ChatView(props: ChatViewProps) {
       loading: serverThreadHistory.loading,
       error: serverThreadHistory.error,
       gaps: historyGaps,
-      onLoadEarlier: (throughEntryId, runId) => {
+      // fork: tool search
+      onLoadEarlier: (throughEntryId, runId, toolOrdinal) => {
         void loadEarlierThreadHistory({
           environmentId: routeThreadDetailRef.environmentId,
           input: {
@@ -755,6 +756,7 @@ export default function ChatView(props: ChatViewProps) {
             // This timeline draws gaps, so a target far back loads as the page around it.
             ...(throughEntryId === undefined ? {} : { throughEntryId, detach: true }),
             ...(runId === undefined ? {} : { runId }),
+            ...(toolOrdinal === undefined ? {} : { toolOrdinal }),
           },
         });
       },
@@ -4165,6 +4167,7 @@ export default function ChatView(props: ChatViewProps) {
               skills: timelineSkills,
               progressive: serverConfig?.threadFindProgressive === true,
               serverSkills: serverConfig?.threadFindServerSkills === true,
+              tools: serverConfig?.threadFindTools === true, // fork: tool search
               providerInstanceId: activeProviderInstanceId,
               thread: activeThreadRef,
               enabled: threadFindEnabled,

@@ -44,6 +44,8 @@ vi.mock("../../state/preferences", () => ({
   mobilePreferencesAtom: {},
   saveMobilePreferences: {},
 }));
+// fork: the native search field is outside this screen's settings write tests.
+vi.mock("./CatalogPicker", () => ({ CatalogPicker: () => null }));
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
 vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => null }));
 vi.mock("./components/SourceControlProvidersSection", () => ({

@@ -23,6 +23,8 @@ function scanThreadSearchOccurrences(
   query: string,
   offsets?: number[],
   lengths?: number[],
+  // fork: locate a selected occurrence without allocating arrays for every hit.
+  selected?: { occurrence: number; offset: number },
 ): number {
   if (text.length === 0 || query.length === 0) return 0;
 
@@ -36,6 +38,10 @@ function scanThreadSearchOccurrences(
     const pattern = new RegExp(anchor + words.map(escapeRegExp).join("\\s+"), "g");
     for (const match of foldedText.matchAll(pattern)) {
       if (match[0].length === 0) continue;
+      if (selected && count === selected.occurrence) {
+        selected.offset = match.index;
+        return count + 1;
+      }
       offsets?.push(match.index);
       lengths?.push(match[0].length);
       count += 1;
@@ -48,6 +54,10 @@ function scanThreadSearchOccurrences(
   while (cursor <= foldedText.length - foldedQuery.length) {
     const offset = foldedText.indexOf(foldedQuery, cursor);
     if (offset === -1) break;
+    if (selected && count === selected.occurrence) {
+      selected.offset = offset;
+      return count + 1;
+    }
     offsets?.push(offset);
     lengths?.push(foldedQuery.length);
     count += 1;
@@ -69,4 +79,21 @@ export function findThreadSearchOccurrences(
   const offsets: number[] = [];
   scanThreadSearchOccurrences(text, query, offsets, lengths);
   return offsets;
+}
+
+// fork: return a bounded excerpt even if a match spans a very long whitespace run.
+export function threadFindSnippet(segments: Iterable<string>, query: string, occurrence: number) {
+  const selected = { occurrence, offset: -1 };
+  for (const text of segments) {
+    const count = scanThreadSearchOccurrences(text, query, undefined, undefined, selected);
+    if (selected.offset === -1) {
+      selected.occurrence -= count;
+      continue;
+    }
+    const start = Math.max(0, selected.offset - 70);
+    const end = selected.offset + 286;
+    const body = text.slice(start, end).replace(/\s+/g, " ").trim();
+    return (start > 0 ? "…" : "") + body + (end < text.length ? "…" : "");
+  }
+  return undefined;
 }

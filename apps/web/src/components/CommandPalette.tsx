@@ -50,6 +50,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope, // fork: Markdown export
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
   type DesktopWslState,
@@ -88,6 +89,7 @@ import {
   PlugIcon,
   SquarePenIcon,
   TextSearchIcon,
+  DownloadIcon, // fork: Markdown export
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
@@ -293,6 +295,8 @@ import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { threadExportDialog } from "../fork/threadExportDialogState"; // fork: Markdown export
+import { useT } from "../hooks/useT"; // fork: Markdown export
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
@@ -600,6 +604,11 @@ function OpenCommandPaletteDialog(props: {
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
+  );
+  const t = useT(); // fork: Markdown export
+  const canExportThread = useEnvironmentScope(
+    activeThread?.environmentId ?? null,
+    AuthOrchestrationReadScope,
   );
   const canShareActiveThreadWithGuest = useAtomValue(
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
@@ -1820,6 +1829,21 @@ function OpenCommandPaletteDialog(props: {
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
+  }
+
+  // fork: Markdown export
+  if (activeThread !== null && canExportThread) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:export-thread-markdown",
+      searchTerms: ["export", "markdown", "download", "md", "thread"],
+      title: t("Export as Markdown…"),
+      icon: <DownloadIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        threadExportDialog.open(threadRef);
       },
     });
   }

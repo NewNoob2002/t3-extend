@@ -171,7 +171,6 @@ export function ContextMeterCard(props: {
   return (
     <View className="mb-2 rounded-[20px] border-continuous bg-card px-4 pb-2 pt-1">
       <View className="flex-row items-center gap-3">
-        <View className="size-2.5 rounded-full bg-blue-500" />
         <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
           {meter !== null ? t("Context usage") : t("Last turn")}
         </Text>
@@ -179,7 +178,7 @@ export function ContextMeterCard(props: {
           <Text
             className={cn(
               "text-xl font-t3-medium tabular-nums",
-              meter.tone ? toneTextClassName(meter.tone) : "text-primary-text",
+              meter.tone ? toneTextClassName(meter.tone) : "text-foreground",
             )}
           >
             {meter.percent}%
@@ -243,7 +242,7 @@ export function ContextMeterCard(props: {
           {details?.hitPercent == null ? null : <ContextCacheDetails details={details} />}
           {speed ? (
             <View className="flex-row flex-wrap items-center justify-between gap-1">
-              <Text className="text-xs font-t3-medium text-primary-text tabular-nums">
+              <Text className="text-xs font-t3-medium text-foreground tabular-nums">
                 {t("~{speed} tok/s", { speed: formatTokensPerSecond(speed.tokensPerSecond) })}
               </Text>
               {speed.firstTokenMs !== null ? (

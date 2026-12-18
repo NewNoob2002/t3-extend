@@ -93,6 +93,7 @@ describe("buildSidebarThreadMenuItems", () => {
       grouped: false,
       branch: "main",
       canShareWithGuest: true,
+      exportMarkdownLabel: "Export as Markdown…", // fork: Markdown export
       canContinueElsewhere: true,
       canMoveWorkspace: true,
       confirmsDelete: true,
@@ -102,6 +103,7 @@ describe("buildSidebarThreadMenuItems", () => {
         ...(item.disabled ? [item.id] : []),
         ...disabled(item.children ?? []),
       ]);
+    expect(items.some((item) => item.id === "export-markdown")).toBe(true); // fork: Markdown export
     expect(disabled(items)).toEqual([
       "pin",
       "rename",

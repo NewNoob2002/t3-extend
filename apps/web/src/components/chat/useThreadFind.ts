@@ -37,6 +37,7 @@ export function useThreadFind({
   enabled,
   progressive = false,
   serverSkills = false,
+  tools = false, // fork: tool search
   providerInstanceId = null,
   skills = EMPTY_SKILLS,
 }: {
@@ -44,6 +45,7 @@ export function useThreadFind({
   enabled: boolean;
   progressive?: boolean;
   serverSkills?: boolean;
+  tools?: boolean;
   providerInstanceId?: ProviderInstanceId | null;
   skills?: readonly InlineSkill[];
 }) {
@@ -75,9 +77,11 @@ export function useThreadFind({
   const setState = (update: (previous: ThreadFindState) => Partial<ThreadFindState>) =>
     store.setState((previous) => (previous.threadKey === threadKey ? update(previous) : previous));
 
+  // fork: leave the message search debounce and live refresh independent of tool scans.
+  const toolSource = tools ? state.toolSource : undefined;
   const remote = useServerResults(
     isOpen ? thread : null,
-    state.query,
+    toolSource && !state.submitted ? "" : state.query,
     restart ? 0 : state.offset,
     requestId,
     restart ?? state.start,
@@ -86,6 +90,7 @@ export function useThreadFind({
     providerInstanceId,
     progressive,
     theme,
+    toolSource,
   );
   const status: "loading" | "error" | null = remote.error
     ? "error"
@@ -101,21 +106,15 @@ export function useThreadFind({
   const count = remote.data?.totalMatches ?? 0;
   const activeIndex = localSelection?.activeIndex ?? remote.data?.activeIndex ?? 0;
   const selectedMatch = localSelection?.match ?? remote.data?.match;
-  const entryId = selectedMatch?.entryId;
-  const runId = selectedMatch?.runId;
-  const occurrence = selectedMatch?.occurrence;
   const counting = remote.data?.complete === false;
   const navigationId = localSelection?.navigationId ?? remote.navigationId;
   const findExpanded = isOpen && state.query.trim().length > 0;
-  const findQuery = isOpen && remote.data?.match ? state.query : "";
+  const findQuery = isOpen && remote.data?.match && !toolSource ? state.query : "";
   const nextTimeline: TimelineFields = {
     findOpen: isOpen,
     findExpanded,
     findQuery,
-    activeFindMatch:
-      entryId !== undefined && occurrence !== undefined
-        ? { entryId, runId: runId ?? null, occurrence }
-        : null,
+    activeFindMatch: selectedMatch ?? null,
     findNavigationId: navigationId,
   };
   // Keep timeline identity stable during count and response updates to avoid extra jumps.
@@ -193,7 +192,7 @@ export function useThreadFind({
   // Runs from the refresh timer and after a coalesced search settles, against
   // the results and selection showing by then.
   const refreshLiveResults = useEffectEvent(() => {
-    if (!isOpen || !state.query.trim()) return;
+    if (!isOpen || !state.query.trim() || toolSource) return;
     // Coalesce paging updates while the server counts to avoid restarting scans.
     if (progressive && remote.isPending) {
       refreshAfterSearchRef.current = true;
@@ -233,12 +232,12 @@ export function useThreadFind({
     if (!contentChanged && !skillsChanged) return;
     lastContentRef.current = content;
     lastSkillsKeyRef.current = skillsKey;
-    if (!isOpen || !state.query.trim() || refreshTimerRef.current !== null) return;
+    if (!isOpen || !state.query.trim() || toolSource || refreshTimerRef.current !== null) return;
     refreshTimerRef.current = setTimeout(() => {
       refreshTimerRef.current = null;
       refreshLiveResults();
     }, 300);
-  }, [content, isOpen, serverSkills, skillsKey, state.query]);
+  }, [content, isOpen, serverSkills, skillsKey, state.query, toolSource]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the pending refresh timer when the thread, open state or query changes
   useEffect(() => {
     if (!isOpen || threadKey === null || !state.query.trim()) return;
@@ -251,6 +250,24 @@ export function useThreadFind({
 
   return {
     barProps: {
+      // fork: changing scope discards navigation from the previous search.
+      tools,
+      toolSource,
+      submitted: state.submitted,
+      onSourceChange: (source: ThreadFindState["toolSource"]) =>
+        setState((previous) => ({
+          toolSource: source,
+          submitted: !!source && !!previous.query.trim(),
+          offset: 0,
+          start: undefined,
+          localSelection: null,
+          navigationId: previous.navigationId + 1,
+          requestId: previous.navigationId + 1,
+        })),
+      onSubmit: () => {
+        if (state.submitted) remote.refresh();
+        else setState(() => ({ submitted: true }));
+      },
       open: isOpen,
       query: state.query,
       matchCount: count,
@@ -295,7 +312,9 @@ function sameTimeline(a: TimelineFields, b: TimelineFields) {
       ? aMatch === bMatch
       : aMatch.entryId === bMatch.entryId &&
         aMatch.runId === bMatch.runId &&
-        aMatch.occurrence === bMatch.occurrence)
+        aMatch.occurrence === bMatch.occurrence &&
+        aMatch.snippet === bMatch.snippet &&
+        aMatch.tool === bMatch.tool)
   );
 }
 
@@ -325,12 +344,14 @@ function useServerResults(
   providerInstanceId: ProviderInstanceId | null,
   progressive: boolean,
   theme: ThemeAppearance,
+  toolSource: ThreadFindState["toolSource"],
 ) {
   const skillLabels = serverSkills
     ? null
     : skills.map(({ name, displayName }) => ({ name, displayName }));
   const normalizedQuery = query.trim();
-  const debouncedQuery = useDebouncedValue(normalizedQuery, 100);
+  const delayedQuery = useDebouncedValue(normalizedQuery, 100);
+  const debouncedQuery = toolSource ? normalizedQuery : delayedQuery;
   const environmentId = thread?.environmentId;
   const threadId = thread?.threadId;
   const target =
@@ -338,13 +359,14 @@ function useServerResults(
       ? {
           environmentId,
           input: buildThreadFindInput({
+            toolSource,
             threadId,
             query: debouncedQuery,
             theme,
             start,
             offset,
-            skills: skillLabels ?? EMPTY_SKILLS,
-            serverSkills,
+            skills: toolSource ? EMPTY_SKILLS : (skillLabels ?? EMPTY_SKILLS),
+            serverSkills: !toolSource && serverSkills,
             providerInstanceId,
           }),
         }
@@ -365,6 +387,7 @@ function useServerResults(
         thread.environmentId,
         thread.threadId,
         normalizedQuery,
+        toolSource,
         serverSkills ? providerInstanceId : skillLabels,
         theme,
       ])

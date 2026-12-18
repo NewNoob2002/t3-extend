@@ -10,6 +10,7 @@ import {
 import { searchableMessageSegments, searchablePlanSegments } from "@t3tools/shared/threadFindText";
 import {
   countThreadSearchOccurrences,
+  threadFindSnippet, // fork: bounded result excerpts
   findThreadSearchOccurrences,
 } from "@t3tools/shared/threadSearch";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
@@ -21,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
+import { toolFindSegments, type ToolMatch } from "./toolFind.ts"; // fork: tool search
 import { JAVASCRIPT_TRIM_WHITESPACE } from "./deferredCommandMessage.ts";
 import {
   ProjectionStoreReadError,
@@ -263,6 +265,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         threadId: ThreadId,
         cwd: Schema.optional(Schema.String),
         query: Schema.optional(Schema.String),
+        toolSource: OrchestrationV2SearchThreadInput.fields.toolSource, // fork: tool search
         skills: OrchestrationV2SearchThreadInput.fields.skills,
         theme: OrchestrationV2SearchThreadInput.fields.theme,
       }),
@@ -335,6 +338,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       // Bounded separately because each entry can hold a large body; typing reuses the parse.
       largeText: makeTextCache(32),
       scans: Effect.sync((): CompletedScans => new Map()),
+      toolScans: Effect.sync((): CompletedScans => new Map()), // fork: independent count-only cache
       rendered: Effect.sync((): RenderedSnapshot => ({ current: undefined })),
     }),
     idleTimeToLive: "1 minute",
@@ -361,11 +365,117 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
     `;
     return revision[0]?.sequence ?? 0;
   });
+  // fork: seek only visible source ids, including inherited items. Never load command output
+  // for command-line searches. Each batch is discarded before reading the next.
+  const decodeToolValue = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+  const loadTools = Effect.fn("ThreadFind.loadTools")(function* (
+    rows: readonly FindRow[],
+    source: "command" | "result",
+  ) {
+    const sources = yield* encodeSources(
+      rows.map((row) => ({ threadId: row.sourceThreadId, id: row.sourceItemId })),
+    );
+    return yield* sql<{
+      idx: number;
+      ordinal: number;
+      kind: ToolMatch["kind"];
+      name: string | null;
+      body: string;
+    }>`
+      SELECT wanted.key AS idx, item.ordinal,
+        CASE item.type
+          WHEN 'command_execution' THEN ${source === "command" ? "command" : "output"}
+          WHEN 'file_search' THEN 'file'
+          WHEN 'web_search' THEN 'web'
+          ELSE 'dynamic'
+        END AS kind,
+        substr(json_extract(item.payload_json, '$.toolName'), 1, 100) AS name,
+        CASE WHEN item.type IN ('file_search', 'web_search') THEN item.payload_json -> '$.results'
+          ELSE item.payload_json -> ${source === "command" ? "$.input" : "$.output"}
+        END AS body
+      FROM json_each(${sources}) AS wanted
+      CROSS JOIN orchestration_v2_projection_turn_items AS item
+        ON item.thread_id = json_extract(wanted.value, '$.threadId')
+          AND item.turn_item_id = json_extract(wanted.value, '$.id')
+      WHERE (item.type != 'command_execution' OR json_extract(item.payload_json, '$.input') != 'Preparing workspace')
+        AND body IS NOT NULL
+      ORDER BY wanted.key
+    `;
+  });
+  const searchTools = Effect.fn("ThreadFind.searchTools")(function* (
+    input: OrchestrationV2SearchThreadInput,
+    source: "command" | "result",
+    scans: CompletedScans,
+  ) {
+    const key = yield* encodeCacheKey({
+      threadId: input.threadId,
+      toolSource: source,
+      query: input.query,
+    });
+    let scan = scans.get(key);
+    if (!scan || scan.sequence !== (yield* readRevision(scan.sourceThreadIds))) {
+      const index = yield* readIndex(input.threadId);
+      const sourceThreadIds = [
+        ...new Set([input.threadId, ...index.map((row) => row.sourceThreadId)]),
+      ];
+      const sequence = yield* readRevision(sourceThreadIds);
+      const rows = index
+        .map((row, position) => ({ ...row, position }))
+        .filter(
+          ({ item }) =>
+            item.type === "command_execution" ||
+            (source === "result" &&
+              (item.type === "dynamic_tool" ||
+                item.type === "file_search" ||
+                item.type === "web_search")),
+        );
+      const documents: FindDocument[] = [];
+      for (let start = 0; start < rows.length; start += 16) {
+        const batch = rows.slice(start, start + 16);
+        for (const hit of yield* loadTools(batch, source)) {
+          const value = yield* decodeToolValue(hit.body);
+          let count = 0;
+          for (const segment of toolFindSegments(value))
+            count += countThreadSearchOccurrences(segment, input.query);
+          if (!count) continue;
+          const { item, ...row } = batch[hit.idx]!;
+          documents.push({ ...row, entryId: row.sourceItemId, runId: item.runId, count });
+        }
+        yield* Effect.yieldNow;
+      }
+      scan = { sequence, documents, sourceThreadIds };
+      if (scans.size >= 4) scans.clear();
+      scans.set(key, scan);
+    }
+    const { activeIndex, totalMatches, occurrence, document } = selectMatch(scan.documents, input);
+    const result = { snapshotSequence: scan.sequence, activeIndex, totalMatches };
+    if (!document) return { ...result, match: null };
+    const [row] = yield* loadTools([document], source);
+    if (!row) return yield* new ProjectionStoreReadError({ threadId: input.threadId });
+    const value = yield* decodeToolValue(row.body);
+    const snippet = threadFindSnippet(toolFindSegments(value), input.query, occurrence);
+    const tool = {
+      kind: row.kind,
+      ordinal: row.ordinal,
+      ...(row.name ? { name: row.name.slice(0, 100) } : {}),
+    };
+    return {
+      ...result,
+      match: {
+        entryId: document.entryId,
+        runId: document.runId,
+        occurrence,
+        tool,
+        ...(snippet ? { snippet } : {}),
+      },
+    };
+  });
   const snapshot = Effect.fn("ThreadFind.snapshot")(
     function* (
       input: OrchestrationV2SearchThreadInput,
       scans: CompletedScans,
       renderedSnapshot: RenderedSnapshot,
+      toolScans: CompletedScans, // fork: tool search
     ) {
       const { threadId, theme } = input;
       const active = yield* sql<{ cwd: string | null }>`
@@ -374,6 +484,9 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       WHERE t.thread_id = ${threadId} AND t.deleted_at IS NULL AND p.deleted_at IS NULL
     `;
       if (!active[0]) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+      // fork: validate the thread and project before serving even a cached match.
+      if (input.toolSource)
+        return { result: yield* searchTools(input, input.toolSource, toolScans) };
       const cwd = active[0].cwd ?? undefined;
       const cacheKey = yield* encodeCacheKey({
         threadId,
@@ -383,7 +496,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         ...(theme === undefined ? {} : { theme }),
       });
       // Completed scans keep counts only; a snippet's hit is found in the rendered text.
-      const cached = input.start?.near ? undefined : scans.get(cacheKey);
+      const cached = input.start?.near || input.includeSnippet ? undefined : scans.get(cacheKey);
       if (cached && cached.sequence === (yield* readRevision(cached.sourceThreadIds))) {
         const selected = selectMatch(cached.documents, input);
         scans.delete(cacheKey);
@@ -461,9 +574,14 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
   const searchThreadStream = (input: OrchestrationV2SearchThreadInput) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const { scans, rendered: renderedSnapshot, ...textCache } = yield* RcRef.get(findCaches);
+        const {
+          scans,
+          toolScans,
+          rendered: renderedSnapshot,
+          ...textCache
+        } = yield* RcRef.get(findCaches);
         // Release SQLite before decoding and parsing. Both frames describe one snapshot.
-        const data = yield* snapshot(input, scans, renderedSnapshot);
+        const data = yield* snapshot(input, scans, renderedSnapshot, toolScans);
         if (data.result) return Stream.succeed(data.result);
         const { cwd, sequence, cacheKey, documentKey, sourceThreadIds } = data;
         const payloads = data.payloads ?? [];
@@ -565,7 +683,13 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
                 },
               }
             : input;
-          return resultForSelection(selectMatch(ordered, from), ordered, sequence);
+          const selected = selectMatch(ordered, from);
+          const result = resultForSelection(selected, ordered, sequence);
+          // fork: the phone previews a message before jumping to it.
+          if (!input.includeSnippet || !result.match || !selected.document) return result;
+          const segments = documents.get(selected.document.position)!.segments;
+          const snippet = threadFindSnippet(segments, input.query, selected.occurrence);
+          return snippet ? { ...result, match: { ...result.match, snippet } } : result;
         });
         if (input.index !== undefined || (input.offset ?? 0) !== 0)
           return Stream.fromEffect(finish);

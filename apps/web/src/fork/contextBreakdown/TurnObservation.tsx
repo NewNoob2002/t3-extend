@@ -1,4 +1,5 @@
 // fork: a compact route summary, with per-response evidence available on demand.
+import { Fragment } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -14,70 +15,45 @@ import { cn } from "~/lib/utils";
 
 type Summary = NonNullable<ReturnType<typeof turnDetails>>;
 
-export function TurnObservation({ last }: { readonly last: Summary }) {
+export function TurnObservation({
+  last,
+  inReply = false,
+}: {
+  readonly last: Summary;
+  readonly inReply?: boolean;
+}) {
   const t = useT();
-  const { requested, reported, names, differs, matched, responses, metrics } = last;
+  const { requested, models, differs, matched, responses, metrics } = last;
   const StatusIcon = differs ? GitBranch : matched ? CircleCheck : Info;
   return (
-    <section className="flex flex-col gap-2.5 border-t border-border pt-3" data-turn-observation="">
+    <section
+      className={cn("flex flex-col gap-2.5", !inReply && "border-t border-border pt-3")}
+      data-turn-observation=""
+    >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <span className="font-medium text-foreground">{t("Last completed turn")}</span>
-        {requested || reported ? (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium",
-              differs
-                ? "bg-warning/15 text-warning-foreground"
-                : matched
-                  ? "bg-success/12 text-success-foreground"
-                  : "bg-muted text-muted-foreground",
-            )}
-          >
-            <StatusIcon className="size-3" aria-hidden="true" />
+        <span className="font-medium text-foreground">
+          {inReply ? t("Request details") : t("Last completed turn")}
+        </span>
+        {requested || models.length ? (
+          <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
+            <StatusIcon
+              className={cn("size-3.5", differs && "text-warning-foreground")}
+              aria-hidden="true"
+            />
             {last.status}
           </span>
         ) : null}
       </div>
-      {requested || reported ? (
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
-          {requested && !matched ? (
-            <>
-              <span className="text-muted-foreground">{t("Requested model")}</span>
-              <span className="font-mono [overflow-wrap:anywhere]">{requested}</span>
-            </>
-          ) : null}
-          {last.rerouted ? (
-            <>
-              <span className="text-muted-foreground">{t("Rerouted to")}</span>
-              <span className="font-mono text-warning-foreground [overflow-wrap:anywhere]">
-                {last.rerouted}
-              </span>
-            </>
-          ) : null}
-          {names.length || reported ? (
-            <>
-              <span className="text-muted-foreground">
-                {names.length ? t("Response model") : t("Reported model")}
-              </span>
-              <span className="flex min-w-0 flex-wrap gap-1.5">
-                {(names.length ? names : [reported]).map((name) => (
-                  <span
-                    key={name}
-                    className={cn(
-                      "min-w-0 rounded px-1.5 py-0.5 font-mono font-medium [overflow-wrap:anywhere]",
-                      responses.some((item) => item.model === name && item.changed)
-                        ? "bg-warning/12 text-warning-foreground"
-                        : "bg-info/10 text-info-foreground",
-                    )}
-                  >
-                    {name}
-                  </span>
-                ))}
-              </span>
-            </>
-          ) : null}
+      {models.length > 0 && (
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5">
+          {models.map(({ label, value }) => (
+            <Fragment key={label}>
+              <span className="text-muted-foreground">{label}</span>
+              <span className="font-mono text-foreground [overflow-wrap:anywhere]">{value}</span>
+            </Fragment>
+          ))}
         </div>
-      ) : null}
+      )}
       {last.source && !responses.length ? (
         <span className="text-muted-foreground">{t("No response model reported")}</span>
       ) : null}
@@ -89,17 +65,7 @@ export function TurnObservation({ last }: { readonly last: Summary }) {
             return (
               <div key={kind} className="min-w-0 flex-1 px-2.5">
                 <div className="flex items-center gap-1 text-2xs text-muted-foreground">
-                  <Icon
-                    aria-hidden="true"
-                    className={cn(
-                      "size-3.5 shrink-0",
-                      kind === "input"
-                        ? "text-info"
-                        : kind === "output"
-                          ? "text-success"
-                          : "text-guest",
-                    )}
-                  />
+                  <Icon aria-hidden="true" className="size-3.5 shrink-0" />
                   {label}
                 </div>
                 <div className="mt-0.5 text-sm font-semibold tabular-nums tracking-tight [overflow-wrap:anywhere]">
@@ -112,14 +78,20 @@ export function TurnObservation({ last }: { readonly last: Summary }) {
       ) : null}
       {responses.length ? (
         <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 font-medium -outline-offset-1 hover:text-primary">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded py-1 font-medium -outline-offset-1 hover:text-primary pointer-coarse:min-h-11">
             <ChevronRight className="size-3.5 group-open:rotate-90" aria-hidden="true" />
             <span>{t("Response details")}</span>
-            <span aria-hidden="true" className="ms-auto flex h-2.5 w-20 gap-0.5">
+            <span
+              aria-hidden="true"
+              className="ms-auto flex h-1.5 min-w-0 w-20 gap-0.5 overflow-hidden"
+            >
               {responses.map((row) => (
                 <span
                   key={row.ordinal}
-                  className={cn("flex-1 rounded-sm", row.changed ? "bg-warning" : "bg-success")}
+                  className={cn(
+                    "flex-1 rounded-sm",
+                    row.changed ? "bg-warning" : "bg-muted-foreground/30",
+                  )}
                 />
               ))}
             </span>
@@ -128,7 +100,7 @@ export function TurnObservation({ last }: { readonly last: Summary }) {
                 seen: responses.length,
                 count: last.count,
               })}
-              className="tabular-nums text-muted-foreground"
+              className="shrink-0 tabular-nums text-muted-foreground"
             >
               {responses.length} / {last.count}
             </span>
@@ -140,7 +112,7 @@ export function TurnObservation({ last }: { readonly last: Summary }) {
           <table className="mt-2 w-full table-fixed text-left text-2xs tabular-nums">
             <thead className="text-muted-foreground">
               <tr>
-                <th className="w-7 pb-1 font-normal">#</th>
+                <th className="w-9 pb-1 font-normal">#</th>
                 <th className="pb-1 font-normal">{t("Response model")}</th>
                 {last.hasEffort ? (
                   <th className="w-[23%] pb-1 text-right font-normal">{t("Reasoning effort")}</th>
@@ -152,22 +124,27 @@ export function TurnObservation({ last }: { readonly last: Summary }) {
             </thead>
             <tbody className="divide-y divide-border">
               {responses.map((row) => (
-                <tr key={row.ordinal} className={row.changed ? "bg-warning/10" : undefined}>
-                  <td className="py-1.5 text-muted-foreground">{row.ordinal}</td>
-                  <td
-                    className={cn(
-                      "py-1.5 font-mono [overflow-wrap:anywhere]",
-                      row.changed && "text-warning-foreground",
-                    )}
-                  >
+                <tr key={row.ordinal}>
+                  <td className="py-1.5 align-top text-muted-foreground">
+                    <span
+                      className={cn(
+                        "me-1 inline-block size-1.5 rounded-full",
+                        row.changed && "bg-warning",
+                      )}
+                    />
+                    {row.ordinal}
+                  </td>
+                  <td className="py-1.5 font-mono [overflow-wrap:anywhere]">
                     {row.initialModel ? row.initialModel + " → " : ""}
                     {row.model}
                   </td>
                   {last.hasEffort ? (
-                    <td className="text-right [overflow-wrap:anywhere]">{row.effort ?? "–"}</td>
+                    <td className="py-1.5 text-right align-top [overflow-wrap:anywhere]">
+                      {row.effort ?? "–"}
+                    </td>
                   ) : null}
                   {last.hasTier ? (
-                    <td className="text-right text-muted-foreground [overflow-wrap:anywhere]">
+                    <td className="py-1.5 text-right align-top text-muted-foreground [overflow-wrap:anywhere]">
                       {row.serviceTier ?? "–"}
                     </td>
                   ) : null}

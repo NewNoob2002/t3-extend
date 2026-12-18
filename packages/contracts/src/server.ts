@@ -1178,10 +1178,12 @@ export const ServerConfig = Schema.Struct({
   threadResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /** Send window fields only when advertised. */
   threadSnapshotPagination: Schema.optionalKey(Schema.Boolean),
+  draftEnhancement: Schema.optionalKey(Schema.Boolean), // fork: draft enhancement
   threadFind: Schema.optionalKey(Schema.Boolean),
   threadFindProgressive: Schema.optionalKey(Schema.Boolean),
   /** Server resolves skill labels from its provider catalog when `searchThread` omits `skills`. */
   threadFindServerSkills: Schema.optionalKey(Schema.Boolean),
+  threadFindTools: Schema.optionalKey(Schema.Boolean), // fork: command and tool-result search
   featureFlags: Schema.optionalKey(ServerFeatureFlags),
   /** Settings patches may carry `secretProviders`; older servers drop the key without an error. */
   secretProviderSettings: Schema.optionalKey(Schema.Boolean),

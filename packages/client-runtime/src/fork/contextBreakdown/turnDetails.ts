@@ -1,6 +1,44 @@
+import type { ReplyMetrics } from "@t3tools/contracts";
 // fork: model evidence and token totals have the same semantics on web and mobile.
 import type { Translator } from "../../i18n/store.ts";
-import type { ContextDetails } from "./contextBreakdown.ts";
+import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "../../state/models.ts";
+import {
+  deriveTurnSpeed,
+  formatTokensPerSecond,
+  formatTurnSeconds,
+} from "../../state/turnSpeed.ts";
+import { deriveCacheDetails, type ContextDetails } from "./contextBreakdown.ts";
+
+// A single run attempt can span multiple provider turns. A history page can omit the
+// referenced turn altogether, so neither the run nor the latest report is a substitute.
+export function replyTurnDetails(
+  projection: Pick<ThreadStructure, "thread" | "providerTurns" | "turnItems"> | undefined,
+  reply: ThreadStructureVisibleTurnItem,
+  t: Translator,
+) {
+  const { providerTurnId, providerThreadId } = reply.item;
+  if (!projection || projection.thread.id !== reply.sourceThreadId || !providerTurnId) return null;
+  const turn = projection.providerTurns.find((candidate) => candidate.id === providerTurnId);
+  if (!turn || (providerThreadId && turn.providerThreadId !== providerThreadId)) return null;
+
+  return formatReplyMetrics({ ...turn, speed: deriveTurnSpeed(turn, projection.turnItems) }, t);
+}
+
+export function formatReplyMetrics(turn: ReplyMetrics, t: Translator) {
+  const summary = turnDetails(turn, t);
+  const cache = deriveCacheDetails(turn.tokenUsage);
+  if (!summary && cache.hitPercent === null) return null;
+  const { speed } = turn;
+  const timing: string[] = [];
+  if (speed) {
+    timing.push(t("~{speed} tok/s", { speed: formatTokensPerSecond(speed.tokensPerSecond) }));
+    if (speed.firstTokenMs !== null) {
+      timing.push(t("First token") + " " + formatTurnSeconds(speed.firstTokenMs));
+    }
+    if (speed.turnMs !== null) timing.push(t("Total time") + " " + formatTurnSeconds(speed.turnMs));
+  }
+  return { summary, cache, timing: timing.join(" · ") };
+}
 
 export function turnDetails(turn: ContextDetails["lastTurn"], t: Translator) {
   if (!turn) return null;
@@ -33,6 +71,14 @@ export function turnDetails(turn: ContextDetails["lastTurn"], t: Translator) {
       }[observed.source ?? "codex"]
     : undefined;
   const names = [...new Set(responses.map((row) => row.model))];
+  const models = [
+    { label: t("Requested model"), value: matched ? undefined : requested },
+    { label: t("Rerouted to"), value: observed?.reroutedModel },
+    {
+      label: names.length ? t("Response model") : t("Reported model"),
+      value: names.length ? names.join(", ") : turn.model,
+    },
+  ].filter((row) => row.value);
   const status = differs
     ? t("Model names differ")
     : matched
@@ -59,11 +105,10 @@ export function turnDetails(turn: ContextDetails["lastTurn"], t: Translator) {
     : [];
   return {
     requested,
-    reported: turn.model,
+    models,
     source,
     names,
     status,
-    rerouted: observed?.reroutedModel,
     differs,
     matched,
     partial,

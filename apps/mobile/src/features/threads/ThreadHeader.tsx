@@ -39,6 +39,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onExportMarkdown?: (() => void) | undefined; // fork: Markdown export
   // fork: opens the browser's new tab panel; absent when the host has no server browser.
   readonly onOpenNewBrowserTab?: () => void;
   // fork: outputs. The thread whose files and links the Outputs button lists.
@@ -47,6 +48,7 @@ export function ThreadHeader(props: {
     readonly cwd: string | null;
     readonly onOpen: () => void;
   };
+  readonly onFindInThread?: () => void; // fork: tool search
   // fork: message bookmarks. Shown only while the thread has some.
   readonly bookmarks?: {
     readonly threadRef: ScopedThreadRef;
@@ -96,12 +98,30 @@ export function ThreadHeader(props: {
       onPress: props.outputs.onOpen,
     });
   }
+  // fork: tool search
+  if (props.onFindInThread && serverConfig?.threadFindTools) {
+    actions.push({
+      accessibilityLabel: t("Find in thread"),
+      icon: "magnifyingglass",
+      overflowOnly: true,
+      onPress: props.onFindInThread,
+    });
+  }
   // fork: message bookmarks
   if (props.bookmarks && bookmarkCount > 0) {
     actions.push({
       accessibilityLabel: gt`Bookmarks, ${{ count: bookmarkCount }}`,
       icon: "bookmark",
       onPress: props.bookmarks.onOpen,
+    });
+  }
+  // fork: Markdown export
+  if (props.onExportMarkdown) {
+    actions.push({
+      accessibilityLabel: t("Export as Markdown…"),
+      icon: "square.and.arrow.up",
+      overflowOnly: true,
+      onPress: props.onExportMarkdown,
     });
   }
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {

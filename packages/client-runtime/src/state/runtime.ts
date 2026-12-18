@@ -99,6 +99,7 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
     emit: (value: A) => Effect.Effect<void>,
     previous: Option.Option<A>,
   ) => Effect.Effect<A, E, R>;
+  readonly sensitiveInput?: boolean; // fork: keep search terms out of diagnostic labels
   readonly persistence?: QueryPersistence<A>;
   readonly staleTimeMs?: number;
   readonly idleTtlMs?: number;
@@ -939,9 +940,12 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
     }
     const existing = entry.members.get(mountScope);
     if (existing !== undefined) return existing;
+    const labelKey = options.sensitiveInput ? target.environmentId : key; // fork: private search queries
     const member = entry.active.pipe(
       revalidateOnMount(options.staleTimeMs ?? 30_000),
-      Atom.withLabel(`${options.label}:${key}${mountScope === undefined ? "" : `:${mountScope}`}`),
+      Atom.withLabel(
+        `${options.label}:${labelKey}${mountScope === undefined ? "" : `:${mountScope}`}`,
+      ),
     );
     entry.members.set(mountScope, member);
     return member;
@@ -1032,6 +1036,7 @@ export function createEnvironmentRpcQueryAtomFamily<
   options: {
     readonly label: string;
     readonly tag: TTag;
+    readonly sensitiveInput?: boolean; // fork: private search queries
     readonly execute?: (
       input: EnvironmentRpcInput<TTag>,
       emit: (value: EnvironmentRpcSuccess<TTag>) => Effect.Effect<void>,
@@ -1055,6 +1060,7 @@ export function createEnvironmentRpcQueryAtomFamily<
 ) {
   return createEnvironmentQueryAtomFamily(runtime, {
     label: options.label,
+    sensitiveInput: options.sensitiveInput === true, // fork: private search queries
     ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
     ...(options.staleTimeMs === undefined ? {} : { staleTimeMs: options.staleTimeMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
@@ -1083,6 +1089,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     readonly label: string;
     readonly tag: TTag;
     readonly idleTtlMs?: number;
+    readonly sensitiveInput?: boolean; // fork: private search queries
     readonly completeWhen?: (value: B) => boolean;
     readonly completedTtlMs?: number;
     readonly transform?: (
@@ -1100,6 +1107,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
 ) {
   return createEnvironmentSubscriptionAtomFamily(runtime, {
     label: options.label,
+    sensitiveInput: options.sensitiveInput === true, // fork: private search queries
     ...(options.completeWhen === undefined ? {} : { completeWhen: options.completeWhen }),
     ...(options.completedTtlMs === undefined ? {} : { completedTtlMs: options.completedTtlMs }),
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),

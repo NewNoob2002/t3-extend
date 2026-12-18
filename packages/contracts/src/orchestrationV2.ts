@@ -5391,6 +5391,9 @@ export class OrchestrationGetWorkflowScriptError extends Schema.TaggedError<Orch
 }
 
 export const OrchestrationV2SearchThreadInput = Schema.Struct({
+  // fork: opt-in search of persisted tools, or a message excerpt for the mobile picker.
+  toolSource: Schema.optionalKey(Schema.Literals(["command", "result"])),
+  includeSnippet: Schema.optionalKey(Schema.Boolean),
   threadId: ThreadId,
   theme: Schema.optionalKey(Schema.Literals(["dark", "light"])),
   /** Provider whose catalog supplies skill labels when `skills` is omitted; defaults to the thread's provider. */
@@ -5427,6 +5430,15 @@ export const OrchestrationV2SearchThreadInput = Schema.Struct({
 export type OrchestrationV2SearchThreadInput = typeof OrchestrationV2SearchThreadInput.Type;
 
 export const OrchestrationV2ThreadFindMatch = Schema.Struct({
+  // fork: only the selected occurrence can carry an excerpt.
+  snippet: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(360))),
+  tool: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals(["command", "output", "dynamic", "file", "web"]),
+      name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+      ordinal: NonNegativeInt,
+    }),
+  ),
   entryId: TrimmedNonEmptyString,
   runId: Schema.NullOr(RunId),
   occurrence: NonNegativeInt,

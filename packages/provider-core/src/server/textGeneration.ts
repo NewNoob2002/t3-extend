@@ -112,6 +112,7 @@ export type ReviewGuideGenerationResult = Omit<
 >;
 
 export interface TranscriptionPostProcessingInput {
+  projectId?: ProjectId | null; // fork: draft enhancement follows project settings
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;

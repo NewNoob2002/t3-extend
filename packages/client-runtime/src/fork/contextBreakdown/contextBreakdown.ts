@@ -2,6 +2,7 @@
 // request, and what the context window is made of. Shared by web and mobile.
 import type {
   OrchestrationV2ProviderTurn,
+  OrchestrationV2ProviderTurnTokenUsage,
   ContextBreakdownCategory,
   ContextBreakdownCategoryId,
   ContextBreakdownCategoryKind,
@@ -19,12 +20,15 @@ export function supportsContextBreakdown(driver: string | null): boolean {
 }
 
 /** The prompt cache of the last request, in tokens; null where the provider does not report it. */
-export interface ContextDetails {
+export interface ContextDetails extends CacheDetails {
   readonly lastTurn?: Pick<
     OrchestrationV2ProviderTurn,
     "model" | "turnTokenUsage" | "modelObservation"
   >;
   readonly driver: string | null;
+}
+
+export interface CacheDetails {
   readonly promptTokens: number | null;
   readonly cacheReadTokens: number | null;
   /** Null for a provider that does not report what a request wrote to the cache. */
@@ -60,16 +64,15 @@ export function deriveThreadContextDetails(
       ? { lastTurn: completed }
       : {};
   const usage = latestProviderTurnTokenUsage(turns, projection, providerThread);
+  return { driver, ...lastTurn, ...deriveCacheDetails(usage) };
+}
+
+export function deriveCacheDetails(
+  usage: OrchestrationV2ProviderTurnTokenUsage | null | undefined,
+): CacheDetails {
   const prompt = usage?.inputTokens;
-  if (
-    usage === null ||
-    prompt === undefined ||
-    prompt <= 0 ||
-    usage.cachedInputTokens === undefined
-  ) {
+  if (prompt === undefined || prompt <= 0 || usage?.cachedInputTokens === undefined) {
     return {
-      driver,
-      ...lastTurn,
       promptTokens: null,
       cacheReadTokens: null,
       cacheWriteTokens: null,
@@ -80,8 +83,6 @@ export function deriveThreadContextDetails(
   const read = Math.min(usage.cachedInputTokens, prompt);
   const write = usage.cacheCreationInputTokens ?? null;
   return {
-    driver,
-    ...lastTurn,
     promptTokens: prompt,
     cacheReadTokens: read,
     cacheWriteTokens: write,

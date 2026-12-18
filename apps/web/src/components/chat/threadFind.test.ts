@@ -61,6 +61,23 @@ describe("buildThreadFindInput", () => {
     expect("skills" in input).toBe(false);
   });
 
+  // fork: tool navigation must keep the anchor and offset, including within a single output.
+  it("steps through tool results relative to a selected occurrence", () => {
+    const start = { entryId: "command", occurrence: 2 };
+    expect(
+      buildThreadFindInput({
+        threadId,
+        query: "target",
+        theme: "light",
+        toolSource: "result",
+        start,
+        offset: -1,
+        skills: [],
+        serverSkills: false,
+      }),
+    ).toMatchObject({ toolSource: "result", start, offset: -1 });
+  });
+
   it("retains legacy skills upload for older servers", () => {
     const input = buildThreadFindInput({
       threadId,

@@ -53,6 +53,7 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
+import * as DraftEnhancement from "./fork/DraftEnhancement.ts"; // fork: draft enhancement
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -99,6 +100,7 @@ import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRe
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ThreadRelationGraph from "./orchestration-v2/ThreadRelationGraph.ts"; // fork: thread graph
+import * as ReplyMetrics from "./fork/ReplyMetrics.ts"; // fork: per-reply measurements
 import * as ContextBreakdown from "./fork/contextBreakdown/ContextBreakdown.ts"; // fork: context breakdown
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
@@ -845,6 +847,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+  DraftEnhancement.layer, // fork: draft enhancement
+  ReplyMetrics.layer, // fork: per-reply measurements
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,

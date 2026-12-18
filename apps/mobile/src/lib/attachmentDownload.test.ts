@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   deleted: vi.fn(),
   download: vi.fn(),
   copy: vi.fn(),
+  write: vi.fn(), // fork: Markdown export
   share: vi.fn(),
   shareFromSource: vi.fn(),
   available: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("expo-file-system", () => {
 
   class File {
     static downloadFileAsync = mocks.download;
+    write = mocks.write; // fork: Markdown export
     readonly uri: string;
 
     constructor(source: Directory | string, name?: string) {
@@ -74,6 +76,7 @@ vi.mock("./shareFileFromSource", () => ({ shareFileFromSource: mocks.shareFromSo
 import {
   downloadAndShareAttachment,
   downloadAttachmentForPreview,
+  shareGeneratedAttachment, // fork: Markdown export
   shareLocalAttachment,
 } from "./attachmentDownload";
 import { isForegroundHandoffActive } from "./foreground-handoff";
@@ -91,6 +94,7 @@ beforeEach(() => {
   mocks.deleted.mockReset();
   mocks.download.mockReset();
   mocks.copy.mockReset();
+  mocks.write.mockReset(); // fork: Markdown export
   mocks.share.mockReset();
   mocks.shareFromSource.mockReset();
   mocks.available.mockReset();
@@ -110,6 +114,20 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   expect(isForegroundHandoffActive()).toBe(false);
+});
+
+// fork: never hand a partially written export to another app.
+it("removes a failed Markdown write before opening the share sheet", async () => {
+  mocks.write.mockRejectedValueOnce(new Error("Out of space"));
+  await expect(
+    shareGeneratedAttachment({
+      bytes: new TextEncoder().encode("# Thread"),
+      attachment: { name: "thread.md", mimeType: "text/markdown" },
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toThrow("Out of space");
+  expect(mocks.share).not.toHaveBeenCalled();
+  expect(mocks.deleted).toHaveBeenCalledTimes(1);
 });
 
 describe("downloadAndShareAttachment", () => {

@@ -113,6 +113,8 @@ import {
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
+import { toolFindLabel } from "@t3tools/client-runtime/i18n"; // fork: tool search
+import { useT } from "~/hooks/useT";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
@@ -249,7 +251,11 @@ export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly onLoadEarlier: (throughEntryId?: string, runId?: RunId | null) => void;
+  readonly onLoadEarlier: (
+    throughEntryId?: string,
+    runId?: RunId | null,
+    toolOrdinal?: number,
+  ) => void; // fork: tool search
   readonly gaps?: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly onLoadGap?: (seamItemId: string) => Promise<unknown>;
 }
@@ -640,6 +646,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
+  // fork: expose the target while searching, even when calls are normally hidden.
+  const toolMatch = activeFindMatch?.tool ? activeFindMatch : undefined;
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
@@ -753,6 +761,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     subagentRequests,
     expandedAttemptIds: visibleExpandedAttemptIds,
     expandedWorkGroupIds: paintedExpandedWorkGroupIds,
+    toolMatch, // fork: tool search
     isWorking,
     runlessWorkActive,
     activeTurnStartedAt,
@@ -1575,7 +1584,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
           .flatMap((entry) => {
             if (entry.kind !== "work") return [];
             const deferredWork = entry.entry.projectedItem?.item.deferredWork;
-            if (deferredWork?.deferredTurn !== true) return [];
+            // fork: tool-only ranges omit the deferredTurn marker.
+            if (!deferredWork || (!activeFindMatch.tool && !deferredWork.deferredTurn)) return [];
             if (activeFindMatch.runId !== null && entry.entry.runId !== activeFindMatch.runId) {
               return [];
             }
@@ -1974,6 +1984,17 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
+// fork: show a bounded excerpt in the target row without opening the full output.
+function ToolFindExcerpt({ match }: { match: ThreadFindMatch }) {
+  const t = useT();
+  return (
+    <div className="my-1 rounded-md border-s-2 border-primary bg-primary/10 px-3 py-2 text-xs">
+      <div className="truncate font-medium">{toolFindLabel(t, match.tool)}</div>
+      <div className="mt-1 font-mono wrap-anywhere select-text">{match.snippet}</div>
+    </div>
+  );
+}
+
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
   const threadRef = use(TimelineRowCtx).threadRef; // fork: message bookmarks
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
@@ -2030,6 +2051,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           role={row.message.role}
         /> // fork: message bookmarks
       ) : null}
+      {row.toolMatch ? <ToolFindExcerpt match={row.toolMatch} /> : null}
       {isWorkLogRow ? (
         <WorkLogBlock
           continues={row.continuesWorkLog}

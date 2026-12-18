@@ -115,12 +115,12 @@ function ContextMeterDetails(props: {
     >
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-sm font-semibold">
-          <Layers3 className="size-4 text-info" aria-hidden="true" />
+          <Layers3 className="size-4 text-muted-foreground" aria-hidden="true" />
           {t("Context usage")}
         </span>
         <span
           className={cn(
-            "text-lg font-semibold tabular-nums tracking-tight text-info-foreground",
+            "text-lg font-semibold tabular-nums tracking-tight text-foreground",
             toneTextClassName(meter.tone),
           )}
         >
@@ -166,7 +166,7 @@ function ContextMeterDetails(props: {
             className="flex items-center gap-1 font-medium text-foreground"
             aria-label={t("Generation speed")}
           >
-            <Gauge className="size-3.5 text-info" aria-hidden="true" />
+            <Gauge className="size-3.5 text-muted-foreground" aria-hidden="true" />
             {t("~{speed} tok/s", { speed: formatTokensPerSecond(speed.tokensPerSecond) })}
           </span>
           {speed.firstTokenMs !== null ? (

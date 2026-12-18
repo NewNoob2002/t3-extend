@@ -10,6 +10,7 @@ const FIND_SCROLL_VIEWPORT_SELECTOR =
 type FindEntries = readonly { readonly id: string }[];
 
 interface RevealInputs {
+  readonly toolMatch: boolean; // fork: no markdown range for tool excerpts
   readonly matchKey: string | null;
   readonly rowIndex: number;
   readonly entries: FindEntries;
@@ -118,6 +119,7 @@ function revealThreadFindMatch(
 
         state.positionedEntries = entries;
         state.settledMatch = matchKey;
+        if (inputs.toolMatch) state.revealedMatch = matchKey; // fork: the excerpt occupies its own row
         revealAgain();
       });
   };
@@ -215,11 +217,16 @@ export function useThreadFindNavigation({
         readonly gaps?: ReadonlyArray<unknown>;
         readonly loading: boolean;
         readonly error: string | null;
-        readonly onLoadEarlier: (throughEntryId?: string, runId?: ThreadFindMatch["runId"]) => void;
+        readonly onLoadEarlier: (
+          throughEntryId?: string,
+          runId?: ThreadFindMatch["runId"],
+          toolOrdinal?: number,
+        ) => void;
       }
     | undefined;
   deferredTurnKey?: string | null;
 }) {
+  const toolMatch = !!match?.tool;
   const matchKey = match ? `${navigationId}:${query}:${match.entryId}:${match.occurrence}` : null;
   const historyLoading = historyControls?.loading ?? false;
   const historyError = historyControls?.error ?? null;
@@ -233,6 +240,7 @@ export function useThreadFindNavigation({
   });
   const readInputs = useEffectEvent((): RevealInputs => ({
     matchKey,
+    toolMatch,
     rowIndex,
     entries,
     listReady,
@@ -292,7 +300,7 @@ export function useThreadFindNavigation({
     if (requestedPagesRef.current.pages.has(cursor)) return;
     requestedPagesRef.current.pages.add(cursor);
 
-    historyControls.onLoadEarlier(match.entryId, match.runId);
+    historyControls.onLoadEarlier(match.entryId, match.runId, match.tool?.ordinal); // fork: tool search
   }, [deferredTurnKey, entries, historyControls, listReady, match, matchKey, rowIndex]);
   const reveal = useEffectEvent((range: Range | null, inputs: RevealInputs) =>
     revealThreadFindMatch(range, inputs, { state: stateRef.current, listRef, readInputs }),
@@ -313,6 +321,7 @@ export function useThreadFindNavigation({
   useEffect(() => {
     reveal(stateRef.current.activeRange, {
       matchKey,
+      toolMatch,
       rowIndex,
       entries,
       listReady,
@@ -324,6 +333,7 @@ export function useThreadFindNavigation({
   }, [
     container,
     matchKey,
+    toolMatch,
     rowIndex,
     entries,
     listReady,

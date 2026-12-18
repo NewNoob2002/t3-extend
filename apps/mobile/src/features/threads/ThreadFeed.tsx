@@ -1,3 +1,4 @@
+import type { ThreadJumpTarget } from "./threadMessageJump"; // fork: tool search
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -389,6 +390,7 @@ import { waitForThreadShell, watchShownPage } from "./threadForkNavigation";
 import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
 import { fileChipClipboardPath, fileChipMenu, resolveFileChipTarget } from "./fileChipMenu";
 import { MessageOutputsStrip } from "../outputs/MessageOutputsStrip"; // fork: outputs
+import { ReplyDetailsButton, ReplyTurnDetails } from "../../fork/contextBreakdown/ReplyTurnDetails"; // fork: per-reply request details
 import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
@@ -446,12 +448,13 @@ function nowTimestampMs(): number {
 }
 
 export interface ThreadFeedHistoryControls {
+  readonly hasDeferredToolWork?: boolean; // fork: tool search
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
   readonly onLoadEarlier: () => void;
   /** Loads the entry: the history down to it, or the page around it when it is far back. */
-  readonly onLoadThrough: (entryId: string) => void;
+  readonly onLoadThrough: (entryId: string, target?: ThreadJumpTarget) => void;
   readonly gaps: ReadonlyArray<ThreadHistoryGapSeam>;
   readonly onLoadGap: (seamItemId: string) => Promise<unknown>;
   /** A visible turn item holds a deferred turn fold, which can hide a jump target. */
@@ -2884,6 +2887,9 @@ function renderFeedEntry(
     }
 
     const readAloudId = `${props.environmentId}:${props.threadId}:${message.id}`;
+    // fork: the feed owns disclosure state so recycling rows keeps the right reply open.
+    const detailsKey = `request:${message.id}`;
+    const detailsExpanded = props.expandedWorkRows[detailsKey] ?? false;
     const enterAnimated = isFreshTimestamp(message.createdAt);
     return (
       <Animated.View
@@ -2928,7 +2934,7 @@ function renderFeedEntry(
           />
         ) : null}
         {showAssistantMeta ? (
-          <View className="mt-1 flex-row items-center gap-1">
+          <View className="mt-1 flex-row flex-wrap items-center gap-1">
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
               text={renderedText}
@@ -2962,7 +2968,21 @@ function renderFeedEntry(
             <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
               {props.formatMessageTime(message.updatedAt)}
             </Text>
+            {/* fork: keep the tapped reply anchored even while another turn streams. */}
+            {message.projectedItem?.item.providerTurnId ? (
+              <ReplyDetailsButton
+                expanded={detailsExpanded}
+                onPress={() => props.onToggleToolRow(detailsKey, entry.id)}
+              />
+            ) : null}
           </View>
+        ) : null}
+        {showAssistantMeta && detailsExpanded && message.projectedItem?.item.providerTurnId ? (
+          <ReplyTurnDetails
+            key={detailsKey}
+            environmentId={props.environmentId}
+            reply={message.projectedItem}
+          />
         ) : null}
       </Animated.View>
     );

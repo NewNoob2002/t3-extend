@@ -125,6 +125,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ThreadRelationGraph from "./orchestration-v2/ThreadRelationGraph.ts"; // fork: thread graph
+import * as ReplyMetrics from "./fork/ReplyMetrics.ts"; // fork: per-reply measurements
 import * as ContextBreakdown from "./fork/contextBreakdown/ContextBreakdown.ts"; // fork: context breakdown
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -218,6 +219,7 @@ import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as DraftEnhancement from "./fork/DraftEnhancement.ts"; // fork: draft enhancement
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
@@ -1619,6 +1621,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(WorkspacePaths.WorkspacePaths)({}),
   Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
   Layer.mock(TriageService.TriageService)({}),
+  Layer.mock(DraftEnhancement.DraftEnhancement)({}), // fork: draft enhancement
   Layer.mock(TextGenerators.TextGenerators)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({}),
@@ -1636,6 +1639,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(ThreadRelationGraph.ThreadRelationGraph)({}), // fork: thread graph
+  Layer.mock(ReplyMetrics.ReplyMetrics)({}), // fork: per-reply measurements
   Layer.mock(ContextBreakdown.ContextBreakdown)({}), // fork: context breakdown
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
   ThreadViewers.layer,
@@ -2672,6 +2676,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
     });
     const snapshot = (yield* Queue.take(responses)) as ServerConfigStreamEvent;
     if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+    assert.isTrue(snapshot.config.draftEnhancement); // fork: draft enhancement
     assert.isUndefined(snapshot.config.providers[0]?.workspaceSnapshots);
     // The cwd snapshot the client fetches carries the catalog, so only command names are sent.
     assert.deepEqual(snapshot.config.providers[0]?.slashCommands, [{ name: "machine-command" }]);

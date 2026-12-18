@@ -28,6 +28,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "export-markdown" // fork: Markdown export
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -136,6 +137,7 @@ export interface ThreadActionMenuState {
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
+  readonly exportMarkdownLabel?: string | undefined; // fork: Markdown export
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
@@ -177,6 +179,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "export-markdown", // fork: Markdown export
     "share-guest",
     "copy",
     "copy-path",
@@ -521,6 +524,10 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
         children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
       },
+      // fork: Markdown export
+      ...(state.exportMarkdownLabel
+        ? [{ id: "export-markdown" as const, label: state.exportMarkdownLabel }]
+        : []),
     ],
     [
       {
@@ -699,6 +706,10 @@ export function buildThreadActionMenuItems(
       separatorBefore: true,
       children: copyChildren(state.branch, resolve),
     },
+    // fork: Markdown export
+    ...(state.exportMarkdownLabel
+      ? [{ id: "export-markdown" as const, label: state.exportMarkdownLabel, icon: "download" }]
+      : []),
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
     {
       id: "archive",

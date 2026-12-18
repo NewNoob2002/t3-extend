@@ -1,6 +1,15 @@
 // fork: the context usage ring and last-turn speed beside the composer, on web and mobile.
 export default {
   "Context usage": "上下文使用量",
+  "Request details": "请求详情",
+  "Loading request details…": "正在读取请求详情…",
+  "No request details available for this reply.": "这条回复没有可用的请求记录。",
+  "Waiting for model": "等待模型响应",
+  "Model responding": "模型正在输出",
+  "Running tools": "正在运行工具",
+  "Waiting for you": "等待你处理",
+  "No model response for 2+ min": "模型已超过 2 分钟未响应",
+  "Output paused for 2+ min": "输出已停顿超过 2 分钟",
   "{used} / {max} tokens": "{used} / {max} tokens",
   "Compacts automatically at {percent}%": "达到 {percent}% 时自动压缩",
   "Last turn ~{speed} tok/s · first token {latency}": "上一轮 约 {speed} tok/s · 首字 {latency}",

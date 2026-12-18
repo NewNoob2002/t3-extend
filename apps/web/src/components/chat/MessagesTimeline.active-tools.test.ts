@@ -32,6 +32,27 @@ describe("long active tool groups", () => {
         supportsConversationRollback: false,
         expandedWorkGroupIds: new Set(expanded ? ["work-group:work-entry-0"] : []),
       });
+      // fork: a match in the middle must be addressable outside the summary.
+      const matched = deriveMessagesTimelineRows({
+        timelineEntries,
+        isWorking: true,
+        runningRunId: runId,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        toolCallVisibility: expanded ? "hideAll" : "showAll",
+        toolMatch: {
+          entryId: "work-entry-501",
+          runId,
+          occurrence: 0,
+          snippet: "found",
+          tool: { kind: "output", ordinal: 501 },
+        },
+      });
+      expect(matched.find((row) => row.id === "work-entry-501")).toMatchObject({
+        kind: "work",
+        toolMatch: { snippet: "found" },
+        groupedEntries: [{ id: "work-501" }],
+      });
       const live = rows.find((row) => row.kind === "work-live");
       expect(live).toBeDefined();
       expect(live?.entry.id).toBe("work-999");

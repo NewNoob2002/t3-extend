@@ -24,6 +24,7 @@ import { AssistantOutputsStrip } from "./outputs/AssistantOutputsStrip"; // fork
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { BookmarkMessageButton } from "../../fork/bookmarks/BookmarkMessageButton"; // fork: message bookmarks
+import { ReplyTurnDisclosure } from "../../fork/contextBreakdown/ReplyTurnDetails"; // fork: per-reply request details
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
@@ -104,6 +105,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
+            anchorKey={row.id} // fork: anchor the disclosure to the rendered row
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
@@ -210,6 +212,7 @@ export function AssistantMetaTimelineRow({
   return (
     <div className="px-1">
       <AssistantMessageMeta
+        anchorKey={row.id} // fork: footer after trailing tools
         className="mt-0.5"
         projectedItem={row.projectedItem}
         message={row.message}
@@ -222,6 +225,7 @@ export function AssistantMetaTimelineRow({
 }
 
 function AssistantMessageMeta({
+  anchorKey, // fork:
   className,
   projectedItem,
   message,
@@ -229,6 +233,7 @@ function AssistantMessageMeta({
   copyStreaming,
   alwaysVisible = false,
 }: {
+  anchorKey: string; // fork:
   className?: string;
   projectedItem?: Extract<TimelineRow, { kind: "message" }>["projectedItem"];
   message: ChatMessage;
@@ -242,7 +247,7 @@ function AssistantMessageMeta({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
+        "flex flex-wrap items-center gap-2 text-xs tabular-nums transition-opacity duration-200 has-aria-expanded:opacity-100", // fork: keep expanded details visible
         alwaysVisible
           ? "opacity-100"
           : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
@@ -281,6 +286,14 @@ function AssistantMessageMeta({
           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
         </SharedTooltipTrigger>
       )}
+      {/* fork: use the same disclosure for inline and detached footers. */}
+      {!message.streaming && ctx.threadRef && projectedItem?.item.providerTurnId ? (
+        <ReplyTurnDisclosure
+          key={projectedItem.sourceItemId}
+          anchorKey={anchorKey}
+          reply={projectedItem}
+        />
+      ) : null}
     </div>
   );
 }

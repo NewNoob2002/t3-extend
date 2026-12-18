@@ -43,6 +43,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
+  [WS_METHODS.serverEnhanceDraft]: AuthOrchestrationOperateScope, // fork: draft enhancement
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
   // Reads the host's official T3 Code data and writes it into this environment's database.
   [WS_METHODS.serverRunT3CodeImport]: AuthEnvironmentMaintainScope, // fork: import from the official app

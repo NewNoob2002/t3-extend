@@ -1050,7 +1050,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         ? current.data.value.visibleTurnItems
             .filter(
               (row) =>
-                row.item.deferredWork?.deferredTurn === true &&
+                // fork: ordinary work ranges also contain searchable tools. Only load the
+                // range spanning this item, even when the provider supplied no run id.
+                (range?.toolOrdinal === undefined
+                  ? row.item.deferredWork?.deferredTurn === true
+                  : row.item.deferredWork !== undefined &&
+                    row.item.ordinal <= range.toolOrdinal &&
+                    row.item.deferredWork.lastOrdinal >= range.toolOrdinal) &&
                 (targetRunId === null || row.item.runId === targetRunId),
             )
             .map((row) => String(row.sourceItemId))

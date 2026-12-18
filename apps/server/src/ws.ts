@@ -156,6 +156,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ThreadRelationGraph from "./orchestration-v2/ThreadRelationGraph.ts"; // fork: thread graph
+import * as ReplyMetrics from "./fork/ReplyMetrics.ts"; // fork: per-reply measurements
 import * as ContextBreakdown from "./fork/contextBreakdown/ContextBreakdown.ts"; // fork: context breakdown
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -327,6 +328,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
+import * as DraftEnhancement from "./fork/DraftEnhancement.ts"; // fork: draft enhancement
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -2121,6 +2123,7 @@ export const layerWsRpc = (
               ),
               Effect.orElseSucceed(() => null),
             );
+      const replyMetrics = yield* ReplyMetrics.ReplyMetrics; // fork: per-reply measurements
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
@@ -2201,6 +2204,7 @@ export const layerWsRpc = (
       const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
       const secretCheck = yield* SecretCheck.SecretCheck;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
+      const draftEnhancement = yield* DraftEnhancement.DraftEnhancement; // fork: draft enhancement
       const textGenerators = yield* TextGenerators.TextGenerators;
       const sourceControlRepositories =
         yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -2578,9 +2582,11 @@ export const layerWsRpc = (
           shellOlderSettled: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
+          draftEnhancement: true, // fork: draft enhancement
           threadFind: true,
           threadFindProgressive: true,
           threadFindServerSkills: true,
+          threadFindTools: true, // fork: command and tool-result search
           secretProviderSettings: true,
           secretReferences: true,
           secretRequestReferences: true,
@@ -3801,11 +3807,13 @@ export const layerWsRpc = (
           processResourceMonitor.readHistory(input),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
+        [WS_METHODS.serverGetReplyMetrics]: (input) => replyMetrics.read(input), // fork: per-reply measurements
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
+        [WS_METHODS.serverEnhanceDraft]: (input) => draftEnhancement.enhance(input), // fork: draft enhancement
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>

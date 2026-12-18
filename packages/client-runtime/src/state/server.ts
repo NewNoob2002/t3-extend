@@ -2263,6 +2263,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
+    // fork: load the selected reply when its turn is outside the current page.
+    replyMetrics: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:reply-metrics",
+      tag: WS_METHODS.serverGetReplyMetrics,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2714,6 +2719,11 @@ export function createServerEnvironmentAtoms<R, E>(
     checkSecretSource: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-secret-source",
       tag: WS_METHODS.serverCheckSecretSource,
+    }),
+    // fork: draft enhancement
+    enhanceDraft: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:enhance-draft",
+      tag: WS_METHODS.serverEnhanceDraft,
     }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",

@@ -88,6 +88,7 @@ import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
   readonly throughEntryId?: string;
+  readonly toolOrdinal?: number; // fork: target a deferred tool range
   readonly workAnchorId?: string;
   readonly detach?: boolean;
   readonly gapSeamItemId?: string;
@@ -167,12 +168,16 @@ export function createThreadEnvironmentAtoms<R, E>(
       input.threadId,
       input.throughEntryId,
       input.workAnchorId,
-      input.detach === undefined && input.gapSeamItemId === undefined && input.runId === undefined
+      input.detach === undefined &&
+        input.gapSeamItemId === undefined &&
+        input.runId === undefined &&
+        input.toolOrdinal === undefined
         ? undefined
         : {
             ...(input.detach === undefined ? {} : { detach: input.detach }),
             ...(input.gapSeamItemId === undefined ? {} : { gapSeamItemId: input.gapSeamItemId }),
             ...(input.runId === undefined ? {} : { runId: input.runId }),
+            ...(input.toolOrdinal === undefined ? {} : { toolOrdinal: input.toolOrdinal }),
           },
     );
   });

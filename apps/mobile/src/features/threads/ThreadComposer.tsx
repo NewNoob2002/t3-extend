@@ -83,6 +83,7 @@ import { formatTokens } from "@t3tools/shared/usageFormat";
 import type { CompactNowBlocker } from "@t3tools/client-runtime/state/context-window"; // fork: composer context meter
 import { scopeThreadRef } from "@t3tools/client-runtime/environment"; // fork: composer context meter
 import { ContextMeterCard, ContextMeterControl, TurnSpeedControl } from "./ComposerContextMeter"; // fork: composer context meter
+import { DraftEnhancement } from "../../fork/DraftEnhancement"; // fork: draft enhancement
 import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
@@ -1208,6 +1209,28 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {contextMeterControl}
                   {modelControl}
                 </Animated.View>
+                {/* fork: draft enhancement */}
+                {props.canOperateThread &&
+                props.connectionState === "connected" &&
+                props.serverConfig?.draftEnhancement &&
+                !isSubmissionLocked &&
+                !voiceInput.sendPending &&
+                draftMessage.trim() ? (
+                  <DraftEnhancement
+                    key={JSON.stringify([
+                      composerOwnerKey,
+                      composerDraftKey,
+                      props.selectedThread.projectId,
+                    ])}
+                    environmentId={props.environmentId}
+                    projectId={props.selectedThread.projectId}
+                    draftKey={composerDraftKey}
+                    settings={props.serverConfig.settings}
+                    text={draftMessage}
+                    editor={inputRef}
+                    readResetGeneration={readResetGeneration}
+                  />
+                ) : null}
                 <ComposerDictationButton
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}

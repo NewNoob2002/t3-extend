@@ -10,6 +10,8 @@ pnpm voice-cleanup --provider opencode --model opencode/deepseek-v4.1-flash-free
 
 Codex is the default and enforces an output schema. `--provider opencode` runs the `opencode` on PATH, which must be OpenCode 2, through T3's text generation without schema enforcement, so it shows whether the prompt alone yields the JSON reply the server decodes. It starts its own server in a temporary workspace and uses the CLI's configured credentials; T3's server and database are not touched. Free OpenCode models cost nothing.
 
+The fork also checks composer draft enhancement through the same text generator. Run `pnpm voice-cleanup --drafts --model <model> --out runs/drafts` for three synthetic drafts (nine calls by default). Grade each revision against its rubric in `draftCases.ts`, including language, literal text, scope and attachment links. Compare only against another draft run.
+
 Use `--case <id> --samples 1` for a smoke run. By default the five cases run three times each (15 short model calls). The decoded count includes only samples that returned a reply the server could decode. Decode errors and provider failures, such as timeouts, both count as failed samples. Check the recorded errors and rerun samples with provider failures before comparing response formats.
 
 Read `review.json` against each rubric before opening the answer key. A case fails if half or more of its samples fail decoding or violate the rubric. Allow cosmetic punctuation differences; do not accept changed meaning or existing draft text copied into the result. Add cases to `cases.ts` when an actual cleanup failure exposes a missing behavior.

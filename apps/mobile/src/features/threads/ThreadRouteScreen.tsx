@@ -32,6 +32,7 @@ import { Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope, // fork: Markdown export
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   DEFAULT_SERVER_SETTINGS,
@@ -115,7 +116,17 @@ import {
   SYNCING_SHOW_DELAY_MS,
 } from "@t3tools/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
-import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
+import {
+  environmentThreadDetails, // fork: run phase
+  environmentThreadShells, // fork: run phase
+  threadEnvironment,
+  unconfirmedEnvironmentAtom,
+} from "../../state/threads";
+import {
+  createRunPhaseAtom,
+  runPhaseLabel,
+} from "@t3tools/client-runtime/fork/contextBreakdown/runPhase"; // fork: run phase
+import { useT } from "../../hooks/useT"; // fork: run phase
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useProjects } from "../../state/entities";
@@ -142,6 +153,7 @@ import {
   threadUnavailableReason,
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
+import type { ThreadJumpTarget } from "./threadMessageJump"; // fork: tool search
 import { ThreadHeader } from "./ThreadHeader";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
@@ -165,6 +177,7 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
 }
 
 const RECONNECT_ERROR_DELAY_MS = 5_000;
+const runPhaseAtom = createRunPhaseAtom(environmentThreadDetails, environmentThreadShells); // fork: run phase
 const NO_ENVIRONMENT_ATOM = Atom.make(false);
 const AVAILABLE_CONNECTION_STATE_ATOM: Atom.Atom<{
   readonly connectionState: EnvironmentConnectionPhase;
@@ -683,19 +696,29 @@ function ThreadRouteHeader(
     readonly project: EnvironmentProject | null;
     readonly statusLabel: string | null;
     readonly statusAccent: boolean;
+    readonly phaseLabel: string | null; // fork: run phase
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
   },
 ) {
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  // fork: run phase
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    phaseLabel,
+    environmentLabel,
+    originLabel,
+    ...headerProps
+  } = props;
   const projectTitle = project
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
   const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ??
+    [phaseLabel, projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · "); // fork: run phase
   return (
     <ThreadHeader
       {...headerProps}
@@ -725,6 +748,11 @@ function ThreadRouteContent(
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
+  );
+  // fork: Markdown export
+  const canExportThread = useEnvironmentScope(
+    selectedThread?.environmentId ?? null,
+    AuthOrchestrationReadScope,
   );
   const canReadTerminal = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
@@ -785,6 +813,10 @@ function ThreadRouteContent(
     label: "load earlier thread history",
     reportFailure: false,
   });
+  // fork: a tool-only fold can also contain a search match.
+  const hasDeferredToolWork =
+    selectedThreadDetail?.visibleTurnItems.some((row) => row.item.deferredWork !== undefined) ===
+    true;
   const hasDeferredTurnWork =
     selectedThreadDetail?.visibleTurnItems.some(
       (row) => row.item.deferredWork?.deferredTurn === true,
@@ -799,7 +831,7 @@ function ThreadRouteContent(
       !history.hasMoreHistory &&
       history.error === null &&
       gaps.length === 0 &&
-      !hasDeferredTurnWork
+      !hasDeferredToolWork
     ) {
       return undefined;
     }
@@ -809,6 +841,7 @@ function ThreadRouteContent(
       error: history.error === null ? null : threadErrorText(history.error, m),
       gaps,
       hasDeferredTurnWork,
+      hasDeferredToolWork,
       onLoadGap: (gapSeamItemId: string) =>
         loadEarlierHistory({
           environmentId: selectedThread.environmentId,
@@ -820,11 +853,11 @@ function ThreadRouteContent(
           input: { threadId: selectedThread.id },
         });
       },
-      onLoadThrough: (throughEntryId: string) => {
+      onLoadThrough: (throughEntryId: string, target?: ThreadJumpTarget) => {
         void loadEarlierHistory({
           environmentId: selectedThread.environmentId,
           // The feed draws gaps, so a message far back loads as the page around it.
-          input: { threadId: selectedThread.id, throughEntryId, detach: true },
+          input: { threadId: selectedThread.id, throughEntryId, detach: true, ...target },
         });
       },
     };
@@ -1489,6 +1522,18 @@ function ThreadRouteContent(
   const delayedConnectionLabel = useDelayedStatus(statusKey, connectionStatusLabel);
   const delayedSyncLabel = useDelayedStatus(statusKey, threadSyncLabel, SYNCING_SHOW_DELAY_MS);
   const threadStatusLabel = delayedConnectionLabel ?? delayedSyncLabel;
+  // fork: run phase. Connection and synchronization take precedence even during their display delay.
+  const t = useT();
+  const phase = useAtomValue(
+    runPhaseAtom(
+      routeConnectionState === "connected" &&
+        !environmentUnconfirmed &&
+        contentPresentation.kind === "ready"
+        ? selectedThreadDetailRef
+        : null,
+    ),
+  );
+  const phaseLabel = phase === null ? null : runPhaseLabel(phase, t);
   const syncingMessages =
     delayedConnectionLabel === null &&
     delayedSyncLabel !== null &&
@@ -1497,7 +1542,7 @@ function ThreadRouteContent(
   const inspectorHeader = props.inspectorPresentation ? (
     <ThreadInspectorHeader
       title={selectedThread?.title ?? gt`Thread`}
-      subtitle={threadStatusLabel ?? undefined}
+      subtitle={threadStatusLabel ?? phaseLabel ?? undefined} // fork: run phase
       {...props.inspectorPresentation}
     />
   ) : null;
@@ -1542,6 +1587,7 @@ function ThreadRouteContent(
               title={selectedThread.title}
               project={selectedThreadProject}
               statusLabel={threadStatusLabel}
+              phaseLabel={phaseLabel} // fork: run phase
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
@@ -1550,12 +1596,28 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
+              onExportMarkdown={
+                // fork: Markdown export
+                canExportThread
+                  ? () =>
+                      navigation.navigate(
+                        "ThreadExport",
+                        scopeThreadRef(selectedThread.environmentId, selectedThread.id),
+                      )
+                  : undefined
+              }
               outputs={{
                 // fork: outputs
                 threadRef: scopeThreadRef(selectedThread.environmentId, selectedThread.id),
                 cwd: selectedThreadCwd,
                 onOpen: handleOpenOutputs,
               }}
+              onFindInThread={() =>
+                navigation.navigate("ThreadFind", {
+                  environmentId: String(selectedThread.environmentId),
+                  threadId: String(selectedThread.id),
+                })
+              } // fork: tool search
               bookmarks={{
                 // fork: message bookmarks
                 threadRef: scopeThreadRef(selectedThread.environmentId, selectedThread.id),

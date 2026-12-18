@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2SearchThreadInput,
+  OrchestrationV2SearchThreadResult, // fork: tool search
   ProviderInstanceId,
-  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -11,6 +11,7 @@ export type ThreadFindPositionReader = (query: string) => ThreadFindStart | unde
 export function buildThreadFindInput({
   threadId,
   query,
+  toolSource, // fork: tool search
   theme,
   start,
   offset,
@@ -19,6 +20,7 @@ export function buildThreadFindInput({
   providerInstanceId,
 }: {
   readonly threadId: ThreadId;
+  readonly toolSource?: OrchestrationV2SearchThreadInput["toolSource"];
   readonly query: string;
   readonly theme: "dark" | "light";
   readonly start: ThreadFindStart | undefined;
@@ -34,6 +36,7 @@ export function buildThreadFindInput({
     threadId,
     query,
     theme,
+    ...(toolSource ? { toolSource } : {}),
     ...(start ? { start } : {}),
     ...(offset !== 0 ? { offset } : {}),
     ...(serverSkills
@@ -49,11 +52,8 @@ export function buildThreadFindInput({
   };
 }
 
-export interface ThreadFindMatch {
-  readonly entryId: string;
-  readonly runId: RunId | null;
-  readonly occurrence: number;
-}
+// fork: preserve the optional tool excerpt on the selected match.
+export type ThreadFindMatch = NonNullable<OrchestrationV2SearchThreadResult["match"]>;
 
 function clampThreadFindIndex(index: number, total: number): number {
   if (total <= 0 || !Number.isFinite(index) || index < 0) return 0;

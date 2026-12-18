@@ -54,6 +54,9 @@ import {
 } from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts"; // fork: Markdown export
+import { useT } from "../../hooks/useT"; // fork: Markdown export
+import { useEnvironmentScope } from "../../state/session"; // fork: Markdown export
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
@@ -306,6 +309,11 @@ export function CommandPalette(props: {
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
+  const t = useT(); // fork: Markdown export
+  const canExportThread = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationReadScope,
+  );
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
@@ -452,6 +460,16 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      // fork: Markdown export
+      if (canExportThread) {
+        actions.push({
+          key: "exportMarkdown",
+          kind: "action",
+          title: t("Export as Markdown…"),
+          searchTerms: ["export", "markdown", "download", "md", "thread"],
+          run: () => navigation.navigate("ThreadExport", activeThreadRef),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -556,6 +574,8 @@ export function CommandPalette(props: {
     activeThreadRef,
     environments.length,
     canTriage,
+    canExportThread, // fork: Markdown export
+    t,
     canShareWithGuest,
     canMoveThreads,
     canMoveWorkspace,

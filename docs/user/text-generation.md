@@ -4,6 +4,14 @@ T3 Code uses an LLM for lightweight background text tasks: thread titles, branch
 
 By default, a coding agent handles these tasks by starting a session per request. Adding a dedicated **text generator** API is usually much faster and cheaper.
 
+## Improve a draft
+
+Type a message in the composer and choose **Enhance draft**. The text generation model
+receives the draft text, including any references it contains. Compare the preview with
+**Original draft**, then choose **Apply to draft** or **Cancel**. Attachments stay in place.
+Use **Undo draft enhancement** before editing the revision to restore the original.
+Send the draft when you are ready.
+
 ## Add a text generator
 
 Open **Settings → Providers → Text generators → Add generator** (stored per environment; API keys support [Secrets](./secrets.md)):

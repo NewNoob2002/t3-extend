@@ -7,6 +7,8 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { threadExportDialog } from "../fork/threadExportDialogState"; // fork: Markdown export
+import { useT } from "../hooks/useT"; // fork: Markdown export
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -17,6 +19,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope, // fork: Markdown export
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -93,6 +96,7 @@ export function useThreadActionMenu(input: {
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
+  const t = useT(); // fork: Markdown export
   const router = useRouter();
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -178,6 +182,10 @@ export function useThreadActionMenu(input: {
       hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
       supports,
       snoozePresets,
+      // fork: Markdown export
+      exportMarkdownLabel: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationReadScope)
+        ? t("Export as Markdown…")
+        : undefined,
       canShareWithGuest,
       canMoveWorkspace:
         thread.lineage.relationshipToParent !== "subagent" &&
@@ -342,6 +350,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "export-markdown": // fork: Markdown export
+          threadExportDialog.open(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

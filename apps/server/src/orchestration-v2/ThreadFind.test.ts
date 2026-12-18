@@ -217,6 +217,56 @@ const tracePayloadLoads = () => {
 };
 
 describe("V2 thread find", () => {
+  // fork: withheld results must remain searchable without entering ordinary find or the wire.
+  it.effect("separates commands and persisted tool results and pages bounded excerpts", () =>
+    Effect.gen(function* () {
+      const projection = yield* setup;
+      const command = {
+        ...item("command", 1, ""),
+        type: "command_execution" as const,
+        input: "rg needle",
+        output: "before ".repeat(10000) + "NEEDLE one",
+      };
+      yield* putItems([
+        command,
+        {
+          ...item("tool", 2, ""),
+          type: "dynamic_tool",
+          toolName: "read_file",
+          input: { private: "needle" },
+          output: {
+            content: [
+              { type: "image", data: "needle" },
+              { type: "text", text: "needle two" },
+              { type: "text", text: "needle three" },
+            ],
+          },
+        },
+        item("reply", 3, "needle message"),
+      ]);
+      const request = { threadId, query: "needle" };
+      const messages = yield* projection.searchThread({ ...request, includeSnippet: true });
+      assert.equal(messages.totalMatches, 1);
+      assert.equal(messages.match?.snippet, "needle message");
+      const commands = yield* projection.searchThread({ ...request, toolSource: "command" });
+      assert.equal(commands.totalMatches, 1);
+      assert.equal(commands.match?.snippet, "rg needle");
+      const results = { ...request, toolSource: "result" as const };
+      const first = yield* projection.searchThread(results);
+      assert.equal(first.totalMatches, 3);
+      assert.equal(first.match?.entryId, "command");
+      assert.equal(first.match?.tool?.kind, "output");
+      assert.isTrue(JSON.stringify(first).length < 800);
+      assert.include(first.match?.snippet, "NEEDLE one");
+      const last = yield* projection.searchThread({ ...results, offset: -1 });
+      assert.equal(last.match?.entryId, "tool");
+      assert.equal(last.match?.occurrence, 1);
+      assert.equal(last.match?.tool?.name, "read_file");
+      assert.equal(last.match?.snippet, "needle three");
+      yield* putItems([{ ...command, output: "gone" }], "updated");
+      assert.equal((yield* projection.searchThread(results)).totalMatches, 2);
+    }).pipe(Effect.provide(layerTest)),
+  );
   it.effect("returns bounded navigation counts around the selection, including wraparound", () =>
     Effect.gen(function* () {
       const projection = yield* setup;
@@ -651,7 +701,7 @@ describe("V2 history materialization", () => {
           ...item(`note:${turn}`, turn * 3 + 2, `note ${turn}`),
           type: "command_execution" as const,
           input: "echo note",
-          output: "note",
+          output: turn === 100 ? "historical-hit" : "note",
           exitCode: 0,
         },
       ]).flat();
@@ -662,6 +712,22 @@ describe("V2 history materialization", () => {
         sourceItemId: TurnItemId.make("note:599"),
         position: 0,
       });
+      // fork: search through withheld command output and load only the surrounding page.
+      const tool = yield* projection.searchThread({
+        threadId,
+        query: "historical-hit",
+        toolSource: "result",
+      });
+      assert.equal(tool.match?.entryId, "note:100");
+      const toolPage = yield* projection.getThreadHistoryPage(
+        threadId,
+        cursor,
+        tool.match!.entryId,
+        false,
+        "detached-turns",
+      );
+      assert.isTrue(toolPage.detached);
+      assert.isTrue(toolPage.items.some((row) => row.sourceItemId === "note:100"));
       const spans: Array<string> = [];
       const around = yield* projection
         .getThreadHistoryPage(threadId, cursor, "message:100", false, "detached")

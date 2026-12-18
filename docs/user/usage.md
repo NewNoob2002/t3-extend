@@ -29,6 +29,13 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 }
 ```
 
+## Check an earlier reply
+
+Select **Request details** below a reply to inspect its model, timing and cache readings.
+The chat header shows when the agent is waiting for the model, responding, running tools,
+working in the background or waiting for you. After two minutes without model progress,
+the header flags the pause. Time spent waiting for input or tools is excluded.
+
 ## Check the last turn
 
 Select the context ring next to the composer. The blue bar shows context usage. The percentage

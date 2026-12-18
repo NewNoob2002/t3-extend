@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
+// fork: thread search scope
+import type { ThreadFindState } from "./threadFindStore";
+import { useT } from "~/hooks/useT";
+import { Menu, MenuTrigger, MenuPopup, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { cn } from "~/lib/utils";
@@ -12,6 +16,12 @@ import {
 import { THREAD_DETAILS_CARD_GAP } from "./threadDetailsCardLayout";
 
 interface ThreadFindBarProps {
+  // fork: thread search scope
+  readonly tools: boolean;
+  readonly toolSource: ThreadFindState["toolSource"];
+  readonly submitted: boolean;
+  readonly onSourceChange: (source: ThreadFindState["toolSource"]) => void;
+  readonly onSubmit: () => void;
   readonly open: boolean;
   readonly query: string;
   readonly matchCount: number;
@@ -35,6 +45,14 @@ export const THREAD_FIND_BAR_RESERVED_HEIGHT = 36 + THREAD_DETAILS_CARD_GAP;
 export function ThreadFindBar(props: ThreadFindBarProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const gt = useGT();
+  const t = useT();
+  const scope =
+    props.toolSource === "command"
+      ? t("Commands")
+      : props.toolSource === "result"
+        ? t("Tool results")
+        : t("Messages");
+  const needsSubmit = !!props.toolSource && !props.submitted;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses and selects the input DOM node when the bar opens or a find shortcut fires
   useEffect(() => {
@@ -47,7 +65,7 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
     props.open,
   ]);
 
-  const hasQuery = props.query.trim().length > 0;
+  const hasQuery = !needsSubmit && props.query.trim().length > 0;
   const noResults = hasQuery && !props.status && props.matchCount === 0;
   let label = "";
   if (hasQuery) {
@@ -73,7 +91,8 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      if (event.shiftKey) props.onPrevious();
+      if (needsSubmit && props.query.trim()) props.onSubmit();
+      else if (event.shiftKey) props.onPrevious();
       else props.onNext();
     }
   };
@@ -92,6 +111,40 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
         aria-busy={props.status === "loading" || props.counting === true}
         className="w-full"
       >
+        {/* fork: keep the selected scope visible, including when the query is populated. */}
+        {props.tools ? (
+          <InputGroupAddon align="inline-start" inset="pill">
+            <Menu>
+              <MenuTrigger
+                render={<Button variant="ghost" size="xs" />}
+                aria-label={t("Search in {source}", { source: scope })}
+              >
+                <span className="max-w-20 truncate">{scope}</span>
+                <ChevronDownIcon />
+              </MenuTrigger>
+              <MenuPopup align="start" finalFocus={inputRef}>
+                <MenuRadioGroup
+                  value={props.toolSource ?? "message"}
+                  onValueChange={(source) =>
+                    props.onSourceChange(
+                      source === "command" || source === "result" ? source : undefined,
+                    )
+                  }
+                >
+                  <MenuRadioItem value="message" closeOnClick>
+                    {t("Messages")}
+                  </MenuRadioItem>
+                  <MenuRadioItem value="command" closeOnClick>
+                    {t("Commands")}
+                  </MenuRadioItem>
+                  <MenuRadioItem value="result" closeOnClick>
+                    {t("Tool results")}
+                  </MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuPopup>
+            </Menu>
+          </InputGroupAddon>
+        ) : null}
         <InputGroupInput
           ref={inputRef}
           type="search"
@@ -109,15 +162,28 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
           <span aria-live="polite" className="sr-only">
             {announcement.text}
           </span>
-          <span
-            aria-hidden
-            className={cn(
-              "min-w-10 text-center text-xs tabular-nums",
-              noResults ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
-            {label}
-          </span>
+          {props.toolSource && !props.status ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={t("Search")}
+              disabled={!props.query.trim()}
+              onClick={props.onSubmit}
+            >
+              <SearchIcon />
+            </Button>
+          ) : null}
+          {!needsSubmit ? (
+            <span
+              aria-hidden
+              className={cn(
+                "min-w-10 text-center text-xs tabular-nums",
+                noResults ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {label}
+            </span>
+          ) : null}
           {props.status === "error" ? (
             <Button size="xs" variant="ghost" onClick={props.onRetry}>
               <T>Retry</T>

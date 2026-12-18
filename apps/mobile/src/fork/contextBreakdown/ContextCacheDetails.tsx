@@ -1,12 +1,12 @@
 // fork: context breakdown. How much of the last request's prompt came from the cache.
-import type { ContextDetails } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
+import type { CacheDetails } from "@t3tools/client-runtime/fork/contextBreakdown/contextBreakdown";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useT } from "../../hooks/useT";
 
-export function ContextCacheDetails(props: { readonly details: ContextDetails }) {
+export function ContextCacheDetails(props: { readonly details: CacheDetails }) {
   const { details } = props;
   const t = useT();
   if (

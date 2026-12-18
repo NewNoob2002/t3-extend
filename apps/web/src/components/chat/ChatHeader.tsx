@@ -53,7 +53,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { ThreadOutputsButton } from "./outputs/ThreadOutputsButton"; // fork: outputs
-import { ChatTileStatus } from "../../fork/ChatTileStatus"; // fork: chat tabs
+import { ChatRunStatus } from "../../fork/contextBreakdown/ChatRunStatus"; // fork: run phase
 import { PANEL_TOGGLES_CLEARANCE, useChatTabStripShown } from "../../fork/ChatTabStrip"; // fork: chat tabs
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -310,8 +310,8 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      {/* fork: chat tabs. A pane's header leads with the sidebar's status dot. */}
-      {compact && isServerThread ? <ChatTileStatus threadRef={activeThreadRef} /> : null}
+      {/* fork: run phase and tiled chat status */}
+      {compact && isServerThread ? <ChatRunStatus threadRef={activeThreadRef} compact /> : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
@@ -477,6 +477,10 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {/* fork: run phase. Keep the title in place as the phase changes. */}
+      {isServerThread && !compact ? (
+        <ChatRunStatus threadRef={activeThreadRef} compact={false} />
+      ) : null}
       {isServerThread && !compact ? ( // fork: chat tabs. A pane keeps outputs in its menu.
         <ThreadOutputsButton threadRef={activeThreadRef} workspaceRoot={workspaceRoot} />
       ) : null}

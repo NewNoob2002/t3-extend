@@ -1,7 +1,19 @@
-import type { ThreadContextBreakdown } from "@t3tools/contracts";
+import {
+  NodeId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunAttemptId,
+  ThreadId,
+  type OrchestrationV2ProviderTurn,
+  type ThreadContextBreakdown,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { translatorFor } from "../../i18n/store.ts";
+import { v2MessageRow, v2Projection } from "../../state/orchestrationV2TestFixtures.ts";
 import { buildContextBreakdownView, deriveThreadContextDetails } from "./contextBreakdown.ts";
+import { replyTurnDetails } from "./turnDetails.ts";
 
 const projection = (usage: Record<string, unknown> | undefined, driver = "claudeAgent") =>
   ({
@@ -79,6 +91,78 @@ describe("deriveThreadContextDetails", () => {
       hitPercent: null,
     });
   });
+});
+
+// fork: a follow-up native turn can share the old reply's run and attempt.
+it("keeps the reply's own model, cache and usage even when its attempt continued", () => {
+  const first: OrchestrationV2ProviderTurn = {
+    id: ProviderTurnId.make("first"),
+    nodeId: NodeId.make("node"),
+    providerThreadId: ProviderThreadId.make("provider"),
+    runAttemptId: RunAttemptId.make("attempt"),
+    ordinal: 1,
+    nativeTurnRef: null,
+    startedAt: DateTime.makeUnsafe("2026-12-11T09:59:58Z"),
+    completedAt: DateTime.makeUnsafe("2026-12-11T10:00:00Z"),
+    status: "completed",
+    modelObservation: {
+      requestedModel: "auto",
+      responseCount: 1,
+      responses: [{ ordinal: 1, model: "older" }],
+    },
+    tokenUsage: {
+      usedTokens: 100,
+      inputTokens: 100,
+      cachedInputTokens: 25,
+      updatedAt: "2026-12-11T10:00:00Z",
+    },
+    turnTokenUsage: {
+      usageScope: "main_agent",
+      usageStatus: "complete",
+      hasSubagents: false,
+      inputTokens: 400,
+      outputTokens: 17,
+    },
+  };
+  const next = {
+    ...first,
+    id: ProviderTurnId.make("next"),
+    ordinal: 2,
+    modelObservation: { requestedModel: "newer", responseCount: 0, responses: [] },
+    tokenUsage: {
+      usedTokens: 100,
+      inputTokens: 100,
+      cachedInputTokens: 90,
+      updatedAt: "2026-12-11T10:01:00Z",
+    },
+    turnTokenUsage: undefined,
+  };
+  const row = v2MessageRow("reply", 1);
+  if (row.item.type !== "user_message") throw new Error("Expected a message fixture");
+  const reply = {
+    ...row,
+    item: {
+      ...row.item,
+      type: "assistant_message" as const,
+      streaming: false,
+      providerTurnId: first.id,
+      providerThreadId: first.providerThreadId,
+      startedAt: DateTime.makeUnsafe("2026-12-11T09:59:59Z"),
+      completedAt: first.completedAt,
+    },
+  };
+  const thread = { ...v2Projection, providerTurns: [first, next], turnItems: [reply.item] };
+  const t = translatorFor("en");
+  expect(replyTurnDetails(thread, reply, t)).toMatchObject({
+    summary: { names: ["older"], metrics: [{ value: 400 }, { value: 17 }] },
+    cache: { hitPercent: 25 },
+    timing: expect.stringContaining("17 tok/s"),
+  });
+  expect(replyTurnDetails({ ...thread, turnItems: [] }, reply, t)?.timing).toBe("");
+  expect(replyTurnDetails({ ...thread, providerTurns: [next] }, reply, t)).toBeNull();
+  expect(
+    replyTurnDetails(thread, { ...reply, sourceThreadId: ThreadId.make("other") }, t),
+  ).toBeNull();
 });
 
 describe("buildContextBreakdownView", () => {

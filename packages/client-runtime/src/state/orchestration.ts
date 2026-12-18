@@ -223,12 +223,14 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     threadFind: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-find",
       tag: ORCHESTRATION_V2_WS_METHODS.searchThread,
+      sensitiveInput: true, // fork: private search queries
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
     threadFindProgressive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-find-progressive",
       tag: ORCHESTRATION_V2_WS_METHODS.searchThreadStream,
+      sensitiveInput: true, // fork: private search queries
       completeWhen: (result) => result.complete !== false,
       idleTtlMs: 0,
     }),

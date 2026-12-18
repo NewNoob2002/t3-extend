@@ -849,6 +849,7 @@
       "types": "./src/fork/antigravityAccounts/*.ts",
       "default": "./src/fork/antigravityAccounts/*.ts"
     },
+    "./fork/draftEnhancement": "./src/fork/draftEnhancement.ts",
     "./fork/contextBreakdown/*": {
       "types": "./src/fork/contextBreakdown/*.ts",
       "default": "./src/fork/contextBreakdown/*.ts"
@@ -856,6 +857,10 @@
     "./fork/usageCollapse/*": {
       "types": "./src/fork/usageCollapse/*.ts",
       "default": "./src/fork/usageCollapse/*.ts"
+    },
+    "./fork/threadMarkdown": {
+      "types": "./src/fork/threadMarkdown.ts",
+      "default": "./src/fork/threadMarkdown.ts"
     },
     "./fork/deviceKeys/*": {
       "types": "./src/fork/deviceKeys/*.ts",

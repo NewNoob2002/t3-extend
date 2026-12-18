@@ -22,6 +22,22 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 - **Send and go to next** (web/desktop): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
 - **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread and worktree for each model.
 
+## Search past commands and results
+
+Open **Find in thread** with `mod+f` or from the thread menu on mobile. Choose **Commands**
+to find a command line or **Tool results** to find text returned by a command, file search,
+web search or tool call. Submit the search to include earlier work and select a match to
+jump to it.
+
+## Export a thread
+
+Choose **Export as Markdown…** from the thread menu or command palette. The file contains
+messages, plans and attachment names, including earlier pages. Choose **Include work log**
+to add progress updates, commands, file names, searches and tool names in sequence. Raw
+tool results and file diffs are omitted. Review the text for sensitive details before sharing.
+On mobile, use the system share sheet to save the file. The server can export a transcript
+up to 50 MiB before conversion.
+
 ## Move a thread on the same machine
 
 Choose **Move to project…** from an idle thread's menu or the command palette. The thread keeps its conversation and link. The next message runs in the destination project folder. Files stay in the folder where you left them.

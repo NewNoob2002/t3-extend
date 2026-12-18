@@ -22,6 +22,7 @@ import {
   IDLE_COMPACTING_LABELS,
   IDLE_COMPACTION_TITLES,
 } from "@t3tools/client-runtime/user-message";
+import type { ThreadFindMatch } from "./threadFind"; // fork: tool search
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
@@ -555,6 +556,7 @@ type AgentDisclosure = {
 const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 export type MessagesTimelineRow = MessagesTimelineRowContent & {
+  readonly toolMatch?: ThreadFindMatch; // fork: the tool may render as a standalone card
   readonly continuesWorkLog?: boolean;
   readonly historyEndOrdinal?: number | undefined;
 };
@@ -1663,7 +1665,7 @@ function attachTrailingToolGroupsToAssistant(
 }
 
 // Hide delegation rows only when task ids identify durable child cards; prompts can repeat.
-function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
+function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>, revealedId?: string) {
   const childrenByRun = new Map<RunId, Set<string>>();
   for (const entry of entries) {
     if (entry.kind !== "event" || entry.projectedItem.item.type !== "subagent") continue;
@@ -1674,7 +1676,12 @@ function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
     childrenByRun.set(item.runId, children);
   }
   return entries.filter((entry) => {
-    if (entry.kind !== "work" || workEntryDisplayIndicatesToolFailure(entry.entry)) return true;
+    if (
+      entry.id === revealedId ||
+      entry.kind !== "work" ||
+      workEntryDisplayIndicatesToolFailure(entry.entry)
+    )
+      return true;
     const item = entry.entry.projectedItem?.item ?? entry.entry.structuredPayload;
     if (
       item?.type !== "dynamic_tool" ||
@@ -1802,6 +1809,7 @@ function timelineRowEntries(
     | "latestRun"
     | "runningRunId"
     | "pendingApprovalRequestIds"
+    | "toolMatch" // fork: reveal only the selected tool
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
@@ -1836,12 +1844,13 @@ function timelineRowEntries(
     shown = entries.filter(
       (entry) =>
         entry.kind !== "work" ||
+        entry.id === input.toolMatch?.entryId || // fork: tool search
         !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
         // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,
     );
   }
-  return withoutSubagentDelegationRows(settleSupersededReasoning(shown));
+  return withoutSubagentDelegationRows(settleSupersededReasoning(shown), input.toolMatch?.entryId);
 }
 
 function deriveTimelineTurnFolds(
@@ -1893,6 +1902,7 @@ export function deriveMessagesTimelineRows(
     subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     expandedWorkGroupIds?: ReadonlySet<string>;
+    toolMatch?: ThreadFindMatch | undefined; // fork: tool search
     isWorking: boolean;
     /** Native subagent work has no app run; runless entries form the live response. */
     runlessWorkActive?: boolean;
@@ -2106,6 +2116,7 @@ export function deriveMessagesTimelineRows(
       const entry = timelineEntries[index]!;
       if (
         entry.kind !== "work" ||
+        entry.id === input.toolMatch?.entryId || // fork: keep the matched tool out of the live summary
         isHiddenDeferredTurnAnchor(entry.entry) ||
         entry.entry.tone === "error" ||
         entry.entry.sourceActivityKind === "runtime.error" ||
@@ -2351,6 +2362,18 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    // fork: a targeted tool is its own row, even in a collapsed work group.
+    if (timelineEntry.kind === "work" && timelineEntry.id === input.toolMatch?.entryId) {
+      nextRows.push({
+        kind: "work",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        groupedEntries: [timelineEntry.entry],
+        isExpandedToolGroup: false,
+      });
+      continue;
+    }
+
     if (collapsedEntryIds.has(timelineEntry.id)) {
       continue;
     }
@@ -2468,6 +2491,7 @@ export function deriveMessagesTimelineRows(
           if (
             !nextEntry ||
             nextEntry.kind !== "work" ||
+            nextEntry.id === input.toolMatch?.entryId || // fork: keep the matched tool separate
             standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
             isHiddenDeferredTurnAnchor(nextEntry.entry) ||
             nextEntry.entry.sourceActivityKind === "context-compaction" ||
@@ -2855,6 +2879,8 @@ export function deriveMessagesTimelineRows(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
   return result.map((row, index) => {
+    // fork: dynamic tools may have a dedicated HTML or sent-message row.
+    if (input.toolMatch?.entryId === row.id) row = { ...row, toolMatch: input.toolMatch };
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
     }
@@ -3201,6 +3227,7 @@ export function computeStableMessagesTimelineRows(
 }
 
 function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
+  if (a.toolMatch !== b.toolMatch) return false; // fork: hits can share a tool row
   if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
 
   switch (a.kind) {

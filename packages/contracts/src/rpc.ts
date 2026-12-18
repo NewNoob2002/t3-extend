@@ -57,6 +57,7 @@ import {
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
+  NonBlankString, // fork: draft enhancement
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -158,6 +159,7 @@ import {
 } from "./assets.ts";
 import {
   PersistChatAttachmentsError,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS, // fork: draft enhancement
   PersistChatAttachmentsInput,
   PersistChatAttachmentsResult,
 } from "./chatAttachment.ts";
@@ -446,6 +448,7 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
+import { ReplyMetricsInput, ReplyMetrics } from "./forkReplyMetrics.ts"; // fork: per-reply measurements
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
   T3CodeImportCatalog,
@@ -697,9 +700,11 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
+  serverEnhanceDraft: "server.enhanceDraft", // fork: draft enhancement
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
+  serverGetReplyMetrics: "server.getReplyMetrics", // fork: per-reply measurements
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1376,10 +1381,25 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
 });
 
+// fork: preserve whitespace in code blocks and inline attachment references.
+const DraftText = NonBlankString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS));
+const WsServerEnhanceDraftRpc = Rpc.make(WS_METHODS.serverEnhanceDraft, {
+  payload: Schema.Struct({ text: DraftText, projectId: Schema.NullOr(ProjectId) }),
+  success: Schema.Struct({ text: DraftText }),
+  error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
+});
+
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+// fork: per-reply measurements
+const WsServerGetReplyMetricsRpc = Rpc.make(WS_METHODS.serverGetReplyMetrics, {
+  payload: ReplyMetricsInput,
+  success: Schema.NullOr(ReplyMetrics),
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2866,7 +2886,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
+  WsServerEnhanceDraftRpc, // fork: draft enhancement
   WsServerPrepareTriageRpc,
+  WsServerGetReplyMetricsRpc, // fork: per-reply measurements
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

@@ -9,6 +9,7 @@ import connection from "./connection.ts";
 import contextMeter from "./contextMeter.ts"; // fork: context meter
 import desktop from "./desktop.ts";
 import devices from "./devices.ts"; // fork: self-hosted devices
+import draftEnhancement from "./draftEnhancement.ts"; // fork: draft enhancement
 import footer from "./footer.ts";
 import issues from "./issues.ts";
 import mcpConnect from "./mcpConnect.ts"; // fork: MCP connect and linking
@@ -29,6 +30,8 @@ import sidebar from "./sidebar.ts";
 import storageCleanup from "./storageCleanup.ts";
 import t3Tools from "./t3Tools.ts";
 import themeStudio from "./themeStudio.ts"; // fork: theme studio
+import toolFind from "./toolFind.ts"; // fork: tool search
+import threadMarkdown from "./threadMarkdown.ts"; // fork: Markdown export
 import time from "./time.ts";
 import voice from "./voice.ts"; // fork: voice input
 import workspace from "./workspace.ts";
@@ -46,6 +49,7 @@ export const ZH_HANS_AREAS: Readonly<Record<string, Catalog>> = {
   contextMeter, // fork: context meter
   desktop,
   devices, // fork: self-hosted devices
+  draftEnhancement, // fork: draft enhancement
   footer,
   issues,
   mcpConnect, // fork: MCP connect and linking
@@ -66,6 +70,8 @@ export const ZH_HANS_AREAS: Readonly<Record<string, Catalog>> = {
   storageCleanup,
   t3Tools,
   themeStudio, // fork: theme studio
+  toolFind, // fork: tool search
+  threadMarkdown, // fork: Markdown export
   time,
   voice, // fork: voice input
   workspace,

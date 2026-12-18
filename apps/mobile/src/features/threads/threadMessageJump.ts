@@ -1,11 +1,17 @@
-import type { MessageId } from "@t3tools/contracts";
+import type { MessageId, RunId } from "@t3tools/contracts";
 
 // A palette message result opens its thread at that message. The thread
 // screen reads the request while it shows that thread, and finishes it once
 // the feed is there or the message cannot be found. A request whose thread
 // never showed lapses, so a later plain open does not jump, as on web.
 const PENDING_JUMP_MS = 30_000;
+// fork: the same jump controller targets a message or a persisted work item.
+export interface ThreadJumpTarget {
+  readonly runId: RunId | null;
+  readonly toolOrdinal?: number;
+}
 let pending: {
+  readonly target: ThreadJumpTarget | undefined;
   readonly threadKey: string;
   readonly messageId: MessageId;
   readonly at: number;
@@ -16,15 +22,19 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-export function requestThreadMessageJump(threadKey: string, messageId: MessageId): void {
-  pending = { threadKey, messageId, at: Date.now() };
+export function requestThreadMessageJump(
+  threadKey: string,
+  messageId: MessageId,
+  target?: ThreadJumpTarget,
+): void {
+  pending = { threadKey, messageId, target, at: Date.now() };
   notify();
 }
 
 /** The message this thread should open at, if a palette pick asked for one. */
-export function pendingThreadMessageJump(threadKey: string): MessageId | null {
+export function pendingThreadMessageJump(threadKey: string) {
   return pending?.threadKey === threadKey && Date.now() - pending.at < PENDING_JUMP_MS
-    ? pending.messageId
+    ? pending
     : null;
 }
 

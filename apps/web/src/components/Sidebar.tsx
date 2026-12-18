@@ -72,6 +72,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope, // fork: Markdown export
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadGroup,
@@ -178,6 +179,8 @@ import {
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { threadExportDialog } from "../fork/threadExportDialogState"; // fork: Markdown export
+import { useT } from "../hooks/useT"; // fork: Markdown export
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
@@ -993,6 +996,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
+  const t = useT(); // fork: Markdown export
   const messages = useMessages();
   const { environmentId, environments, setEnvironmentId } = useSidebarEnvironmentScope();
   const {
@@ -3251,6 +3255,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isRegeneratingTitle,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+              // fork: Markdown export
+              exportMarkdownLabel: readEnvironmentScope(
+                threadRef.environmentId,
+                AuthOrchestrationReadScope,
+              )
+                ? t("Export as Markdown…")
+                : undefined,
               canShareWithGuest: appAtomRegistry.get(
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
@@ -3350,6 +3361,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "export-markdown": // fork: Markdown export
+            threadExportDialog.open(threadRef);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);

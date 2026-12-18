@@ -1,6 +1,7 @@
 import type {
   OrchestrationThreadSearchMatch,
   OrchestrationV2SearchThreadResult,
+  OrchestrationV2SearchThreadInput, // fork: tool search
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -30,6 +31,9 @@ export interface ThreadFindLocalSelection {
 
 /** Find is open in at most one thread of a window: the one its chat view shows. */
 export interface ThreadFindState {
+  // fork: tool results are searched only on submit, never as the user types.
+  readonly toolSource: OrchestrationV2SearchThreadInput["toolSource"];
+  readonly submitted: boolean;
   readonly threadKey: string | null;
   readonly query: string;
   readonly offset: number;
@@ -41,6 +45,8 @@ export interface ThreadFindState {
 }
 
 export const CLOSED_THREAD_FIND: ThreadFindState = {
+  toolSource: undefined,
+  submitted: false,
   threadKey: null,
   query: "",
   offset: 0,
@@ -118,7 +124,7 @@ export function openThreadFind(threadKey: string): void {
   const previous = store.getState();
   const current = previous.threadKey === threadKey ? previous : CLOSED_THREAD_FIND;
   const query = current.query.trim();
-  const start = query ? readThreadFindPosition(threadKey, query) : undefined;
+  const start = query && !current.toolSource ? readThreadFindPosition(threadKey, query) : undefined;
   announceOpening(previous, threadKey);
   store.setState({
     ...current,
@@ -156,6 +162,8 @@ export function openThreadFindOnQuery(threadKey: string, find: PendingThreadFind
     ...(previous.threadKey === threadKey ? previous : CLOSED_THREAD_FIND),
     threadKey,
     query: find.query,
+    toolSource: undefined, // fork: palette matches always target messages
+    submitted: false,
     offset: 0,
     start: find.start,
     localSelection: null,
@@ -166,9 +174,12 @@ export function openThreadFindOnQuery(threadKey: string, find: PendingThreadFind
 }
 
 export function setThreadFindQuery(threadKey: string, query: string): void {
-  const start = readThreadFindPosition(threadKey, query.trim());
+  const start = findStoreFor(threadKey).getState().toolSource
+    ? undefined
+    : readThreadFindPosition(threadKey, query.trim());
   findStoreFor(threadKey).setState((previous) => ({
     query,
+    submitted: false, // fork: tool search
     offset: 0,
     start,
     localSelection: null,
