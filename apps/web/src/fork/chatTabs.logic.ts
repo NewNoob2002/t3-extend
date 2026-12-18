@@ -15,6 +15,8 @@ export interface ChatTab {
   readonly target: ThreadRouteTarget;
   /** When the tab was last the current one (ms); 0 when it never was or is not known. */
   readonly seenAt: number;
+  /** Pinned tabs sit on the left as compact project-logo tabs and are spared by bulk closes. */
+  readonly pinned: boolean;
 }
 
 /**
@@ -159,16 +161,35 @@ function activate(data: ChatTabsData, id: string, now: number): ChatTabsData {
 export const selectTab = (data: ChatTabsData, id: string, now: number): ChatTabsData =>
   activate(data, id, now);
 
+export function pinnedTabCount(tabs: readonly ChatTab[]): number {
+  let count = 0;
+  for (const tab of tabs) {
+    if (tab.pinned) count += 1;
+  }
+  return count;
+}
+
+/** A lone unpinned tab hides the strip; a lone pinned tab keeps it visible so it can be unpinned. */
+export function tabStripShouldShow(tabs: readonly ChatTab[]): boolean {
+  return tabs.length >= 2 || tabs.some((tab) => tab.pinned);
+}
+
+/** Whether there is at least one recently closed tab that is not already open. */
+export function hasReopenableClosedTab(data: Pick<ChatTabsData, "tabs" | "closed">): boolean {
+  const open = new Set(data.tabs.map((tab) => targetKey(tab.target)));
+  return data.closed.some((target) => !open.has(targetKey(target)));
+}
+
 /**
  * The tab to close so that the list stays within `MAX_CHAT_TABS`: the one seen longest ago that
- * is not current and not busy. Null when there is nothing to close, or every candidate is busy,
- * in which case the list is let run over for now.
+ * is not current, not pinned and not busy. Null when there is nothing to close, or every candidate
+ * is protected, in which case the list is let run over for now.
  */
 function evictionCandidate(data: ChatTabsData, ctx: TabContext): ChatTab | null {
   if (data.tabs.length <= MAX_CHAT_TABS) return null;
   let oldest: ChatTab | null = null;
   for (const tab of data.tabs) {
-    if (tab.id === data.activeId || ctx.isBusy(tab.target)) continue;
+    if (tab.id === data.activeId || tab.pinned || ctx.isBusy(tab.target)) continue;
     if (oldest === null || tab.seenAt < oldest.seenAt) oldest = tab;
   }
   return oldest;
@@ -176,7 +197,7 @@ function evictionCandidate(data: ChatTabsData, ctx: TabContext): ChatTab | null 
 
 function addTab(data: ChatTabsData, target: ThreadRouteTarget, ctx: TabContext): ChatTabsData {
   const seq = data.seq + 1;
-  const tab: ChatTab = { id: tabId(seq), target, seenAt: ctx.now };
+  const tab: ChatTab = { id: tabId(seq), target, seenAt: ctx.now, pinned: false };
   const previous = data.tabs.map((other) =>
     other.id === data.activeId ? { ...other, seenAt: ctx.now } : other,
   );
@@ -193,7 +214,8 @@ export const pickOpensNewTab = (mode: ChatTabOpenMode): boolean => mode === "new
 
 /**
  * The route moved to `target`. A conversation that is open is selected; a new one opens in a new
- * tab when the user asked for that (`newTab`), and otherwise takes the place of the current tab.
+ * tab when the user asked for that (`newTab`) or the current tab is pinned, and otherwise takes
+ * the place of the current tab.
  */
 export function followRoute(
   data: ChatTabsData,
@@ -204,7 +226,7 @@ export function followRoute(
   const existing = tabByTarget(data, target);
   if (existing) return activate(data, existing.id, ctx.now);
   const current = activeTab(data);
-  if (newTab || current === null) return addTab(data, target, ctx);
+  if (newTab || current === null || current.pinned) return addTab(data, target, ctx);
   return {
     ...data,
     tabs: data.tabs.map((tab) =>
@@ -219,7 +241,8 @@ export function retarget(data: ChatTabsData, id: string, target: ThreadRouteTarg
   if (!tab || sameTarget(tab.target, target)) return data;
   const other = tabByTarget(data, target);
   if (other) {
-    return removeTabs(data, [id], false, other.id).data;
+    const folded = removeTabs(data, [id], false, other.id).data;
+    return tab.pinned && !other.pinned ? setTabPinned(folded, other.id, true) : folded;
   }
   return {
     ...data,
@@ -227,6 +250,53 @@ export function retarget(data: ChatTabsData, id: string, target: ThreadRouteTarg
       candidate.id === id ? { ...candidate, target } : candidate,
     ),
   };
+}
+
+/**
+ * Pins or unpins a tab. Pinned tabs sit before unpinned tabs: pinning places the tab at the end of
+ * the pinned group, and unpinning places it at the start of the unpinned group.
+ */
+export function setTabPinned(data: ChatTabsData, id: string, pinned: boolean): ChatTabsData {
+  const index = data.tabs.findIndex((tab) => tab.id === id);
+  const target = data.tabs[index];
+  if (index === -1 || target === undefined || target.pinned === pinned) return data;
+  const rest = data.tabs.filter((tab) => tab.id !== id);
+  const insertAt = pinnedTabCount(rest);
+  const updated: ChatTab = { ...target, pinned };
+  return { ...data, tabs: [...rest.slice(0, insertAt), updated, ...rest.slice(insertAt)] };
+}
+
+export type CloseTabScope = "one" | "others" | "left" | "right" | "all";
+
+/**
+ * Tab ids closed by a context-menu action anchored on `anchorId`. Closing one tab closes it even
+ * when pinned; bulk closes spare every pinned tab.
+ */
+export function closableTabIds(
+  tabs: readonly ChatTab[],
+  anchorId: string,
+  scope: CloseTabScope,
+): readonly string[] {
+  const index = tabs.findIndex((tab) => tab.id === anchorId);
+  if (index === -1) return [];
+  switch (scope) {
+    case "one":
+      return [anchorId];
+    case "others":
+      return tabs.filter((tab) => tab.id !== anchorId && !tab.pinned).map((tab) => tab.id);
+    case "left":
+      return tabs
+        .slice(0, index)
+        .filter((tab) => !tab.pinned)
+        .map((tab) => tab.id);
+    case "right":
+      return tabs
+        .slice(index + 1)
+        .filter((tab) => !tab.pinned)
+        .map((tab) => tab.id);
+    case "all":
+      return tabs.filter((tab) => !tab.pinned).map((tab) => tab.id);
+  }
 }
 
 export interface TabRemoval {
@@ -286,13 +356,18 @@ export function takeClosed(data: ChatTabsData): {
 }
 
 /**
- * Takes the tab out and puts it back so that it ends at `toIndex` of the list; the tabs between
- * shift by one, as a browser's tab strip does. Which tab is current does not change.
+ * Takes the tab out and puts it back so that it ends at `toIndex` within its pinned/unpinned
+ * section; the tabs between shift by one, as a browser's tab strip does. Which tab is current does
+ * not change.
  */
 export function moveTab(data: ChatTabsData, id: string, toIndex: number): ChatTabsData {
   const from = data.tabs.findIndex((tab) => tab.id === id);
-  if (from === -1) return data;
-  const to = Math.max(0, Math.min(data.tabs.length - 1, Math.trunc(toIndex)));
+  const tab = data.tabs[from];
+  if (from === -1 || tab === undefined) return data;
+  const pinnedCount = pinnedTabCount(data.tabs);
+  const min = tab.pinned ? 0 : pinnedCount;
+  const max = tab.pinned ? pinnedCount - 1 : data.tabs.length - 1;
+  const to = Math.max(min, Math.min(max, Math.trunc(toIndex)));
   if (to === from) return data;
   const tabs = data.tabs.slice();
   const [moved] = tabs.splice(from, 1);
@@ -301,13 +376,22 @@ export function moveTab(data: ChatTabsData, id: string, toIndex: number): ChatTa
   return { ...data, tabs };
 }
 
-/** Two tabs trade places; the tabs between them stay where they are. */
+/** Two tabs in the same pinned/unpinned section trade places; the tabs between stay put. */
 export function swapTabs(data: ChatTabsData, aId: string, bId: string): ChatTabsData {
   const a = data.tabs.findIndex((tab) => tab.id === aId);
   const b = data.tabs.findIndex((tab) => tab.id === bId);
   const first = data.tabs[a];
   const second = data.tabs[b];
-  if (a === -1 || b === -1 || a === b || first === undefined || second === undefined) return data;
+  if (
+    a === -1 ||
+    b === -1 ||
+    a === b ||
+    first === undefined ||
+    second === undefined ||
+    first.pinned !== second.pinned
+  ) {
+    return data;
+  }
   const tabs = data.tabs.slice();
   tabs[a] = second;
   tabs[b] = first;
@@ -557,11 +641,13 @@ export function sanitizeChatTabs(raw: unknown): ChatTabsData {
       id: entry.id,
       target,
       seenAt: typeof entry.seenAt === "number" && Number.isFinite(entry.seenAt) ? entry.seenAt : 0,
+      pinned: entry.pinned === true,
     });
   }
+  const ordered = [...tabs.filter((tab) => tab.pinned), ...tabs.filter((tab) => !tab.pinned)];
   const highest = Math.max(
     0,
-    ...tabs.map((tab) => Number(/^t(\d+)$/.exec(tab.id)?.[1] ?? 0)),
+    ...ordered.map((tab) => Number(/^t(\d+)$/.exec(tab.id)?.[1] ?? 0)),
     typeof raw.seq === "number" && Number.isSafeInteger(raw.seq) ? raw.seq : 0,
   );
   const closed = Array.isArray(raw.closed)
@@ -571,11 +657,11 @@ export function sanitizeChatTabs(raw: unknown): ChatTabsData {
         .slice(0, MAX_CLOSED)
     : [];
   return {
-    tabs,
-    activeId: tabs.some((tab) => tab.id === raw.activeId)
+    tabs: ordered,
+    activeId: ordered.some((tab) => tab.id === raw.activeId)
       ? (raw.activeId as string)
-      : (tabs[0]?.id ?? null),
-    tiled: raw.tiled === true && tabs.length >= 2,
+      : (ordered[0]?.id ?? null),
+    tiled: raw.tiled === true && ordered.length >= 2,
     edges: sanitizeEdges(raw.edges),
     closed,
     seq: highest,

@@ -16,6 +16,9 @@ export function useChatTabsPaletteItems(): CommandPaletteActionItem[] {
   const gt = useGT();
   const router = useRouter();
   const tabCount = useChatTabsStore((state) => state.tabs.length);
+  const activePinned = useChatTabsStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeId)?.pinned === true,
+  );
   const tiled = useChatTabsStore((state) => state.tiled);
   const canReopen = useChatTabsStore(() => chatTabReopenPending());
   const items: CommandPaletteActionItem[] = [];
@@ -32,17 +35,21 @@ export function useChatTabsPaletteItems(): CommandPaletteActionItem[] {
           toggleChatTabsTiled();
         },
       },
-      {
-        kind: "action",
-        value: "action:chat-tabs:close",
-        title: gt`Close chat tab`,
-        searchTerms: ["close", "tab", "chat"],
-        icon: <XIcon className={ITEM_ICON_CLASS} />,
-        shortcutCommand: "chatTab.close",
-        run: async () => {
-          closeCurrentChatTab(router);
-        },
-      },
+      ...(activePinned
+        ? []
+        : [
+            {
+              kind: "action" as const,
+              value: "action:chat-tabs:close",
+              title: gt`Close chat tab`,
+              searchTerms: ["close", "tab", "chat"],
+              icon: <XIcon className={ITEM_ICON_CLASS} />,
+              shortcutCommand: "chatTab.close" as const,
+              run: async () => {
+                closeCurrentChatTab(router);
+              },
+            },
+          ]),
       {
         kind: "action",
         value: "action:chat-tabs:next",

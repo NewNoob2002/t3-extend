@@ -945,3 +945,132 @@ it("a delegated thread names its source by the environment's current name in bot
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
 });
+
+// fork: chat tabs context menu (rename, regenerate title, pin to compact logo, close scopes).
+it("renames, regenerates title, pins to a compact project-logo tab, and runs close actions from the tab context menu", async () => {
+  useChatTabsStore.setState({ ...EMPTY_TABS });
+  const a = threadWithHistory("tab-alpha", 1);
+  const b = threadWithHistory("tab-beta", 1);
+  const c = threadWithHistory("tab-gamma", 1);
+  using _environment = installFakeEnvironment([a, b, c], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${a.id}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  await expect.element(page.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${b.id}`, state: { chatTabNew: true } });
+  await expect.element(page.getByText(`Answer 0 for ${b.id}.`)).toBeVisible();
+  await router.navigate({ to: `/${ENVIRONMENT_ID}/${c.id}`, state: { chatTabNew: true } });
+  await expect.element(page.getByText(`Answer 0 for ${c.id}.`)).toBeVisible();
+
+  const tabNodes = () => Array.from(document.querySelectorAll<HTMLElement>("[data-chat-tab]"));
+  await vi.waitFor(() => expect(tabNodes()).toHaveLength(3));
+
+  const openMenu = async (tab: HTMLElement) => {
+    const rect = tab.getBoundingClientRect();
+    tab.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      }),
+    );
+    await expect.element(page.getByRole("menu")).toBeVisible();
+  };
+
+  // 1. Rename tab B inline from its context menu.
+  await openMenu(tabNodes()[1]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Rename" }));
+  await expect.element(page.getByRole("textbox", { name: "Thread title" })).toBeVisible();
+  await userEvent.keyboard("Renamed Beta{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.metadata.update",
+        threadId: b.id,
+        title: "Renamed Beta",
+      }),
+    ),
+  );
+
+  // 2. Regenerate title for tab B from its context menu.
+  await openMenu(tabNodes()[1]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Regenerate title" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.metadata.update",
+        threadId: b.id,
+        regenerateTitle: true,
+      }),
+    ),
+  );
+
+  // 3. Pin tab B: moves left, shrinks to compact project-logo tab without close button.
+  await openMenu(tabNodes()[1]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Pin tab" }));
+  await vi.waitFor(() => {
+    const first = tabNodes()[0]!;
+    expect(first.hasAttribute("data-chat-tab-pinned")).toBe(true);
+    expect(first.classList.contains("w-7")).toBe(true);
+    expect(first.querySelector("[data-chat-tab-logo]")).not.toBeNull();
+    expect(first.querySelector('button[aria-label="Close tab"]')).toBeNull();
+    expect(first.textContent).not.toContain(b.title);
+    expect(document.querySelector("[data-chat-tab-separator]")).not.toBeNull();
+  });
+
+  // Renaming a pinned tab expands temporarily for the input, then collapses back on Escape.
+  await openMenu(tabNodes()[0]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Rename" }));
+  await expect.element(page.getByRole("textbox", { name: "Thread title" })).toBeVisible();
+  expect(tabNodes()[0]!.classList.contains("w-7")).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(tabNodes()[0]!.classList.contains("w-7")).toBe(true));
+
+  // 4. Close to the left from tab C closes unpinned tab A and spares pinned tab B.
+  await openMenu(tabNodes()[2]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Close to the left" }));
+  await vi.waitFor(() => expect(tabNodes()).toHaveLength(2));
+  expect(tabNodes()[0]!.hasAttribute("data-chat-tab-pinned")).toBe(true);
+
+  // 5. Reopen tab A, then Close others from tab C closes tab A while sparing pinned tab B.
+  await openMenu(tabNodes()[1]!);
+  await userEvent.click(page.getByRole("menuitem", { name: /Reopen closed tab/ }));
+  await vi.waitFor(() => expect(tabNodes()).toHaveLength(3));
+  await openMenu(tabNodes()[1]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Close others" }));
+  await vi.waitFor(() => expect(tabNodes()).toHaveLength(2));
+  expect(tabNodes()[0]!.hasAttribute("data-chat-tab-pinned")).toBe(true);
+
+  // 6. Close all closes remaining unpinned tab C, keeps pinned tab B, and keeps strip visible.
+  await openMenu(tabNodes()[1]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Close all" }));
+  await vi.waitFor(() => expect(tabNodes()).toHaveLength(1));
+  expect(tabNodes()[0]!.hasAttribute("data-chat-tab-pinned")).toBe(true);
+
+  // 7. Reopen closed tab restores tab C, then unpinning tab B and closing all opens a fresh draft.
+  await openMenu(tabNodes()[0]!);
+  await userEvent.click(page.getByRole("menuitem", { name: /Reopen closed tab/ }));
+  await vi.waitFor(() => expect(tabNodes()).toHaveLength(2));
+
+  await openMenu(tabNodes()[0]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Unpin tab" }));
+  await vi.waitFor(() =>
+    expect(tabNodes().every((node) => !node.hasAttribute("data-chat-tab-pinned"))).toBe(true),
+  );
+
+  await openMenu(tabNodes()[0]!);
+  await userEvent.click(page.getByRole("menuitem", { name: "Close all" }));
+  await vi.waitFor(() => {
+    expect(document.querySelector("[data-chat-tab-strip]")).toBeNull();
+    expect(router.state.location.pathname).toMatch(/^\/draft\//);
+  });
+});

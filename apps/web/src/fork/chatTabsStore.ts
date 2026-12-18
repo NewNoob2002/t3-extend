@@ -7,11 +7,13 @@ import {
   EMPTY_TABS,
   cycleTarget,
   followRoute,
+  hasReopenableClosedTab,
   moveTab,
   removeTabs,
   retarget,
   selectTab,
   sanitizeChatTabs,
+  setTabPinned,
   swapTiles,
   takeClosed,
   targetKey,
@@ -47,9 +49,15 @@ interface ChatTabsState extends ChatTabsData {
   readonly requestNewTab: (fromKey: string | null) => () => void;
   readonly retargetTab: (id: string, target: ThreadRouteTarget) => void;
   /** Closes tabs and returns where the route should go, or null when it stays. */
-  readonly close: (ids: readonly string[], remember?: boolean) => ThreadRouteTarget | null;
+  readonly close: (
+    ids: readonly string[],
+    remember?: boolean,
+    preferActive?: string,
+  ) => ThreadRouteTarget | null;
   readonly select: (id: string) => ThreadRouteTarget | null;
   readonly cycle: (step: 1 | -1) => ThreadRouteTarget | null;
+  /** Pins or unpins a tab, moving it into the pinned or unpinned section. */
+  readonly setPinned: (id: string, pinned: boolean) => void;
   /** Drags a tab to `toIndex` in the list; the tabs between shift. The route does not change. */
   readonly moveTab: (id: string, toIndex: number) => void;
   /** Two panes trade places; tiles follow the tab order, so this swaps two tabs. */
@@ -115,8 +123,8 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       };
     },
     retargetTab: (id, target) => commit(retarget(dataOf(get()), id, target)),
-    close: (ids, remember = true) => {
-      const result = removeTabs(dataOf(get()), ids, remember);
+    close: (ids, remember = true, preferActive) => {
+      const result = removeTabs(dataOf(get()), ids, remember, preferActive);
       if (remember && result.data.closed !== get().closed) chatTabClosedAt = Date.now();
       commit(result.data);
       return result.next;
@@ -129,6 +137,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       return tab.target;
     },
     cycle: (step) => cycleTarget(dataOf(get()), step),
+    setPinned: (id, pinned) => commit(setTabPinned(dataOf(get()), id, pinned)),
     moveTab: (id, toIndex) => commit(moveTab(dataOf(get()), id, toIndex)),
     swapTiles: (aId, bId) => commit(swapTiles(dataOf(get()), aId, bId)),
     reopen: () => {
@@ -155,8 +164,6 @@ useClosedViewStore.subscribe((state, previous) => {
 
 /** Whether a reopen should bring back a closed chat tab rather than a closed panel view. */
 export function chatTabReopenPending(): boolean {
-  const { closed, tabs } = useChatTabsStore.getState();
-  const open = new Set(tabs.map((tab) => targetKey(tab.target)));
-  if (!closed.some((target) => !open.has(targetKey(target)))) return false;
+  if (!hasReopenableClosedTab(useChatTabsStore.getState())) return false;
   return useClosedViewStore.getState().entries.length === 0 || chatTabClosedAt > panelViewClosedAt;
 }

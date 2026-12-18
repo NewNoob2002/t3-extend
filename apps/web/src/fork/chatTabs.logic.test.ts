@@ -3,21 +3,27 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadRouteTarget } from "../threadRoutes";
 import {
+  closableTabIds,
   DEFAULT_EDGES,
   EMPTY_TABS,
   followRoute,
+  hasReopenableClosedTab,
   MAX_CHAT_TABS,
   moveTab,
   pickOpensNewTab,
+  pinnedTabCount,
   planRetirement,
   planTiles,
   RETIRE_GRACE_MS,
+  retarget,
   rowsAreAdjustable,
   tileLimits,
   removeTabs,
   sanitizeChatTabs,
+  setTabPinned,
   swapTabs,
   swapTiles,
+  tabStripShouldShow,
   takeClosed,
   visibleTileIds,
   type ChatTabsData,
@@ -326,5 +332,123 @@ describe("persistence", () => {
     });
     expect(broken.edges.columns[4]).toEqual(DEFAULT_EDGES.columns[4]);
     expect(broken.edges.rows[3]).toEqual(DEFAULT_EDGES.rows[3]);
+  });
+
+  it("restores pinned flags and groups pinned tabs to the left", () => {
+    const data = sanitizeChatTabs({
+      tabs: [
+        { id: "t1", target: thread("a"), pinned: false },
+        { id: "t2", target: thread("b"), pinned: true },
+        { id: "t3", target: thread("c") },
+        { id: "t4", target: thread("d"), pinned: true },
+      ],
+      activeId: "t3",
+    });
+    expect(titles(data)).toEqual(["b", "d", "a", "c"]);
+    expect(data.tabs.map((tab) => tab.pinned)).toEqual([true, true, false, false]);
+    expect(data.activeId).toBe("t3");
+  });
+});
+
+describe("pinning and close scopes", () => {
+  const idsOf = (data: ChatTabsData) => data.tabs.map((tab) => tab.id);
+
+  it("moves pinned tabs to the left section and unpinned tabs to the start of the unpinned section", () => {
+    let data = open("a", "b", "c", "d");
+    const [, b, c, d] = idsOf(data) as [string, string, string, string];
+    data = setTabPinned(data, c, true);
+    expect(titles(data)).toEqual(["c", "a", "b", "d"]);
+    expect(pinnedTabCount(data.tabs)).toBe(1);
+    data = setTabPinned(data, d, true);
+    expect(titles(data)).toEqual(["c", "d", "a", "b"]);
+    expect(pinnedTabCount(data.tabs)).toBe(2);
+    data = setTabPinned(data, c, false);
+    expect(titles(data)).toEqual(["d", "c", "a", "b"]);
+    expect(pinnedTabCount(data.tabs)).toBe(1);
+    expect(setTabPinned(data, d, true)).toBe(data);
+    expect(setTabPinned(data, b, false)).toBe(data);
+  });
+
+  it("keeps the tab strip visible for a single pinned tab and hidden for a single unpinned tab", () => {
+    const single = open("a");
+    expect(tabStripShouldShow(single.tabs)).toBe(false);
+    const pinnedSingle = setTabPinned(single, single.tabs[0]!.id, true);
+    expect(tabStripShouldShow(pinnedSingle.tabs)).toBe(true);
+    expect(tabStripShouldShow(open("a", "b").tabs)).toBe(true);
+  });
+
+  it("spares pinned tabs from bulk close scopes while allowing closing a single pinned tab", () => {
+    let data = open("a", "b", "c", "d", "e");
+    const [a, b, c, d, e] = idsOf(data) as [string, string, string, string, string];
+    data = setTabPinned(data, a, true);
+    data = setTabPinned(data, b, true);
+    // Order is now: [a(pinned), b(pinned), c, d, e]
+    expect(closableTabIds(data.tabs, a, "one")).toEqual([a]);
+    expect(closableTabIds(data.tabs, d, "others")).toEqual([c, e]);
+    expect(closableTabIds(data.tabs, d, "left")).toEqual([c]);
+    expect(closableTabIds(data.tabs, d, "right")).toEqual([e]);
+    expect(closableTabIds(data.tabs, a, "left")).toEqual([]);
+    expect(closableTabIds(data.tabs, a, "right")).toEqual([c, d, e]);
+    expect(closableTabIds(data.tabs, c, "left")).toEqual([]);
+    expect(closableTabIds(data.tabs, e, "right")).toEqual([]);
+    expect(closableTabIds(data.tabs, d, "all")).toEqual([c, d, e]);
+    expect(closableTabIds(data.tabs, "missing", "all")).toEqual([]);
+
+    const allPinned = setTabPinned(setTabPinned(open("p1", "p2"), "t1", true), "t2", true);
+    expect(closableTabIds(allPinned.tabs, "t1", "all")).toEqual([]);
+    expect(closableTabIds(allPinned.tabs, "t1", "others")).toEqual([]);
+    expect(closableTabIds(allPinned.tabs, "t1", "one")).toEqual(["t1"]);
+  });
+
+  it("keeps drag reordering and tile swapping within the pinned or unpinned section", () => {
+    let data = open("a", "b", "c", "d");
+    const [a, b, c, d] = idsOf(data) as [string, string, string, string];
+    data = setTabPinned(data, a, true);
+    data = setTabPinned(data, b, true);
+    // Pinned tab cannot move past the pinned section.
+    expect(titles(moveTab(data, a, 3))).toEqual(["b", "a", "c", "d"]);
+    // Unpinned tab cannot move into the pinned section.
+    expect(titles(moveTab(data, d, 0))).toEqual(["a", "b", "d", "c"]);
+    // Cross-section swaps are rejected; same-section swaps succeed.
+    expect(swapTabs(data, a, c)).toBe(data);
+    expect(titles(swapTabs(data, a, b))).toEqual(["b", "a", "c", "d"]);
+    expect(titles(swapTabs(data, c, d))).toEqual(["a", "b", "d", "c"]);
+  });
+
+  it("opens a new tab instead of replacing a pinned tab and never evicts pinned tabs", () => {
+    let data = open("a", "b");
+    const [a] = idsOf(data) as [string, string];
+    data = setTabPinned(data, a, true);
+    data = { ...data, activeId: a };
+    const followed = followRoute(data, thread("c"), false);
+    expect(titles(followed)).toEqual(["a", "b", "c"]);
+    expect(followed.tabs[0]?.pinned).toBe(true);
+
+    // Fill to MAX_CHAT_TABS with the oldest tab pinned; eviction must skip the pinned tab.
+    let full = EMPTY_TABS;
+    for (let i = 0; i < MAX_CHAT_TABS; i += 1) {
+      full = followRoute(full, thread(`c${i}`), true, { now: 1000 + i, isBusy: () => false });
+    }
+    full = setTabPinned(full, full.tabs[0]!.id, true);
+    full = followRoute(full, thread("overflow"), true, { now: 9000, isBusy: () => false });
+    expect(titles(full)).toContain("c0");
+    expect(titles(full)).not.toContain("c1");
+  });
+
+  it("preserves pinned state when a draft promotes to a server thread and reports reopenable closed tabs", () => {
+    const draft: ThreadRouteTarget = { kind: "draft", draftId: "draft-1" as never };
+    let data = followRoute(EMPTY_TABS, draft, true);
+    const draftTabId = data.tabs[0]!.id;
+    data = setTabPinned(data, draftTabId, true);
+    const promoted = retarget(data, draftTabId, thread("promoted"));
+    expect(promoted.tabs[0]?.pinned).toBe(true);
+    expect(promoted.tabs[0]?.target).toEqual(thread("promoted"));
+
+    expect(hasReopenableClosedTab(promoted)).toBe(false);
+    const withSecond = followRoute(promoted, thread("second"), true);
+    const closedSecond = removeTabs(withSecond, [withSecond.tabs[1]!.id], true).data;
+    expect(hasReopenableClosedTab(closedSecond)).toBe(true);
+    const reopened = followRoute(closedSecond, thread("second"), true);
+    expect(hasReopenableClosedTab(reopened)).toBe(false);
   });
 });

@@ -51,6 +51,10 @@ const FEATURES: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/web/src/fork/rightPanelSplitMenu.ts",
     "apps/web/src/fork/RightPanelSplitHost.tsx",
   ],
+  "chat tabs": [
+    "apps/web/src/fork/ChatTabStrip.tsx",
+    "apps/web/src/fork/chatTabContextMenu.logic.ts",
+  ],
   "message bookmarks": ["apps/web/src/fork/bookmarks", "apps/mobile/src/features/bookmarks"],
   "sidebar by project": [
     "apps/web/src/components/sidebar/SidebarViewToggle.tsx",

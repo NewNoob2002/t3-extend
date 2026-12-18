@@ -15,11 +15,36 @@ const go = (
   return target !== null;
 };
 
-/** Closes the current tab and moves to its neighbor. False when it is the only one. */
+/**
+ * Closes `ids` and navigates to the new current tab, or back to the index route (which opens a
+ * fresh draft) when every tab was closed.
+ */
+export function closeChatTabs(
+  router: AnyRouter,
+  ids: readonly string[],
+  options?: { readonly remember?: boolean; readonly preferActive?: string },
+): boolean {
+  if (ids.length === 0) return false;
+  const store = useChatTabsStore.getState();
+  const beforeCount = store.tabs.length;
+  const next = store.close(ids, options?.remember ?? true, options?.preferActive);
+  if (next !== null) {
+    void navigateToTabTarget(router, next);
+    return true;
+  }
+  if (beforeCount > 0 && useChatTabsStore.getState().tabs.length === 0) {
+    void router.navigate({ to: "/", replace: true });
+    return true;
+  }
+  return useChatTabsStore.getState().tabs.length !== beforeCount;
+}
+
+/** Closes the current tab and moves to its neighbor. False when it is pinned or the only one. */
 export function closeCurrentChatTab(router: AnyRouter): boolean {
-  const { activeId, tabs, close } = useChatTabsStore.getState();
-  if (activeId === null || tabs.length < 2) return false;
-  return go(router, close([activeId]));
+  const { activeId, tabs } = useChatTabsStore.getState();
+  const current = tabs.find((tab) => tab.id === activeId);
+  if (current === undefined || current.pinned || tabs.length < 2) return false;
+  return closeChatTabs(router, [current.id]);
 }
 
 export function cycleChatTab(router: AnyRouter, step: 1 | -1): boolean {

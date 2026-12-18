@@ -34,13 +34,7 @@ export function ChatTileStatus(props: { readonly threadRef: ScopedThreadRef }) {
   return status === null ? null : <ThreadStatusLabel status={status} />;
 }
 
-/**
- * A tab's version of the same status: the sidebar row's icon and color (`resolveThreadRowTopStatus`
- * over `resolveThreadListRowStatus`), without words, which are in its tooltip and label. Nothing
- * when idle, so a tab with no status takes no room.
- */
-export function ChatTabStatus(props: { readonly threadRef: ScopedThreadRef }) {
-  const { threadRef } = props;
+function useChatTabTopStatus(threadRef: ScopedThreadRef) {
   const gt = useGT();
   const shell = useQuietThreadShell(threadRef);
   const localLastVisitedAt = useUiStateStore(
@@ -60,7 +54,20 @@ export function ChatTabStatus(props: { readonly threadRef: ScopedThreadRef }) {
     goalActive: shell.goal?.status === "active",
   });
   if (top === null) return null;
-  const pulse = status === "preparing" || status === "working";
+  return {
+    ...top,
+    pulse: status === "preparing" || status === "working",
+  };
+}
+
+/**
+ * A tab's version of the same status: the sidebar row's icon and color (`resolveThreadRowTopStatus`
+ * over `resolveThreadListRowStatus`), without words, which are in its tooltip and label. Nothing
+ * when idle, so a tab with no status takes no room.
+ */
+export function ChatTabStatus(props: { readonly threadRef: ScopedThreadRef }) {
+  const top = useChatTabTopStatus(props.threadRef);
+  if (top === null) return null;
   return (
     <span data-chat-tab-status="" className="flex shrink-0 items-center pl-2">
       <SharedTooltipTrigger
@@ -72,9 +79,26 @@ export function ChatTabStatus(props: { readonly threadRef: ScopedThreadRef }) {
       >
         <TopStatusIcon
           icon={top.icon}
-          className={cn("size-3.5", pulse && "motion-safe:animate-status-pulse")}
+          className={cn("size-3.5", top.pulse && "motion-safe:animate-status-pulse")}
         />
       </SharedTooltipTrigger>
     </span>
+  );
+}
+
+/** Corner dot for a compact pinned tab so active or pending conversations stay noticeable. */
+export function ChatTabStatusDot(props: { readonly threadRef: ScopedThreadRef }) {
+  const top = useChatTabTopStatus(props.threadRef);
+  if (top === null) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-chat-tab-status-dot=""
+      className={cn(
+        "pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-current ring-1 ring-background",
+        top.className,
+        top.pulse && "motion-safe:animate-status-pulse",
+      )}
+    />
   );
 }

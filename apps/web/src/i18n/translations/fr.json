@@ -9242,6 +9242,10 @@
   "a924c0932386a3e3": ["Forfait : ", ["plan"]],
   "0f31682a17c49180": [["used"], " % utilisé"],
   "b7d2b3e87fd73e81": [["remaining"], " % restant"],
+  "381187fd70fbd0d9": "Unpin tab",
+  "902839a3573d25fe": "Pin tab",
+  "641da20a65c0e777": "Reopen closed tab",
+  "4ff3f89d244fdcd5": "Close to the left",
   "fc37d0dc21caa8aa": [
     [
       "count",

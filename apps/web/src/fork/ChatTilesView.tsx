@@ -26,6 +26,7 @@ import { ThreadRouteView } from "../components/ThreadRouteView";
 import { SidebarInset } from "../components/ui/sidebar";
 import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
+import { closeChatTabs } from "./chatTabsActions";
 import { useChatTabDrag } from "./chatTabsDrag";
 import { TranslatedDndContext } from "./TranslatedDndContext";
 import { useTabTitle } from "./ChatTabStrip";
@@ -71,9 +72,20 @@ interface TileDragHandle {
  * updates re-render this empty overlay and not the chat inside the pane. The pane's title row
  * starts the drag through `handle`.
  */
-function TileDragLayer(props: { readonly id: string; readonly handle: Ref<TileDragHandle> }) {
-  const { id } = props;
-  const { setNodeRef: setDragRef, listeners, isDragging } = useDraggable({ id });
+function TileDragLayer(props: {
+  readonly id: string;
+  readonly pinned: boolean;
+  readonly handle: Ref<TileDragHandle>;
+}) {
+  const { id, pinned } = props;
+  const {
+    setNodeRef: setDragRef,
+    listeners,
+    isDragging,
+  } = useDraggable({
+    id,
+    data: { pinned },
+  });
   const { setNodeRef: setDropRef, isOver, active } = useDroppable({ id });
   useImperativeHandle(
     props.handle,
@@ -84,7 +96,8 @@ function TileDragLayer(props: { readonly id: string; readonly handle: Ref<TileDr
     setDragRef(node);
     setDropRef(node);
   };
-  const target = isOver && active !== null && active.id !== id;
+  const sameSection = active?.data.current?.pinned === pinned;
+  const target = isOver && active !== null && active.id !== id && sameSection;
   return (
     <div
       ref={setRefs}
@@ -156,8 +169,7 @@ function TilePane(props: {
   };
   const restore = () => useChatTabsStore.getState().setTiled(false);
   const close = () => {
-    const next = useChatTabsStore.getState().close([tab.id]);
-    if (next !== null) void navigateToTabTarget(router, next);
+    closeChatTabs(router, [tab.id]);
   };
 
   return (
@@ -178,7 +190,7 @@ function TilePane(props: {
           />
         </ComposerHandleContext>
       </ChatTabsPaneContext>
-      <TileDragLayer id={tab.id} handle={dragHandle} />
+      <TileDragLayer id={tab.id} pinned={tab.pinned} handle={dragHandle} />
       {active ? (
         <span
           aria-hidden
