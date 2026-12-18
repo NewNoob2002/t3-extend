@@ -73,6 +73,24 @@ describe("resolveFleetTargetVersion", () => {
 });
 
 describe("collectServerUpdateTargets", () => {
+  // fork: releases between upstream syncs share the same X.Y.Z.
+  it("offers the newer fork release only to machines behind on the same upstream version", () => {
+    const { targets, skipped } = collectServerUpdateTargets(
+      [
+        machine("desktop", "0.1.16-1.14", "desktop-managed"),
+        machine("service", "0.1.16-1.9", "boot-service"),
+        machine("current", "0.1.16-1.16", "desktop-managed"),
+        machine("ahead", "0.1.16-1.17", "desktop-managed"),
+      ],
+      "0.1.16-1.16",
+    );
+    expect(targets.map((target) => [target.serverLabel, target.targetVersion])).toEqual([
+      ["desktop", "0.1.16-1.16"],
+      ["service", "0.1.16-1.16"],
+    ]);
+    expect(skipped).toEqual([]);
+  });
+
   it("updates remote servers that can move to the target and names every skipped one", () => {
     const { targets, skipped } = collectServerUpdateTargets(
       [
