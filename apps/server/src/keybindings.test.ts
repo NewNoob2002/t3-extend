@@ -148,6 +148,29 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  // fork: the old usage tab shipped as a persisted shortcut in local builds.
+  it.effect("keeps custom bindings and backfills defaults after the usage tab is removed", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const custom = { key: "mod+shift+y", command: "terminal.toggle" };
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([{ key: "i", command: "usage.insights", when: "usagePageOpen" }, custom]),
+      );
+
+      const keybindings = yield* Keybindings.Keybindings;
+      assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const saved = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepEqual(
+        saved.filter((rule) => rule.command === "terminal.toggle"),
+        [custom],
+      );
+      assert.isTrue(saved.some((rule) => rule.command === "usage.limits"));
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("ignores invalid entries in runtime and reports them as issues", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

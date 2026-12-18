@@ -359,6 +359,8 @@ const make = Effect.gen(function* () {
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
     for (const [index, entry] of decodedEntries.value.entries()) {
+      // fork: trial builds persisted this retired default. It must not block startup sync.
+      if (Predicate.hasProperty(entry, "command") && entry.command === "usage.insights") continue;
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
