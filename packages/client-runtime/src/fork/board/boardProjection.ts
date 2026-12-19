@@ -7,7 +7,9 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
+import { threadKey } from "../../state/entities.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "../../state/models.ts";
+import { movedThreadCopyKeys } from "../../state/threadShell.ts";
 
 export type BoardLaneId = "idea" | "todo" | "doing" | "needs";
 
@@ -34,6 +36,7 @@ export interface BoardProjectInfo {
   readonly projectKey: string;
   readonly label: string;
   readonly memberKeys: ReadonlySet<string>;
+  readonly projectIds?: ReadonlySet<string> | undefined;
 }
 
 export interface BoardLinkedThreadView {
@@ -155,6 +158,11 @@ function formatShortModelName(model: string | null | undefined): string | null {
   return tail.length > 26 ? `${tail.slice(0, 25)}…` : tail;
 }
 
+function compareIsoDesc(left: string, right: string): number {
+  if (left === right) return 0;
+  return left > right ? -1 : 1;
+}
+
 function isOrdinaryThreadEligible(
   thread: EnvironmentThreadShell,
   excludedBotProjects: ReadonlySet<string> | undefined,
@@ -266,10 +274,22 @@ function deriveRunStatus(
   linkedThreads: ReadonlyArray<BoardLinkedThreadView>,
   blockers: ReadonlyArray<BoardBlocker>,
 ): BoardCardRunStatus {
-  if (blockers.some((blocker) => blocker.kind === "approval" || blocker.kind === "subagent")) {
+  if (
+    blockers.some(
+      (blocker) =>
+        blocker.kind === "approval" ||
+        (blocker.kind === "subagent" && blocker.reason !== "user_input"),
+    )
+  ) {
     return "needs_approval";
   }
-  if (blockers.some((blocker) => blocker.kind === "user_input")) {
+  if (
+    blockers.some(
+      (blocker) =>
+        blocker.kind === "user_input" ||
+        (blocker.kind === "subagent" && blocker.reason === "user_input"),
+    )
+  ) {
     return "needs_input";
   }
   if (blockers.some((blocker) => blocker.kind === "manual")) {
@@ -318,6 +338,70 @@ function emptyLanes(): Record<BoardLaneId, Array<BoardCard>> {
   };
 }
 
+export interface CountBoardNeedsYouInput {
+  readonly tasks: ReadonlyArray<ForkBoardTask>;
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly excludedBotProjects?: ReadonlySet<string> | undefined;
+  readonly includeOrdinaryThreads: boolean;
+}
+
+/** Lightweight unfiltered Needs You count for persistent navigation badges. */
+export function countBoardNeedsYou(input: CountBoardNeedsYouInput): number {
+  const threadByKey = new Map<string, EnvironmentThreadShell>();
+  for (const thread of input.threads) {
+    if (thread.deletedAt === null) {
+      threadByKey.set(boardThreadKey(thread.environmentId, thread.id), thread);
+    }
+  }
+
+  const activeLinkedThreadKeys = new Set<string>();
+  let count = 0;
+
+  for (const task of input.tasks) {
+    if (task.stage === "archived") continue;
+    let taskNeedsYou = task.manualNeedsYou;
+    for (const link of task.links) {
+      const key = boardThreadKey(link.environmentId, link.threadId);
+      activeLinkedThreadKeys.add(key);
+      if (taskNeedsYou) continue;
+      const thread = threadByKey.get(key);
+      if (
+        thread !== undefined &&
+        (thread.hasPendingApprovals ||
+          thread.hasPendingUserInput ||
+          thread.pendingSubagentRequest != null)
+      ) {
+        taskNeedsYou = true;
+      }
+    }
+    if (taskNeedsYou) count += 1;
+  }
+
+  if (input.includeOrdinaryThreads) {
+    const movedCopies = movedThreadCopyKeys(input.threads);
+    for (const thread of input.threads) {
+      if (
+        !thread.hasPendingApprovals &&
+        !thread.hasPendingUserInput &&
+        thread.pendingSubagentRequest == null
+      ) {
+        continue;
+      }
+      const key = boardThreadKey(thread.environmentId, thread.id);
+      if (activeLinkedThreadKeys.has(key)) continue;
+      if (
+        movedCopies.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id }))
+      ) {
+        continue;
+      }
+      if (!isOrdinaryThreadEligible(thread, input.excludedBotProjects)) continue;
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
 export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
   const envById = new Map<EnvironmentId, BoardEnvironmentInfo>();
   for (const env of input.environments) {
@@ -326,10 +410,18 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
 
   const projectByMemberKey = new Map<string, BoardProjectInfo>();
   const projectByKey = new Map<string, BoardProjectInfo>();
+  const projectByRawId = new Map<string, BoardProjectInfo>();
   for (const project of input.projects) {
     projectByKey.set(project.projectKey, project);
     for (const memberKey of project.memberKeys) {
       projectByMemberKey.set(memberKey, project);
+    }
+    if (project.projectIds !== undefined) {
+      for (const rawId of project.projectIds) {
+        if (!projectByRawId.has(rawId)) {
+          projectByRawId.set(rawId, project);
+        }
+      }
     }
   }
 
@@ -345,14 +437,20 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
   const archivedCards: Array<BoardCard> = [];
 
   for (const task of input.tasks) {
+    const isArchived = task.stage === "archived";
     const linkedThreads = task.links.map((link) => {
       const key = boardThreadKey(link.environmentId, link.threadId);
-      linkedThreadKeys.add(key);
+      if (!isArchived) {
+        linkedThreadKeys.add(key);
+      }
       return buildLinkedThreadView(link, threadByKey.get(key) ?? null, envById);
     });
 
     const primaryLinked =
-      linkedThreads.find((entry) => entry.hasPendingApprovals || entry.hasPendingUserInput) ??
+      linkedThreads.find(
+        (entry) =>
+          entry.hasPendingApprovals || entry.hasPendingUserInput || entry.hasPendingSubagentRequest,
+      ) ??
       linkedThreads.find((entry) => entry.isWorking) ??
       linkedThreads[0] ??
       null;
@@ -370,17 +468,19 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     });
 
     const matchedProject =
-      (task.projectKey !== null ? projectByKey.get(task.projectKey) : undefined) ??
+      (task.projectKey !== null
+        ? (projectByKey.get(task.projectKey) ?? projectByRawId.get(task.projectKey))
+        : undefined) ??
       (primaryLinked?.thread
         ? projectByMemberKey.get(
             boardProjectMemberKey(primaryLinked.environmentId, primaryLinked.thread.projectId),
           )
         : undefined);
 
-    const projectKey = task.projectKey ?? matchedProject?.projectKey ?? null;
+    const projectKey = matchedProject?.projectKey ?? task.projectKey ?? null;
     const projectLabel = task.projectLabel ?? matchedProject?.label ?? null;
 
-    if (task.stage === "archived") {
+    if (isArchived) {
       archivedCards.push({
         key: task.id,
         kind: "task",
@@ -412,10 +512,12 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     const underlyingStage: ForkBoardActiveStage = task.stage;
     const lane: BoardLaneId = blockers.length > 0 ? "needs" : underlyingStage;
     const runStatus = deriveRunStatus(linkedThreads, blockers);
-    const latestUpdate = [task.updatedAt, ...linkedThreads.map((entry) => entry.updatedAt ?? "")]
-      .filter(Boolean)
-      .sort()
-      .at(-1)!;
+    let latestUpdate = task.updatedAt;
+    for (const entry of linkedThreads) {
+      if (entry.updatedAt !== null && entry.updatedAt > latestUpdate) {
+        latestUpdate = entry.updatedAt;
+      }
+    }
 
     allActiveCards.push({
       key: task.id,
@@ -444,9 +546,15 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
   }
 
   if (input.filters.includeOrdinaryThreads) {
+    const movedCopies = movedThreadCopyKeys(input.threads);
     for (const thread of input.threads) {
       const key = boardThreadKey(thread.environmentId, thread.id);
       if (linkedThreadKeys.has(key)) continue;
+      if (
+        movedCopies.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id }))
+      ) {
+        continue;
+      }
       if (!isOrdinaryThreadEligible(thread, input.excludedBotProjects)) continue;
 
       const syntheticLink: ForkBoardTaskLink = {
@@ -513,13 +621,13 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
   const filteredActive = allActiveCards.filter((card) => matchesFilters(card, input.filters));
   const filteredArchived = archivedCards
     .filter((card) => matchesFilters(card, input.filters))
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    .sort((left, right) => compareIsoDesc(left.updatedAt, right.updatedAt));
 
   const lanes = emptyLanes();
   for (const card of filteredActive) {
     lanes[card.lane].push(card);
   }
-  lanes.needs.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  lanes.needs.sort((left, right) => compareIsoDesc(left.updatedAt, right.updatedAt));
 
   const groupsMap = new Map<
     string,

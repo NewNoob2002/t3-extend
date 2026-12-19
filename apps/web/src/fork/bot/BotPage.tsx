@@ -31,24 +31,30 @@ import { SidebarInset } from "../../components/ui/sidebar";
 import { toastManager } from "../../components/ui/toast";
 import { isElectron } from "../../env";
 import { useT } from "../../hooks/useT";
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   forkBoardCommands,
   refreshForkBotState,
+  useBoardEnvironments,
+  useBoardNeedsYouCount,
   useBoardUiStore,
+  useCanOperateBoard,
   useForkBotState,
-  useProjectedBoard,
+  useMasterBoardEnvironmentId,
 } from "../board/boardStore";
 import { BotSettingsDialog } from "./BotSettingsDialog";
 
 export function BotPage() {
   const t = useT();
   const navigate = useNavigate();
-  const { masterEnvironmentId, environments, projection, canOperate } = useProjectedBoard();
+  const masterEnvironmentId = useMasterBoardEnvironmentId();
+  const environments = useBoardEnvironments();
+  const canOperate = useCanOperateBoard();
+  const needsYouCount = useBoardNeedsYouCount();
   const { state: botState } = useForkBotState(masterEnvironmentId);
   const setMasterEnvironmentId = useBoardUiStore((state) => state.setMasterEnvironmentId);
-  const allThreads = useThreadShells();
+  const allThreads = useQuietThreadShells();
 
   const newTopic = useAtomCommand(forkBoardCommands.newBotTopic, { reportFailure: false });
   const [selectedTopicId, setSelectedTopicId] = useState<ThreadId | null>(null);
@@ -68,15 +74,18 @@ export function BotPage() {
       : (environments.find((env) => env.environmentId === masterEnvironmentId) ?? null);
   const onlineCount = environments.filter((env) => env.connected).length;
 
-  const recentTopicOptions = recentThreadIds.map((threadId) => {
-    const shell = allThreads.find(
-      (entry) => entry.environmentId === masterEnvironmentId && entry.id === threadId,
-    );
-    return {
-      threadId,
-      title: shell?.title ?? threadId,
-    };
-  });
+  const titleByThreadId = new Map<ThreadId, string>();
+  if (masterEnvironmentId !== null) {
+    for (const thread of allThreads) {
+      if (thread.environmentId === masterEnvironmentId) {
+        titleByThreadId.set(thread.id, thread.title);
+      }
+    }
+  }
+  const recentTopicOptions = recentThreadIds.map((threadId) => ({
+    threadId,
+    title: titleByThreadId.get(threadId) ?? threadId,
+  }));
 
   const handleNewTopic = async () => {
     if (masterEnvironmentId === null || !canOperate || startingTopic) return;
@@ -191,7 +200,7 @@ export function BotPage() {
             label={t("Project board")}
           >
             <KanbanIcon className="size-4" />
-            {projection.needsYouCount > 0 ? (
+            {needsYouCount > 0 ? (
               <span
                 aria-hidden
                 className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning"
@@ -218,13 +227,15 @@ export function BotPage() {
         </div>
       </WorkspacePageHeader>
 
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden [contain:layout]">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {masterEnvironmentId !== null && activeThreadId !== null ? (
           <ChatView
             key={`${masterEnvironmentId}:${activeThreadId}`}
             environmentId={masterEnvironmentId}
             threadId={activeThreadId}
             routeKind="server"
+            reserveTitleBarControlInset={false}
+            suppressHeader
           />
         ) : (
           <Empty className="flex-1">

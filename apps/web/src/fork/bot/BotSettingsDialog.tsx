@@ -144,11 +144,21 @@ export function BotSettingsDialog({
 
   const selectedMasterHostLabel =
     environments.find((env) => env.environmentId === masterEnvironmentId)?.label ?? "";
+  const knownModelOption =
+    modelKey === DEFAULT_MODEL_OPTION
+      ? null
+      : (modelOptions.find((option) => option.key === modelKey) ?? null);
+  const preservedModelOption =
+    modelKey !== DEFAULT_MODEL_OPTION && knownModelOption === null
+      ? {
+          key: modelKey,
+          label: modelKey.includes("::") ? modelKey.replace("::", " · ") : modelKey,
+        }
+      : null;
   const selectedModelLabel =
     modelKey === DEFAULT_MODEL_OPTION
       ? t("Use host default model")
-      : (modelOptions.find((option) => option.key === modelKey)?.label ??
-        t("Use host default model"));
+      : (knownModelOption?.label ?? preservedModelOption?.label ?? t("Use host default model"));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -204,6 +214,11 @@ export function BotSettingsDialog({
                     <SelectItem value={DEFAULT_MODEL_OPTION}>
                       {t("Use host default model")}
                     </SelectItem>
+                    {preservedModelOption !== null ? (
+                      <SelectItem value={preservedModelOption.key}>
+                        {preservedModelOption.label}
+                      </SelectItem>
+                    ) : null}
                     {modelOptions.map((option) => (
                       <SelectItem key={option.key} value={option.key}>
                         {option.label}

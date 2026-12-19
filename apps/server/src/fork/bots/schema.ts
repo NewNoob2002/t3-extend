@@ -83,11 +83,19 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
     created_at TEXT NOT NULL
   )`;
 
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_events_task_id
+    ON fork_board_events (task_id)`;
+
   yield* sql`CREATE TABLE IF NOT EXISTS fork_board_counters (
     prefix TEXT PRIMARY KEY,
     next_seq INTEGER NOT NULL
   )`;
 });
+
+export function slugifyBotId(botId: string): string {
+  const cleaned = botId.replace(/^bot:/u, "").replace(/[^a-zA-Z0-9_-]+/gu, "-");
+  return cleaned.length > 0 ? cleaned : "primary";
+}
 
 export function deriveProjectCodePrefix(
   projectLabel: string | null | undefined,

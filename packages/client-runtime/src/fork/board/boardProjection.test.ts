@@ -11,6 +11,7 @@ import {
 import type { EnvironmentThreadShell } from "../../state/models.ts";
 import {
   boardProjectMemberKey,
+  countBoardNeedsYou,
   projectBoard,
   shortenEnvironmentLabel,
   type BoardEnvironmentInfo,
@@ -276,4 +277,129 @@ it("floats only real human blockers to Needs You and keeps CI/background waits i
     },
   });
   expect(withoutOrdinary.lanes.doing.map((card) => card.code)).toEqual(["T3-2"]);
+});
+
+it("handles subagent user_input, departed handoff copies, archived thread revival, MCP projectId matching, and unfiltered badge count", () => {
+  const tSubInput = ThreadId.make("t-sub-input");
+  const tDeparted = ThreadId.make("t-departed");
+  const tContinued = ThreadId.make("t-continued");
+  const tArchivedRevived = ThreadId.make("t-archived-revived");
+
+  const projectsWithRawIds: ReadonlyArray<BoardProjectInfo> = [
+    {
+      projectKey: "logical:t3-extend",
+      label: "t3-extend",
+      memberKeys: new Set([
+        boardProjectMemberKey(envMini, projA),
+        boardProjectMemberKey(envMbp, projA),
+      ]),
+      projectIds: new Set([projA]),
+    },
+  ];
+
+  const tasks: ReadonlyArray<ForkBoardTask> = [
+    makeTask({
+      id: "task-sub",
+      code: "T3-10",
+      title: "Subagent question",
+      stage: "doing",
+      // Raw Project.id passed by MCP should normalize to logical:t3-extend without creating a duplicate option.
+      projectKey: projA,
+      projectLabel: null,
+      links: [
+        {
+          taskId: "task-sub",
+          environmentId: envMini,
+          threadId: tSubInput,
+          role: "primary",
+          createdAt: "2026-12-19T10:00:00.000Z",
+        },
+      ],
+    }),
+    makeTask({
+      id: "task-arch",
+      code: "T3-11",
+      title: "Archived with active thread",
+      stage: "archived",
+      archivedAt: "2026-12-19T09:00:00.000Z",
+      links: [
+        {
+          taskId: "task-arch",
+          environmentId: envMbp,
+          threadId: tArchivedRevived,
+          role: "primary",
+          createdAt: "2026-12-19T08:00:00.000Z",
+        },
+      ],
+    }),
+  ];
+
+  const threads: ReadonlyArray<EnvironmentThreadShell> = [
+    makeThread({
+      id: tSubInput,
+      environmentId: envMini,
+      title: "Subagent asks user",
+      pendingSubagentRequest: "user_input",
+    }),
+    makeThread({
+      id: tDeparted,
+      environmentId: envMini,
+      title: "Moved chat",
+      hasPendingApprovals: true,
+      handoff: {
+        state: "departed",
+        handoffId: "ho-1",
+        environmentId: envMbp,
+        label: "MacBook Pro",
+        threadId: tContinued,
+      },
+    }),
+    makeThread({
+      id: tContinued,
+      environmentId: envMbp,
+      title: "Moved chat",
+      hasPendingApprovals: true,
+    }),
+    makeThread({
+      id: tArchivedRevived,
+      environmentId: envMbp,
+      title: "Revived thread",
+      hasPendingApprovals: true,
+    }),
+  ];
+
+  const projected = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects: projectsWithRawIds,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+    },
+  });
+
+  // Subagent user_input is classified as needs_input, not needs_approval.
+  const subCard = projected.lanes.needs.find((card) => card.code === "T3-10")!;
+  expect(subCard.runStatus).toBe("needs_input");
+  expect(subCard.projectKey).toBe("logical:t3-extend");
+  expect(subCard.projectLabel).toBe("t3-extend");
+  expect(projected.projectOptions).toHaveLength(1);
+
+  // Departed handoff copy is deduplicated; revived thread from archived task stays visible in Needs You.
+  expect(projected.lanes.needs).toHaveLength(3);
+  expect(projected.lanes.needs.some((card) => card.ordinaryThread?.id === tDeparted)).toBe(false);
+  expect(projected.lanes.needs.some((card) => card.ordinaryThread?.id === tContinued)).toBe(true);
+  expect(projected.lanes.needs.some((card) => card.ordinaryThread?.id === tArchivedRevived)).toBe(
+    true,
+  );
+
+  // Unfiltered global badge count matches even when UI search/project filters would hide everything.
+  const globalCount = countBoardNeedsYou({
+    tasks,
+    threads,
+    includeOrdinaryThreads: true,
+  });
+  expect(globalCount).toBe(3);
 });

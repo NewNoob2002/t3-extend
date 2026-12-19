@@ -7,11 +7,12 @@ import {
   type CommandPaletteActionItem,
 } from "../../components/CommandPalette.logic";
 import { useT } from "../../hooks/useT";
-import { useBoardUiStore } from "./boardStore";
+import { useBoardUiStore, useCanOperateBoard } from "./boardStore";
 
 export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
   const t = useT();
   const navigate = useNavigate();
+  const canOperate = useCanOperateBoard();
 
   return [
     {
@@ -34,16 +35,20 @@ export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
         await navigate({ to: "/board" });
       },
     },
-    {
-      kind: "action",
-      value: "action:fork:create-board-task",
-      title: t("Create Board Task"),
-      searchTerms: ["task", "board", "kanban", "new", "新建任务", "看板"],
-      icon: <PlusIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({ to: "/board" });
-        useBoardUiStore.getState().openCreateDialog("idea");
-      },
-    },
+    ...(canOperate
+      ? [
+          {
+            kind: "action" as const,
+            value: "action:fork:create-board-task",
+            title: t("Create Board Task"),
+            searchTerms: ["task", "board", "kanban", "new", "新建任务", "看板"],
+            icon: <PlusIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              await navigate({ to: "/board" });
+              useBoardUiStore.getState().openCreateDialog("idea");
+            },
+          },
+        ]
+      : []),
   ];
 }

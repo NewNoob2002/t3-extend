@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { FORK_BOT_PROJECT_ID_PREFIX, type EnvironmentId } from "@t3tools/contracts"; // fork: hide bot workspace project from business sidebar
 
 import { orderItemsByPreferredIds, sortSidebarV2ProjectGroups } from "../components/Sidebar.logic";
 import {
@@ -13,7 +13,10 @@ import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore"
 import { useClientSettings } from "./useSettings";
 
 export function useSidebarProjectGroups(environmentId: EnvironmentId | null = null) {
-  const allProjects = useProjects();
+  // fork: Master Bot has its own top nav entry; keep its isolated coordinator workspace out of the business-project list.
+  const allProjects = useProjects().filter(
+    (project) => !project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX),
+  );
   const projects =
     environmentId === null
       ? allProjects

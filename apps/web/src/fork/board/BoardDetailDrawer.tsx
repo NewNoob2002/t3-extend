@@ -9,7 +9,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  clampManagedRuntimeMode,
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
   type EnvironmentId,
   type ForkBoardAcceptanceItem,
@@ -31,6 +33,7 @@ import {
 import { useState } from "react";
 
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
+import { resolveCompatibleRuntimeMode } from "../../components/chat/runtimeModeConfig";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
@@ -51,18 +54,38 @@ import {
 import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
-import { useProjects } from "../../state/entities";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useProjects, useServerConfigs } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BoardInlinePendingActions } from "./BoardInlinePendingActions";
 import { forkBoardCommands, refreshForkBotState } from "./boardStore";
 
 const NONE_OPTION = "__none__";
+const MAX_BOT_TOPIC_TITLE_LEN = 200;
+const MAX_BOT_INITIAL_MESSAGE_LEN = 20_000;
 let clientIdCounter = 0;
 
 function nextClientId(prefix: string): string {
   clientIdCounter += 1;
   return `${prefix}:${Date.now().toString(36)}-${clientIdCounter}`;
+}
+
+function truncateText(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  return `${value.slice(0, Math.max(0, maxLength - 1))}…`;
+}
+
+function toastCommandFailure(
+  result: { readonly _tag: "Success" } | { readonly _tag: "Failure"; readonly cause: unknown },
+): void {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result as never)) return;
+  const failure = squashAtomCommandFailure(result as never);
+  toastManager.add({
+    type: "error",
+    title: failure instanceof Error ? failure.message : String(failure),
+  });
 }
 
 interface BoardDetailDrawerProps {
@@ -90,6 +113,7 @@ export function BoardDetailDrawer({
 }: BoardDetailDrawerProps) {
   const t = useT();
   const rawProjects = useProjects();
+  const serverConfigs = useServerConfigs();
   const providersByEnv = useEnvironmentProviders();
 
   const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
@@ -106,9 +130,12 @@ export function BoardDetailDrawer({
   const newBotTopic = useAtomCommand(forkBoardCommands.newBotTopic, { reportFailure: false });
 
   const task = card?.task ?? null;
-  const syncSignature = task ? `${task.id}:${task.updatedAt}` : (card?.key ?? "__closed__");
+  const loadedCardKey = task?.id ?? card?.key ?? "__closed__";
+  const loadedTaskUpdatedAt = task?.updatedAt ?? "";
 
-  const [syncedSig, setSyncedSig] = useState(syncSignature);
+  const [syncedCardKey, setSyncedCardKey] = useState(loadedCardKey);
+  const [syncedTaskUpdatedAt, setSyncedTaskUpdatedAt] = useState(loadedTaskUpdatedAt);
+  const [formDirty, setFormDirty] = useState(false);
   const [title, setTitle] = useState(task?.title ?? card?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? card?.description ?? "");
   const [stage, setStage] = useState<ForkBoardActiveStage>(
@@ -137,8 +164,10 @@ export function BoardDetailDrawer({
   const [dispatchPrompt, setDispatchPrompt] = useState("");
   const [dispatching, setDispatching] = useState(false);
 
-  if (syncSignature !== syncedSig) {
-    setSyncedSig(syncSignature);
+  if (loadedCardKey !== syncedCardKey) {
+    setSyncedCardKey(loadedCardKey);
+    setSyncedTaskUpdatedAt(loadedTaskUpdatedAt);
+    setFormDirty(false);
     setTitle(task?.title ?? card?.title ?? "");
     setDescription(task?.description ?? card?.description ?? "");
     setStage(task && task.stage !== "archived" ? task.stage : "doing");
@@ -160,10 +189,26 @@ export function BoardDetailDrawer({
     );
     setDispatchProjectId(NONE_OPTION);
     setDispatchPrompt("");
+  } else if (loadedTaskUpdatedAt !== syncedTaskUpdatedAt) {
+    setSyncedTaskUpdatedAt(loadedTaskUpdatedAt);
+    if (!formDirty && task !== null) {
+      setTitle(task.title);
+      setDescription(task.description);
+      setStage(task.stage !== "archived" ? task.stage : "doing");
+      setPriority(task.priority);
+      setProjectKey(task.projectKey ?? NONE_OPTION);
+      setPreferredEnvId(task.preferredEnvironmentId ?? NONE_OPTION);
+      setRawInput(task.rawInput);
+      setConfirmedScope(task.confirmedScope);
+      setConstraints(task.constraints);
+      setAcceptance(task.acceptance);
+      setManualReasonDraft(task.manualNeedsYouReason ?? "");
+    }
   }
 
   const pendingActionThreads = (card?.linkedThreads ?? []).filter(
-    (entry) => entry.hasPendingApprovals || entry.hasPendingUserInput,
+    (entry) =>
+      entry.hasPendingApprovals || entry.hasPendingUserInput || entry.hasPendingSubagentRequest,
   );
 
   const projectsOnDispatchHost =
@@ -176,10 +221,19 @@ export function BoardDetailDrawer({
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
     setSaving(true);
-    const chosenProject =
-      projectKey === NONE_OPTION
-        ? null
-        : (projects.find((entry) => entry.projectKey === projectKey) ?? null);
+    let nextProjectKey: string | null = null;
+    let nextProjectLabel: string | null = null;
+    if (projectKey !== NONE_OPTION) {
+      const chosenProject = projects.find((entry) => entry.projectKey === projectKey) ?? null;
+      if (chosenProject !== null) {
+        nextProjectKey = chosenProject.projectKey;
+        nextProjectLabel = chosenProject.label;
+      } else {
+        // Preserve unknown/offline or MCP-assigned project identifiers instead of wiping them to null.
+        nextProjectKey = projectKey;
+        nextProjectLabel = task.projectKey === projectKey ? task.projectLabel : projectKey;
+      }
+    }
     const chosenEnv = preferredEnvId === NONE_OPTION ? null : (preferredEnvId as EnvironmentId);
 
     const updateResult = await updateTask({
@@ -189,8 +243,8 @@ export function BoardDetailDrawer({
         title: trimmedTitle,
         description: description.trim(),
         priority,
-        projectKey: chosenProject?.projectKey ?? null,
-        projectLabel: chosenProject?.label ?? null,
+        projectKey: nextProjectKey,
+        projectLabel: nextProjectLabel,
         preferredEnvironmentId: chosenEnv,
         rawInput,
         confirmedScope,
@@ -198,22 +252,25 @@ export function BoardDetailDrawer({
         acceptance: overrideAcceptance ?? acceptance,
       },
     });
-    if (updateResult._tag === "Success" && task.stage !== stage) {
-      await moveStage({
+    if (updateResult._tag !== "Success") {
+      setSaving(false);
+      toastCommandFailure(updateResult);
+      return;
+    }
+    if (task.stage !== stage) {
+      const stageResult = await moveStage({
         environmentId: masterEnvironmentId,
         input: { taskId: task.id, stage },
       });
+      if (stageResult._tag !== "Success") {
+        setSaving(false);
+        toastCommandFailure(stageResult);
+        return;
+      }
     }
+    setFormDirty(false);
     setSaving(false);
-    if (updateResult._tag === "Success") {
-      toastManager.add({ type: "success", title: t("Saved") });
-    } else if (!isAtomCommandInterrupted(updateResult)) {
-      const failure = squashAtomCommandFailure(updateResult);
-      toastManager.add({
-        type: "error",
-        title: failure instanceof Error ? failure.message : String(failure),
-      });
-    }
+    toastManager.add({ type: "success", title: t("Saved") });
   };
 
   const handleToggleAcceptance = (itemId: string, done: boolean) => {
@@ -243,7 +300,7 @@ export function BoardDetailDrawer({
   const handleToggleManualNeedsYou = async () => {
     if (!task || masterEnvironmentId === null || !canOperate) return;
     const nextFlag = !task.manualNeedsYou;
-    await setManualNeedsYou({
+    const result = await setManualNeedsYou({
       environmentId: masterEnvironmentId,
       input: {
         taskId: task.id,
@@ -251,6 +308,9 @@ export function BoardDetailDrawer({
         reason: nextFlag ? manualReasonDraft.trim() || null : null,
       },
     });
+    if (result._tag !== "Success") {
+      toastCommandFailure(result);
+    }
   };
 
   const handleArchive = async () => {
@@ -262,6 +322,8 @@ export function BoardDetailDrawer({
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task archived") });
       onClose();
+    } else {
+      toastCommandFailure(result);
     }
   };
 
@@ -274,6 +336,8 @@ export function BoardDetailDrawer({
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task deleted") });
       onClose();
+    } else {
+      toastCommandFailure(result);
     }
   };
 
@@ -302,15 +366,20 @@ export function BoardDetailDrawer({
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task promoted to board") });
       onPromoted(result.value.id);
+    } else {
+      toastCommandFailure(result);
     }
   };
 
   const handleUnlink = async (envId: EnvironmentId, threadId: ThreadId) => {
     if (!task || masterEnvironmentId === null || !canOperate) return;
-    await unlinkThread({
+    const result = await unlinkThread({
       environmentId: masterEnvironmentId,
       input: { taskId: task.id, environmentId: envId, threadId },
     });
+    if (result._tag !== "Success") {
+      toastCommandFailure(result);
+    }
   };
 
   const handleSendToMasterBot = async () => {
@@ -330,20 +399,16 @@ export function BoardDetailDrawer({
     const result = await newBotTopic({
       environmentId: masterEnvironmentId,
       input: {
-        title: `${task.code} ${task.title}`,
-        initialMessage: specLines.join("\n\n"),
+        title: truncateText(`${task.code} ${task.title}`, MAX_BOT_TOPIC_TITLE_LEN),
+        initialMessage: truncateText(specLines.join("\n\n"), MAX_BOT_INITIAL_MESSAGE_LEN),
       },
     });
     if (result._tag === "Success") {
       refreshForkBotState(masterEnvironmentId);
       onClose();
       onOpenMasterBot();
-    } else if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title: failure instanceof Error ? failure.message : String(failure),
-      });
+    } else {
+      toastCommandFailure(result);
     }
   };
 
@@ -363,7 +428,24 @@ export function BoardDetailDrawer({
       (availableProvider
         ? { instanceId: availableProvider.instanceId, model: availableProvider.models[0]!.slug }
         : null);
-    if (!defaultModel) return;
+    if (!defaultModel) {
+      toastManager.add({ type: "error", title: t("No available model on this host.") });
+      return;
+    }
+
+    const selectedProvider =
+      hostProviders.find((p) => p.instanceId === defaultModel.instanceId) ?? availableProvider;
+    const targetSettings =
+      appAtomRegistry.get(serverEnvironment.settingsValueAtom(targetEnvId)) ??
+      DEFAULT_SERVER_SETTINGS;
+    const { modes: compatibleModes, mode: compatibleMode } = resolveCompatibleRuntimeMode(
+      targetSettings.defaultRuntimeMode,
+      selectedProvider?.supportedRuntimeModes,
+    );
+    const targetManagedPolicy = serverConfigs.get(targetEnvId)?.managedPolicy;
+    const runtimeMode =
+      clampManagedRuntimeMode(targetManagedPolicy, compatibleMode, compatibleModes) ??
+      "approval-required";
 
     setDispatching(true);
     const promptBody =
@@ -385,9 +467,9 @@ export function BoardDetailDrawer({
         commandId: CommandId.make(nextClientId("cmd:board-dispatch")),
         creationSource: "web",
         projectId: targetProject.id,
-        title: `${task.code} ${task.title}`,
+        title: truncateText(`${task.code} ${task.title}`, MAX_BOT_TOPIC_TITLE_LEN),
         modelSelection: defaultModel,
-        runtimeMode: "full-access",
+        runtimeMode,
         interactionMode: "default",
         workspaceStrategy: { type: "root" },
         initialMessage: {
@@ -398,7 +480,7 @@ export function BoardDetailDrawer({
       },
     });
     if (launchResult._tag === "Success") {
-      await linkThread({
+      const linkResult = await linkThread({
         environmentId: masterEnvironmentId,
         input: {
           taskId: task.id,
@@ -407,20 +489,24 @@ export function BoardDetailDrawer({
           role: task.links.length === 0 ? "primary" : "subtask",
         },
       });
+      if (linkResult._tag !== "Success") {
+        toastCommandFailure(linkResult);
+        setDispatching(false);
+        return;
+      }
       if (task.stage !== "doing") {
-        await moveStage({
+        const stageResult = await moveStage({
           environmentId: masterEnvironmentId,
           input: { taskId: task.id, stage: "doing" },
         });
+        if (stageResult._tag !== "Success") {
+          toastCommandFailure(stageResult);
+        }
       }
       setDispatchOpen(false);
       toastManager.add({ type: "success", title: t("Task dispatched") });
-    } else if (!isAtomCommandInterrupted(launchResult)) {
-      const failure = squashAtomCommandFailure(launchResult);
-      toastManager.add({
-        type: "error",
-        title: failure instanceof Error ? failure.message : String(failure),
-      });
+    } else {
+      toastCommandFailure(launchResult);
     }
     setDispatching(false);
   };
@@ -433,10 +519,21 @@ export function BoardDetailDrawer({
         : t("Doing", undefined, "board");
   const priorityLabel =
     priority === "high" ? t("High") : priority === "low" ? t("Low") : t("Medium");
+  const knownProject =
+    projectKey === NONE_OPTION
+      ? null
+      : (projects.find((project) => project.projectKey === projectKey) ?? null);
+  const preservedProjectOption =
+    projectKey !== NONE_OPTION && knownProject === null
+      ? {
+          projectKey,
+          label: task?.projectKey === projectKey ? (task.projectLabel ?? projectKey) : projectKey,
+        }
+      : null;
   const projectLabelText =
     projectKey === NONE_OPTION
       ? t("Unassigned")
-      : (projects.find((project) => project.projectKey === projectKey)?.label ?? t("Unassigned"));
+      : (knownProject?.label ?? preservedProjectOption?.label ?? t("Unassigned"));
   const preferredEnvLabel =
     preferredEnvId === NONE_OPTION
       ? t("All hosts")
@@ -481,13 +578,16 @@ export function BoardDetailDrawer({
 
             <div data-slot="sheet-panel" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <div className="flex flex-col gap-5 pb-4">
-                {/* Inline live approvals / questions */}
+                {/* Inline live approvals / questions / subagent waits */}
                 {pendingActionThreads.map((entry) => (
                   <BoardInlinePendingActions
                     key={`${entry.environmentId}:${entry.threadId}`}
                     environmentId={entry.environmentId}
                     threadId={entry.threadId}
                     hostLabel={entry.environmentLabel}
+                    hasPendingSubagentRequest={entry.hasPendingSubagentRequest}
+                    hasPendingUserInput={entry.hasPendingUserInput}
+                    onJumpToThread={() => onJumpToThread(entry.environmentId, entry.threadId)}
                   />
                 ))}
 
@@ -544,14 +644,20 @@ export function BoardDetailDrawer({
                         value={title}
                         disabled={!canOperate}
                         aria-label={t("Title")}
-                        onChange={(event) => setTitle(event.target.value)}
+                        onChange={(event) => {
+                          setTitle(event.target.value);
+                          setFormDirty(true);
+                        }}
                       />
                       <Textarea
                         rows={2}
                         value={description}
                         disabled={!canOperate}
                         placeholder={t("Summary")}
-                        onChange={(event) => setDescription(event.target.value)}
+                        onChange={(event) => {
+                          setDescription(event.target.value);
+                          setFormDirty(true);
+                        }}
                       />
 
                       <div className="grid grid-cols-2 gap-2.5">
@@ -563,6 +669,7 @@ export function BoardDetailDrawer({
                             onValueChange={(value) => {
                               if (value === "idea" || value === "todo" || value === "doing") {
                                 setStage(value);
+                                setFormDirty(true);
                               }
                             }}
                           >
@@ -587,6 +694,7 @@ export function BoardDetailDrawer({
                             onValueChange={(value) => {
                               if (value === "low" || value === "medium" || value === "high") {
                                 setPriority(value);
+                                setFormDirty(true);
                               }
                             }}
                           >
@@ -606,13 +714,21 @@ export function BoardDetailDrawer({
                           <Select
                             value={projectKey}
                             disabled={!canOperate}
-                            onValueChange={(value) => setProjectKey(value ?? NONE_OPTION)}
+                            onValueChange={(value) => {
+                              setProjectKey(value ?? NONE_OPTION);
+                              setFormDirty(true);
+                            }}
                           >
                             <SelectTrigger size="compact">
                               <SelectValue>{projectLabelText}</SelectValue>
                             </SelectTrigger>
                             <SelectPopup>
                               <SelectItem value={NONE_OPTION}>{t("Unassigned")}</SelectItem>
+                              {preservedProjectOption !== null ? (
+                                <SelectItem value={preservedProjectOption.projectKey}>
+                                  {preservedProjectOption.label}
+                                </SelectItem>
+                              ) : null}
                               {projects.map((project) => (
                                 <SelectItem key={project.projectKey} value={project.projectKey}>
                                   {project.label}
@@ -629,7 +745,10 @@ export function BoardDetailDrawer({
                           <Select
                             value={preferredEnvId}
                             disabled={!canOperate}
-                            onValueChange={(value) => setPreferredEnvId(value ?? NONE_OPTION)}
+                            onValueChange={(value) => {
+                              setPreferredEnvId(value ?? NONE_OPTION);
+                              setFormDirty(true);
+                            }}
                           >
                             <SelectTrigger size="compact">
                               <SelectValue>{preferredEnvLabel}</SelectValue>
@@ -657,7 +776,10 @@ export function BoardDetailDrawer({
                           rows={2}
                           value={rawInput}
                           disabled={!canOperate}
-                          onChange={(event) => setRawInput(event.target.value)}
+                          onChange={(event) => {
+                            setRawInput(event.target.value);
+                            setFormDirty(true);
+                          }}
                         />
                       </div>
                       <div className="flex flex-col gap-1">
@@ -668,7 +790,10 @@ export function BoardDetailDrawer({
                           rows={2}
                           value={confirmedScope}
                           disabled={!canOperate}
-                          onChange={(event) => setConfirmedScope(event.target.value)}
+                          onChange={(event) => {
+                            setConfirmedScope(event.target.value);
+                            setFormDirty(true);
+                          }}
                         />
                       </div>
                       <div className="flex flex-col gap-1">
@@ -679,7 +804,10 @@ export function BoardDetailDrawer({
                           rows={2}
                           value={constraints}
                           disabled={!canOperate}
-                          onChange={(event) => setConstraints(event.target.value)}
+                          onChange={(event) => {
+                            setConstraints(event.target.value);
+                            setFormDirty(true);
+                          }}
                         />
                       </div>
 
