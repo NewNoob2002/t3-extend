@@ -40,7 +40,9 @@ export const ForkBoardToolkit = Toolkit.make(
         }),
       ),
       projectKey: Schema.optional(
-        TrimmedNonEmptyString.annotate({ description: "Filter by projectKey." }),
+        TrimmedNonEmptyString.check(Schema.isMaxLength(240)).annotate({
+          description: "Filter by projectKey.",
+        }),
       ),
       includeArchived: Schema.optional(
         Schema.Boolean.annotate({ description: "Include archived tasks when stage is omitted." }),
@@ -57,31 +59,45 @@ export const ForkBoardToolkit = Toolkit.make(
       "Create a task card on the project board with optional four-section spec (rawInput, confirmedScope, constraints, acceptance).",
     parameters: Schema.Struct({
       environmentId: OrchestratorMcpEnvironmentTarget,
-      title: TrimmedNonEmptyString.annotate({ description: "Short, scannable task title." }),
+      title: TrimmedNonEmptyString.check(Schema.isMaxLength(240)).annotate({
+        description: "Short, scannable task title.",
+      }),
       description: Schema.optional(
-        Schema.String.annotate({ description: "Concise 1-2 line card summary." }),
+        Schema.String.check(Schema.isMaxLength(2_000)).annotate({
+          description: "Concise 1-2 line card summary.",
+        }),
       ),
       stage: Schema.optional(
         ForkBoardActiveStage.annotate({ description: "Initial stage: idea, todo, or doing." }),
       ),
       projectKey: Schema.optional(
-        Schema.NullOr(Schema.String).annotate({ description: "Project identifier key." }),
+        Schema.NullOr(Schema.String.check(Schema.isMaxLength(240))).annotate({
+          description: "Project identifier key.",
+        }),
       ),
       projectLabel: Schema.optional(
-        Schema.NullOr(Schema.String).annotate({ description: "Short project display name." }),
+        Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))).annotate({
+          description: "Short project display name.",
+        }),
       ),
       preferredEnvironmentId: Schema.optional(
         Schema.NullOr(EnvironmentId).annotate({ description: "Preferred execution host ID." }),
       ),
       priority: Schema.optional(ForkBoardPriority),
       rawInput: Schema.optional(
-        Schema.String.annotate({ description: "The user's original intent / words." }),
+        Schema.String.check(Schema.isMaxLength(12_000)).annotate({
+          description: "The user's original intent / words.",
+        }),
       ),
       confirmedScope: Schema.optional(
-        Schema.String.annotate({ description: "Confirmed scope and decisions." }),
+        Schema.String.check(Schema.isMaxLength(12_000)).annotate({
+          description: "Confirmed scope and decisions.",
+        }),
       ),
       constraints: Schema.optional(
-        Schema.String.annotate({ description: "Constraints, risks, and open questions." }),
+        Schema.String.check(Schema.isMaxLength(12_000)).annotate({
+          description: "Constraints, risks, and open questions.",
+        }),
       ),
       acceptance: Schema.optional(
         Schema.Array(ForkBoardAcceptanceItem).annotate({
@@ -94,7 +110,7 @@ export const ForkBoardToolkit = Toolkit.make(
         }),
       ),
       manualNeedsYouReason: Schema.optional(
-        Schema.NullOr(Schema.String).annotate({
+        Schema.NullOr(Schema.String.check(Schema.isMaxLength(400))).annotate({
           description: "Why human decision or review is needed.",
         }),
       ),
@@ -108,19 +124,23 @@ export const ForkBoardToolkit = Toolkit.make(
       "Update a board task's summary, four-section specification, acceptance checklist, or manual Needs You status.",
     parameters: Schema.Struct({
       environmentId: OrchestratorMcpEnvironmentTarget,
-      taskId: TrimmedNonEmptyString.annotate({ description: "Board task ID (e.g. task:...)." }),
-      title: Schema.optional(TrimmedNonEmptyString),
-      description: Schema.optional(Schema.String),
-      projectKey: Schema.optional(Schema.NullOr(Schema.String)),
-      projectLabel: Schema.optional(Schema.NullOr(Schema.String)),
+      taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)).annotate({
+        description: "Board task ID (e.g. task:...).",
+      }),
+      title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(240))),
+      description: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+      projectKey: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(240)))),
+      projectLabel: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
       preferredEnvironmentId: Schema.optional(Schema.NullOr(EnvironmentId)),
       priority: Schema.optional(ForkBoardPriority),
-      rawInput: Schema.optional(Schema.String),
-      confirmedScope: Schema.optional(Schema.String),
-      constraints: Schema.optional(Schema.String),
+      rawInput: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
+      confirmedScope: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
+      constraints: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
       acceptance: Schema.optional(Schema.Array(ForkBoardAcceptanceItem)),
       manualNeedsYou: Schema.optional(Schema.Boolean),
-      manualNeedsYouReason: Schema.optional(Schema.NullOr(Schema.String)),
+      manualNeedsYouReason: Schema.optional(
+        Schema.NullOr(Schema.String.check(Schema.isMaxLength(400))),
+      ),
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,
@@ -131,7 +151,9 @@ export const ForkBoardToolkit = Toolkit.make(
       "Move a board task between idea, todo, doing, or archived (archiving hides it into the archive drawer).",
     parameters: Schema.Struct({
       environmentId: OrchestratorMcpEnvironmentTarget,
-      taskId: TrimmedNonEmptyString.annotate({ description: "Board task ID." }),
+      taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)).annotate({
+        description: "Board task ID.",
+      }),
       stage: ForkBoardStage.annotate({ description: "Target stage: idea, todo, doing, archived." }),
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
@@ -143,7 +165,9 @@ export const ForkBoardToolkit = Toolkit.make(
       "Link an execution thread on any environment to a board task card so the board reflects its live runtime status.",
     parameters: Schema.Struct({
       environmentId: OrchestratorMcpEnvironmentTarget,
-      taskId: TrimmedNonEmptyString.annotate({ description: "Board task ID." }),
+      taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)).annotate({
+        description: "Board task ID.",
+      }),
       threadEnvironmentId: Schema.optional(
         EnvironmentId.annotate({
           description:

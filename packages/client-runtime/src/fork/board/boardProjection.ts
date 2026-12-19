@@ -126,7 +126,7 @@ export interface ProjectBoardInput {
   readonly filters: BoardFilterOptions;
 }
 
-export function boardThreadKey(environmentId: EnvironmentId, threadId: ThreadId): string {
+function boardThreadKey(environmentId: EnvironmentId, threadId: ThreadId): string {
   return `${environmentId}:${threadId}`;
 }
 
@@ -147,7 +147,7 @@ export function shortenEnvironmentLabel(label: string): string {
   return trimmed.slice(0, 10);
 }
 
-export function formatShortModelName(model: string | null | undefined): string | null {
+function formatShortModelName(model: string | null | undefined): string | null {
   if (!model) return null;
   const trimmed = model.trim();
   if (!trimmed) return null;

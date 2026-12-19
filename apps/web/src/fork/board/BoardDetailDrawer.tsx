@@ -278,7 +278,13 @@ export function BoardDetailDrawer({
   };
 
   const handlePromoteOrdinary = async () => {
-    if (!card || card.kind !== "ordinary" || !card.ordinaryThread || masterEnvironmentId === null) {
+    if (
+      !card ||
+      card.kind !== "ordinary" ||
+      !card.ordinaryThread ||
+      masterEnvironmentId === null ||
+      !canOperate
+    ) {
       return;
     }
     const result = await promoteThread({

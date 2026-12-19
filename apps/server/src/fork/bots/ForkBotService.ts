@@ -209,12 +209,25 @@ export const layer = Layer.effect(
       return bot;
     });
 
-    const buildState = Effect.fn("ForkBotService.buildState")(function* (bot: ForkBotRecord) {
-      const recentThreadIds = yield* listRecentBotThreads(bot);
-      const syncedBot = yield* resolveActiveThreadId(bot, recentThreadIds);
+    const buildState = Effect.fn("ForkBotService.buildState")(function* (
+      bot: ForkBotRecord,
+      options?: { readonly launchedThreadId?: ThreadId | undefined },
+    ) {
+      const listed = yield* listRecentBotThreads(bot);
+      const launchedThreadId = options?.launchedThreadId;
+      if (launchedThreadId !== undefined) {
+        const recentThreadIds = listed.includes(launchedThreadId)
+          ? listed
+          : [launchedThreadId, ...listed].slice(0, 20);
+        return {
+          bot,
+          recentThreadIds,
+        } satisfies ForkBotState;
+      }
+      const syncedBot = yield* resolveActiveThreadId(bot, listed);
       return {
         bot: syncedBot,
-        recentThreadIds,
+        recentThreadIds: listed,
       } satisfies ForkBotState;
     });
 
@@ -306,7 +319,7 @@ export const layer = Layer.effect(
         const updatedBot = yield* board.updateBotRecord(ready.id, {
           activeThreadId: launched.threadId,
         });
-        return yield* buildState(updatedBot);
+        return yield* buildState(updatedBot, { launchedThreadId: launched.threadId });
       }),
     });
   }),

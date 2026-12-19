@@ -39,16 +39,13 @@ import { useProjects, useThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 
-export const forkBoardSnapshotAtom = createEnvironmentRpcSubscriptionAtomFamily(
-  connectionAtomRuntime,
-  {
-    label: "environment-data:fork-board:subscribe",
-    tag: FORK_BOARD_WS_METHODS.boardSubscribe,
-    idleTtlMs: 60_000,
-  },
-);
+const forkBoardSnapshotAtom = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fork-board:subscribe",
+  tag: FORK_BOARD_WS_METHODS.boardSubscribe,
+  idleTtlMs: 60_000,
+});
 
-export const forkBotStateAtom = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+const forkBotStateAtom = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:fork-bot:state",
   tag: FORK_BOARD_WS_METHODS.botGetState,
   staleTimeMs: 5_000,
@@ -202,7 +199,7 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
   ),
 );
 
-export function useMasterBoardEnvironmentId(): EnvironmentId | null {
+function useMasterBoardEnvironmentId(): EnvironmentId | null {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
   const preferred = useBoardUiStore((state) => state.masterEnvironmentId);
@@ -214,7 +211,7 @@ export function useMasterBoardEnvironmentId(): EnvironmentId | null {
   return environments[0]?.environmentId ?? null;
 }
 
-export function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
+function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
   const result = useAtomValue(
     environmentId === null
       ? EMPTY_BOARD_SNAPSHOT_ATOM

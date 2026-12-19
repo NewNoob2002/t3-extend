@@ -130,6 +130,13 @@ it.effect(
       expect(flagged.manualNeedsYou).toBe(true);
       expect(flagged.manualNeedsYouReason).toBe("等待确认最终交互方案");
 
+      const clearedFlag = yield* board.updateTask({
+        taskId: first.id,
+        manualNeedsYou: false,
+      });
+      expect(clearedFlag.manualNeedsYou).toBe(false);
+      expect(clearedFlag.manualNeedsYouReason).toBeNull();
+
       const archived = yield* board.archiveTask(first.id);
       expect(archived.stage).toBe("archived");
       expect(archived.archivedAt).not.toBeNull();
@@ -157,6 +164,17 @@ it.effect(
       expect(promoted1.code).toBe("MI-1");
       expect(promoted2.id).toBe(promoted1.id);
       expect(promoted1.links).toHaveLength(1);
+
+      yield* board.archiveTask(promoted1.id);
+      const repromoted = yield* board.promoteThread({
+        environmentId: envMbp,
+        threadId: ThreadId.make("thread-ordinary"),
+        title: "已归档任务再次转正应恢复",
+        projectLabel: "mira",
+      });
+      expect(repromoted.id).toBe(promoted1.id);
+      expect(repromoted.stage).toBe("doing");
+      expect(repromoted.archivedAt).toBeNull();
 
       const unlinked = yield* board.unlinkThread({
         taskId: first.id,
@@ -291,6 +309,8 @@ it.effect("syncs isolated workspace instruction files and launches Master Bot to
         title: "规划本周看板需求",
       });
       expect(topicState.bot.projectId).toBe("project:fork-bot:primary");
+      expect(topicState.bot.activeThreadId).not.toBeNull();
+      expect(topicState.recentThreadIds[0]).toBe(topicState.bot.activeThreadId);
     }).pipe(Effect.provide(botLayer));
   }),
 );

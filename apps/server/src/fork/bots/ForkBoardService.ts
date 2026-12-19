@@ -441,6 +441,9 @@ export const layer = Layer.effect(
         Effect.mapError((error) => storageError("encode acceptance", error)),
       );
 
+      const manualNeedsYou = input.manualNeedsYou === true;
+      const manualNeedsYouReason = manualNeedsYou ? (input.manualNeedsYouReason ?? null) : null;
+
       yield* sql`
         INSERT INTO fork_board_tasks (
           id, code, title, description, stage, project_key, project_label,
@@ -463,8 +466,8 @@ export const layer = Layer.effect(
           ${input.confirmedScope ?? ""},
           ${input.constraints ?? ""},
           ${acceptanceJson},
-          ${input.manualNeedsYou ? 1 : 0},
-          ${input.manualNeedsYouReason ?? null},
+          ${manualNeedsYou ? 1 : 0},
+          ${manualNeedsYouReason},
           ${sortOrder},
           ${now},
           ${now},
@@ -556,11 +559,10 @@ export const layer = Layer.effect(
               Effect.mapError((error) => storageError("encode acceptance", error)),
             );
             const manualNeedsYou = input.manualNeedsYou ?? existing.manualNeedsYou;
-            const manualNeedsYouReason =
-              input.manualNeedsYouReason === undefined
-                ? manualNeedsYou
-                  ? existing.manualNeedsYouReason
-                  : null
+            const manualNeedsYouReason = !manualNeedsYou
+              ? null
+              : input.manualNeedsYouReason === undefined
+                ? existing.manualNeedsYouReason
                 : input.manualNeedsYouReason;
 
             yield* sql`
@@ -721,7 +723,28 @@ export const layer = Layer.effect(
               LIMIT 1
             `.pipe(Effect.mapError((error) => storageError("check existing link", error)));
             if (existingLink.length > 0) {
-              return yield* readTaskById(existingLink[0]!.task_id);
+              const linkedTask = yield* readTaskById(existingLink[0]!.task_id);
+              if (linkedTask.stage !== "archived") return linkedTask;
+              const now = yield* nowIso();
+              const targetStage = input.stage ?? "doing";
+              const sortOrder = yield* nextSortOrder(targetStage);
+              yield* sql`
+                UPDATE fork_board_tasks
+                SET stage = ${targetStage},
+                    sort_order = ${sortOrder},
+                    archived_at = ${null},
+                    updated_at = ${now}
+                WHERE id = ${linkedTask.id}
+              `.pipe(Effect.mapError((error) => storageError("restore promoted task", error)));
+              yield* recordEvent(
+                linkedTask.id,
+                "task.restored",
+                { stage: targetStage, via: "promote" },
+                actorBotId,
+              );
+              const restored = yield* readTaskById(linkedTask.id);
+              yield* publishSnapshot();
+              return restored;
             }
             const task = yield* createTaskUnlocked(
               {
