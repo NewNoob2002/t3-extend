@@ -12,6 +12,7 @@ import {
   clampManagedRuntimeMode,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
+  FORK_BOT_PROJECT_ID_PREFIX,
   MessageId,
   type EnvironmentId,
   type ForkBoardAcceptanceItem,
@@ -202,7 +203,9 @@ export function BoardDetailDrawer({
       setConfirmedScope(task.confirmedScope);
       setConstraints(task.constraints);
       setAcceptance(task.acceptance);
-      setManualReasonDraft(task.manualNeedsYouReason ?? "");
+      if (manualReasonDraft.length === 0) {
+        setManualReasonDraft(task.manualNeedsYouReason ?? "");
+      }
     }
   }
 
@@ -214,7 +217,11 @@ export function BoardDetailDrawer({
   const projectsOnDispatchHost =
     dispatchEnvId === NONE_OPTION
       ? []
-      : rawProjects.filter((project) => project.environmentId === dispatchEnvId);
+      : rawProjects.filter(
+          (project) =>
+            project.environmentId === dispatchEnvId &&
+            !project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX),
+        );
 
   const handleSaveTask = async (overrideAcceptance?: ReadonlyArray<ForkBoardAcceptanceItem>) => {
     if (!task || masterEnvironmentId === null || !canOperate || saving) return;
