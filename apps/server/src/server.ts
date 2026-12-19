@@ -152,6 +152,7 @@ import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ForkPush from "./fork/push/layer.ts"; // fork: UnifiedPush notifications
 import * as ThemeBackgroundHttp from "./fork/themeBackground/route.ts"; // fork: theme background upload
 import * as ForkDeviceKeys from "./fork/deviceKeys/layer.ts"; // fork: self-hosted pairing
+import * as ForkBots from "./fork/bots/layer.ts"; // fork: master bot and kanban board
 import * as DeviceAssertionAuth from "./fork/deviceKeys/DeviceAssertionAuth.ts"; // fork: self-hosted pairing
 import * as DeviceTunnel from "./fork/deviceKeys/DeviceTunnel.ts"; // fork: self-hosted pairing
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
@@ -802,6 +803,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // fork: UnifiedPush notifications; the device keys layer is shared with the line below, so pushes can name this computer as the user's server does
   ForkPush.layer.pipe(Layer.provide(ForkDeviceKeys.layer)),
   ForkDeviceKeys.layer, // fork: self-hosted pairing
+  ForkBots.layer, // fork: master bot and kanban board
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,

@@ -1,0 +1,162 @@
+import {
+  EnvironmentId,
+  ForkBoardAcceptanceItem,
+  ForkBoardActiveStage,
+  ForkBoardError,
+  ForkBoardLinkRole,
+  ForkBoardPriority,
+  ForkBoardStage,
+  ForkBoardTask,
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ForkBoardService from "../../../fork/bots/ForkBoardService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+const dependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  ForkBoardService.ForkBoardService,
+];
+
+const ForkBoardToolError = Schema.Union([OrchestratorMcpFailure, ForkBoardError]);
+
+export const ForkBoardToolkit = Toolkit.make(
+  Tool.make("t3_board_list", {
+    description:
+      "List tasks on the four-swimlane project board. Pass environmentId to read a linked host's board.",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      stage: Schema.optional(
+        ForkBoardStage.annotate({
+          description: "Filter by underlying stage: idea, todo, doing, or archived.",
+        }),
+      ),
+      projectKey: Schema.optional(
+        TrimmedNonEmptyString.annotate({ description: "Filter by projectKey." }),
+      ),
+      includeArchived: Schema.optional(
+        Schema.Boolean.annotate({ description: "Include archived tasks when stage is omitted." }),
+      ),
+    }),
+    success: Schema.Struct({
+      tasks: Schema.Array(ForkBoardTask),
+    }),
+    failure: ForkBoardToolError,
+    dependencies,
+  }),
+  Tool.make("t3_board_create_task", {
+    description:
+      "Create a task card on the project board with optional four-section spec (rawInput, confirmedScope, constraints, acceptance).",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      title: TrimmedNonEmptyString.annotate({ description: "Short, scannable task title." }),
+      description: Schema.optional(
+        Schema.String.annotate({ description: "Concise 1-2 line card summary." }),
+      ),
+      stage: Schema.optional(
+        ForkBoardActiveStage.annotate({ description: "Initial stage: idea, todo, or doing." }),
+      ),
+      projectKey: Schema.optional(
+        Schema.NullOr(Schema.String).annotate({ description: "Project identifier key." }),
+      ),
+      projectLabel: Schema.optional(
+        Schema.NullOr(Schema.String).annotate({ description: "Short project display name." }),
+      ),
+      preferredEnvironmentId: Schema.optional(
+        Schema.NullOr(EnvironmentId).annotate({ description: "Preferred execution host ID." }),
+      ),
+      priority: Schema.optional(ForkBoardPriority),
+      rawInput: Schema.optional(
+        Schema.String.annotate({ description: "The user's original intent / words." }),
+      ),
+      confirmedScope: Schema.optional(
+        Schema.String.annotate({ description: "Confirmed scope and decisions." }),
+      ),
+      constraints: Schema.optional(
+        Schema.String.annotate({ description: "Constraints, risks, and open questions." }),
+      ),
+      acceptance: Schema.optional(
+        Schema.Array(ForkBoardAcceptanceItem).annotate({
+          description: "Checkable acceptance criteria list.",
+        }),
+      ),
+      manualNeedsYou: Schema.optional(
+        Schema.Boolean.annotate({
+          description: "Set true to float the task into the Needs You swimlane.",
+        }),
+      ),
+      manualNeedsYouReason: Schema.optional(
+        Schema.NullOr(Schema.String).annotate({
+          description: "Why human decision or review is needed.",
+        }),
+      ),
+    }),
+    success: Schema.Struct({ task: ForkBoardTask }),
+    failure: ForkBoardToolError,
+    dependencies,
+  }),
+  Tool.make("t3_board_update_task", {
+    description:
+      "Update a board task's summary, four-section specification, acceptance checklist, or manual Needs You status.",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      taskId: TrimmedNonEmptyString.annotate({ description: "Board task ID (e.g. task:...)." }),
+      title: Schema.optional(TrimmedNonEmptyString),
+      description: Schema.optional(Schema.String),
+      projectKey: Schema.optional(Schema.NullOr(Schema.String)),
+      projectLabel: Schema.optional(Schema.NullOr(Schema.String)),
+      preferredEnvironmentId: Schema.optional(Schema.NullOr(EnvironmentId)),
+      priority: Schema.optional(ForkBoardPriority),
+      rawInput: Schema.optional(Schema.String),
+      confirmedScope: Schema.optional(Schema.String),
+      constraints: Schema.optional(Schema.String),
+      acceptance: Schema.optional(Schema.Array(ForkBoardAcceptanceItem)),
+      manualNeedsYou: Schema.optional(Schema.Boolean),
+      manualNeedsYouReason: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+    success: Schema.Struct({ task: ForkBoardTask }),
+    failure: ForkBoardToolError,
+    dependencies,
+  }),
+  Tool.make("t3_board_move_stage", {
+    description:
+      "Move a board task between idea, todo, doing, or archived (archiving hides it into the archive drawer).",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      taskId: TrimmedNonEmptyString.annotate({ description: "Board task ID." }),
+      stage: ForkBoardStage.annotate({ description: "Target stage: idea, todo, doing, archived." }),
+    }),
+    success: Schema.Struct({ task: ForkBoardTask }),
+    failure: ForkBoardToolError,
+    dependencies,
+  }),
+  Tool.make("t3_board_link_thread", {
+    description:
+      "Link an execution thread on any environment to a board task card so the board reflects its live runtime status.",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      taskId: TrimmedNonEmptyString.annotate({ description: "Board task ID." }),
+      threadEnvironmentId: Schema.optional(
+        EnvironmentId.annotate({
+          description:
+            "Environment ID where threadId runs. Defaults to the board host environment.",
+        }),
+      ),
+      threadId: ThreadId.annotate({ description: "Execution thread ID to link." }),
+      role: Schema.optional(
+        ForkBoardLinkRole.annotate({ description: "primary, subtask, or review." }),
+      ),
+    }),
+    success: Schema.Struct({ task: ForkBoardTask }),
+    failure: ForkBoardToolError,
+    dependencies,
+  }),
+);

@@ -88,6 +88,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
+import { ForkBoardToolkit } from "./toolkits/forkBoard/tools.ts"; // fork: master bot and kanban board
+import * as ForkBoardHandlers from "./toolkits/forkBoard/handlers.ts"; // fork: master bot and kanban board
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -1652,6 +1654,8 @@ export const layerPullRequestsToolkit = toolkitRegistration(
 ).pipe(Layer.provide(PullRequestWatchService.layer));
 
 const layerIssuesToolkit = toolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
+// fork: master bot and kanban board
+const layerForkBoardToolkit = toolkitRegistration(ForkBoardToolkit, ForkBoardHandlers.layer);
 
 const layerDeviceStandardToolkitRegistration = toolkitRegistration(
   DeviceStandardToolkit,
@@ -1982,7 +1986,8 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  // fork: register fork board MCP tools alongside upstream layerTools so upstream context budget stays clean
+  Layer.mergeAll(layerTools, layerForkBoardToolkit, layerToolSearch, layerMilestoneEvents).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

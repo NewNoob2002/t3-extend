@@ -865,6 +865,10 @@
       "types": "./src/fork/deviceKeys/*.ts",
       "default": "./src/fork/deviceKeys/*.ts"
     },
+    "./fork/board/*": {
+      "types": "./src/fork/board/*.ts",
+      "default": "./src/fork/board/*.ts"
+    },
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"

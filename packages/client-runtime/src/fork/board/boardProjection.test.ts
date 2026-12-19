@@ -1,0 +1,279 @@
+import { expect, it } from "vite-plus/test";
+import {
+  EnvironmentId,
+  FORK_PRIMARY_BOT_ID,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type ForkBoardTask,
+} from "@t3tools/contracts";
+
+import type { EnvironmentThreadShell } from "../../state/models.ts";
+import {
+  boardProjectMemberKey,
+  projectBoard,
+  shortenEnvironmentLabel,
+  type BoardEnvironmentInfo,
+  type BoardProjectInfo,
+} from "./boardProjection.ts";
+
+const envMini = EnvironmentId.make("env-mini");
+const envMbp = EnvironmentId.make("env-mbp");
+const projA = ProjectId.make("proj-a");
+const projBot = ProjectId.make("proj-bot");
+
+const environments: ReadonlyArray<BoardEnvironmentInfo> = [
+  { environmentId: envMini, label: "EveMacMini", shortLabel: "Mini", connected: true },
+  { environmentId: envMbp, label: "MacBook Pro", shortLabel: "MBP", connected: true },
+];
+
+const projects: ReadonlyArray<BoardProjectInfo> = [
+  {
+    projectKey: "logical:t3-extend",
+    label: "t3-extend",
+    memberKeys: new Set([
+      boardProjectMemberKey(envMini, projA),
+      boardProjectMemberKey(envMbp, projA),
+    ]),
+  },
+];
+
+function makeThread(
+  overrides: Partial<EnvironmentThreadShell> & {
+    readonly id: ThreadId;
+    readonly environmentId: EnvironmentId;
+  },
+): EnvironmentThreadShell {
+  return {
+    projectId: projA,
+    title: "Thread",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    modelSelection: {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-6.3-astra",
+    },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: "feat/demo",
+    worktreePath: null,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: overrides.id,
+    },
+    forkedFrom: null,
+    linkOrigin: null,
+    delegatedFrom: null,
+    handoff: null,
+    workflowRun: null,
+    activeProviderThreadId: null,
+    latestRun: null,
+    runtime: {
+      status: "idle",
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "Codex",
+      lastError: null,
+      updatedAt: "2026-12-19T10:00:00.000Z",
+    },
+    latestUserMessageAt: "2026-12-19T10:00:00.000Z",
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    pendingSubagentRequest: null,
+    hasActionableProposedPlan: false,
+    pendingBackgroundTasks: [],
+    providerInstanceHistory: [],
+    goal: null,
+    itemCount: 1,
+    visibleItemCount: 1,
+    createdAt: "2026-12-19T09:00:00.000Z",
+    updatedAt: "2026-12-19T10:00:00.000Z",
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    unsettledAt: null,
+    snoozedUntil: null,
+    snoozedAt: null,
+    pinnedAt: null,
+    pinOrderKey: null,
+    activeOrderKey: null,
+    pullRequests: [],
+    deletedAt: null,
+    source: {} as never,
+    ...overrides,
+  };
+}
+
+function makeTask(
+  overrides: Partial<ForkBoardTask> & { readonly id: string; readonly code: string },
+): ForkBoardTask {
+  return {
+    title: "Task",
+    description: "Description",
+    stage: "doing",
+    projectKey: "logical:t3-extend",
+    projectLabel: "t3-extend",
+    primaryBotId: FORK_PRIMARY_BOT_ID,
+    preferredEnvironmentId: envMini,
+    priority: "medium",
+    rawInput: "",
+    confirmedScope: "",
+    constraints: "",
+    acceptance: [],
+    manualNeedsYou: false,
+    manualNeedsYouReason: null,
+    sortOrder: 100,
+    links: [],
+    createdAt: "2026-12-19T09:00:00.000Z",
+    updatedAt: "2026-12-19T10:00:00.000Z",
+    archivedAt: null,
+    ...overrides,
+  };
+}
+
+it("shortens common macOS environment host names cleanly", () => {
+  expect(shortenEnvironmentLabel("EveMacMini")).toBe("Mini");
+  expect(shortenEnvironmentLabel("MacBook-Pro")).toBe("MBP");
+  expect(shortenEnvironmentLabel("MacBook Air")).toBe("MBA");
+  expect(shortenEnvironmentLabel("prod-vps")).toBe("prod-vps");
+});
+
+it("floats only real human blockers to Needs You and keeps CI/background waits in Doing", () => {
+  const tApproval = ThreadId.make("t-approval");
+  const tBg = ThreadId.make("t-bg");
+  const tOrdinary = ThreadId.make("t-ordinary");
+  const tBot = ThreadId.make("t-bot");
+
+  const tasks: ReadonlyArray<ForkBoardTask> = [
+    makeTask({
+      id: "task-1",
+      code: "T3-1",
+      title: "Waiting on approval",
+      stage: "doing",
+      links: [
+        {
+          taskId: "task-1",
+          environmentId: envMbp,
+          threadId: tApproval,
+          role: "primary",
+          createdAt: "2026-12-19T09:30:00.000Z",
+        },
+        {
+          taskId: "task-1",
+          environmentId: envMini,
+          threadId: tBg,
+          role: "subtask",
+          createdAt: "2026-12-19T09:35:00.000Z",
+        },
+      ],
+    }),
+    makeTask({
+      id: "task-2",
+      code: "T3-2",
+      title: "Background CI wait",
+      stage: "doing",
+      links: [
+        {
+          taskId: "task-2",
+          environmentId: envMini,
+          threadId: tBg,
+          role: "primary",
+          createdAt: "2026-12-19T09:35:00.000Z",
+        },
+      ],
+    }),
+    makeTask({
+      id: "task-3",
+      code: "T3-3",
+      title: "Manual decision",
+      stage: "todo",
+      manualNeedsYou: true,
+      manualNeedsYouReason: "Choose release channel",
+    }),
+    makeTask({
+      id: "task-archived",
+      code: "T3-4",
+      title: "Already done",
+      stage: "archived",
+      archivedAt: "2026-12-19T09:50:00.000Z",
+    }),
+  ];
+
+  const threads: ReadonlyArray<EnvironmentThreadShell> = [
+    makeThread({
+      id: tApproval,
+      environmentId: envMbp,
+      title: "Deploy PR",
+      hasPendingApprovals: true,
+    }),
+    makeThread({
+      id: tBg,
+      environmentId: envMini,
+      title: "Waiting CI",
+      blockedOnThreadWait: true,
+    }),
+    makeThread({
+      id: tOrdinary,
+      environmentId: envMbp,
+      title: "Ad-hoc chat",
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: "2026-12-19T10:05:00.000Z",
+      },
+    }),
+    makeThread({
+      id: tBot,
+      environmentId: envMini,
+      projectId: projBot,
+      title: "Master Bot internal topic",
+    }),
+  ];
+
+  const result = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects,
+    excludedBotProjects: new Set([boardProjectMemberKey(envMini, projBot)]),
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+    },
+  });
+
+  expect(result.needsYouCount).toBe(2);
+  expect(result.lanes.needs.map((card) => card.code).toSorted()).toEqual(["T3-1", "T3-3"]);
+  // T3-1 links two hosts (MBP + Mini)
+  const t1Card = result.lanes.needs.find((card) => card.code === "T3-1")!;
+  expect(t1Card.hostShortLabels).toEqual(["MBP", "Mini"]);
+  expect(t1Card.runStatus).toBe("needs_approval");
+
+  // Background CI wait stays in doing, ordinary active thread is included, bot project thread is excluded
+  expect(result.lanes.doing.map((card) => card.kind)).toEqual(["task", "ordinary"]);
+  expect(result.lanes.doing[0]!.code).toBe("T3-2");
+  expect(result.lanes.doing[0]!.runStatus).toBe("waiting_bg");
+  expect(result.lanes.doing[1]!.title).toBe("Ad-hoc chat");
+
+  // Archived card lives only in archived drawer, never in active lanes
+  expect(result.archived.map((card) => card.code)).toEqual(["T3-4"]);
+
+  // Turning off ordinary threads hides virtual cards
+  const withoutOrdinary = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects,
+    excludedBotProjects: new Set([boardProjectMemberKey(envMini, projBot)]),
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: false,
+    },
+  });
+  expect(withoutOrdinary.lanes.doing.map((card) => card.code)).toEqual(["T3-2"]);
+});
