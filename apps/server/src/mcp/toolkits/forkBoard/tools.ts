@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  FORK_BOARD_MAX_ACCEPTANCE_ITEMS,
   ForkBoardAcceptanceItem,
   ForkBoardActiveStage,
   ForkBoardError,
@@ -52,8 +53,11 @@ export const ForkBoardToolkit = Toolkit.make(
       tasks: Schema.Array(ForkBoardTask),
     }),
     failure: ForkBoardToolError,
+    failureMode: "return" as const,
     dependencies,
-  }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
   Tool.make("t3_board_create_task", {
     description:
       "Create a task card on the project board with optional four-section spec (rawInput, confirmedScope, constraints, acceptance).",
@@ -100,9 +104,11 @@ export const ForkBoardToolkit = Toolkit.make(
         }),
       ),
       acceptance: Schema.optional(
-        Schema.Array(ForkBoardAcceptanceItem).annotate({
-          description: "Checkable acceptance criteria list.",
-        }),
+        Schema.Array(ForkBoardAcceptanceItem)
+          .check(Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS))
+          .annotate({
+            description: "Checkable acceptance criteria list.",
+          }),
       ),
       manualNeedsYou: Schema.optional(
         Schema.Boolean.annotate({
@@ -117,8 +123,9 @@ export const ForkBoardToolkit = Toolkit.make(
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,
+    failureMode: "return" as const,
     dependencies,
-  }),
+  }).annotate(Tool.Destructive, true),
   Tool.make("t3_board_update_task", {
     description:
       "Update a board task's summary, four-section specification, acceptance checklist, or manual Needs You status.",
@@ -136,7 +143,11 @@ export const ForkBoardToolkit = Toolkit.make(
       rawInput: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
       confirmedScope: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
       constraints: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
-      acceptance: Schema.optional(Schema.Array(ForkBoardAcceptanceItem)),
+      acceptance: Schema.optional(
+        Schema.Array(ForkBoardAcceptanceItem).check(
+          Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS),
+        ),
+      ),
       manualNeedsYou: Schema.optional(Schema.Boolean),
       manualNeedsYouReason: Schema.optional(
         Schema.NullOr(Schema.String.check(Schema.isMaxLength(400))),
@@ -144,8 +155,9 @@ export const ForkBoardToolkit = Toolkit.make(
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,
+    failureMode: "return" as const,
     dependencies,
-  }),
+  }).annotate(Tool.Destructive, true),
   Tool.make("t3_board_move_stage", {
     description:
       "Move a board task between idea, todo, doing, or archived (archiving hides it into the archive drawer).",
@@ -158,8 +170,9 @@ export const ForkBoardToolkit = Toolkit.make(
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,
+    failureMode: "return" as const,
     dependencies,
-  }),
+  }).annotate(Tool.Destructive, true),
   Tool.make("t3_board_link_thread", {
     description:
       "Link an execution thread on any environment to a board task card so the board reflects its live runtime status.",
@@ -181,6 +194,7 @@ export const ForkBoardToolkit = Toolkit.make(
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,
+    failureMode: "return" as const,
     dependencies,
-  }),
+  }).annotate(Tool.Destructive, true),
 );

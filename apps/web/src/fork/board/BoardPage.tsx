@@ -1,5 +1,9 @@
 // fork: four-swimlane cross-environment project board page (Linear-style, icon-first, zero clutter).
 import type { BoardCard, BoardLaneId } from "@t3tools/client-runtime/fork/board/boardProjection";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ForkBoardActiveStage, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -37,6 +41,17 @@ import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardSt
 const ALL_VALUE = "__all__";
 const LANES: ReadonlyArray<BoardLaneId> = ["idea", "todo", "doing", "needs"];
 
+function toastCommandFailure(
+  result: { readonly _tag: "Success" } | { readonly _tag: "Failure"; readonly cause: unknown },
+): void {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result as never)) return;
+  const failure = squashAtomCommandFailure(result as never);
+  toastManager.add({
+    type: "error",
+    title: failure instanceof Error ? failure.message : String(failure),
+  });
+}
+
 export function BoardPage() {
   const t = useT();
   const navigate = useNavigate();
@@ -66,6 +81,7 @@ export function BoardPage() {
   const setArchiveSheetOpen = useBoardUiStore((state) => state.setArchiveSheetOpen);
 
   const moveStage = useAtomCommand(forkBoardCommands.moveStage, { reportFailure: false });
+  const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
   const setManualNeedsYou = useAtomCommand(forkBoardCommands.setManualNeedsYou, {
     reportFailure: false,
   });
@@ -113,44 +129,71 @@ export function BoardPage() {
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task promoted to board") });
       setSelectedCardKey(result.value.id);
+    } else {
+      toastCommandFailure(result);
     }
   };
 
   const handleQuickStart = async (card: BoardCard) => {
     if (card.kind !== "task" || !card.task || masterEnvironmentId === null || !canOperate) return;
-    await moveStage({
+    const result = await moveStage({
       environmentId: masterEnvironmentId,
       input: { taskId: card.task.id, stage: "doing" },
     });
-    setSelectedCardKey(card.task.id);
+    if (result._tag === "Success") {
+      setSelectedCardKey(card.task.id);
+    } else {
+      toastCommandFailure(result);
+    }
   };
 
-  const handleDropCard = async (cardKey: string, targetLane: BoardLaneId) => {
+  const handleDropCard = async (
+    cardKey: string,
+    targetLane: BoardLaneId,
+    targetGroup?: { readonly projectKey: string | null; readonly projectLabel: string | null },
+  ) => {
     if (masterEnvironmentId === null || !canOperate) return;
     const card = allVisibleCards.find((entry) => entry.key === cardKey);
     if (!card || card.kind !== "task" || !card.task) return;
 
+    if (targetGroup !== undefined && card.projectKey !== targetGroup.projectKey) {
+      const projectResult = await updateTask({
+        environmentId: masterEnvironmentId,
+        input: {
+          taskId: card.task.id,
+          projectKey: targetGroup.projectKey,
+          projectLabel: targetGroup.projectLabel,
+        },
+      });
+      if (projectResult._tag !== "Success") {
+        toastCommandFailure(projectResult);
+      }
+    }
+
     if (targetLane === "needs") {
       if (!card.task.manualNeedsYou) {
-        await setManualNeedsYou({
+        const result = await setManualNeedsYou({
           environmentId: masterEnvironmentId,
           input: { taskId: card.task.id, manualNeedsYou: true },
         });
+        if (result._tag !== "Success") toastCommandFailure(result);
       }
       return;
     }
 
     if (card.task.manualNeedsYou) {
-      await setManualNeedsYou({
+      const clearResult = await setManualNeedsYou({
         environmentId: masterEnvironmentId,
         input: { taskId: card.task.id, manualNeedsYou: false },
       });
+      if (clearResult._tag !== "Success") toastCommandFailure(clearResult);
     }
     if (card.task.stage !== targetLane) {
-      await moveStage({
+      const stageResult = await moveStage({
         environmentId: masterEnvironmentId,
         input: { taskId: card.task.id, stage: targetLane as ForkBoardActiveStage },
       });
+      if (stageResult._tag !== "Success") toastCommandFailure(stageResult);
     }
   };
 
@@ -319,6 +362,54 @@ export function BoardPage() {
         </div>
       </WorkspacePageHeader>
 
+      {/* Compact filter strip for narrow viewports */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-3.5 py-2 sm:hidden">
+        <Select
+          value={projectKey ?? ALL_VALUE}
+          onValueChange={(value) => setProjectKey(!value || value === ALL_VALUE ? null : value)}
+        >
+          <SelectTrigger size="compact" variant="ghost">
+            <SelectValue>{selectedProjectLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value={ALL_VALUE}>{t("All projects")}</SelectItem>
+            {projection.projectOptions.map((option) => (
+              <SelectItem key={option.projectKey} value={option.projectKey}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+
+        <Select
+          value={filterEnvironmentId ?? ALL_VALUE}
+          onValueChange={(value) =>
+            setFilterEnvironmentId(!value || value === ALL_VALUE ? null : (value as EnvironmentId))
+          }
+        >
+          <SelectTrigger size="compact" variant="ghost">
+            <SelectValue>{selectedHostLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value={ALL_VALUE}>{t("All hosts")}</SelectItem>
+            {environments.map((env) => (
+              <SelectItem key={env.environmentId} value={env.environmentId}>
+                {env.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+
+        <div className="min-w-28 flex-1">
+          <Input
+            size="sm"
+            value={searchQuery}
+            placeholder={t("Filter tasks…")}
+            onChange={(event) => setSearchQuery(event.target.value)}
+          />
+        </div>
+      </div>
+
       {!canOperate && masterEnvironmentId !== null ? (
         <div className="border-b border-border/60 bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
           {t("Board is read-only on this connection.")}
@@ -398,7 +489,12 @@ export function BoardPage() {
                         onJumpToThread={handleJumpToThread}
                         onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
                         onQuickStart={(card) => void handleQuickStart(card)}
-                        onDropCard={(key, lane) => void handleDropCard(key, lane)}
+                        onDropCard={(key, lane) =>
+                          void handleDropCard(key, lane, {
+                            projectKey: group.projectKey,
+                            projectLabel: group.projectKey === null ? null : group.label || null,
+                          })
+                        }
                       />
                     ))}
                   </div>
@@ -422,7 +518,7 @@ export function BoardPage() {
       />
 
       <BoardCreateTaskDialog
-        open={createDialogOpen}
+        open={createDialogOpen && canOperate}
         defaultStage={createDialogStage}
         masterEnvironmentId={masterEnvironmentId}
         projects={projects}

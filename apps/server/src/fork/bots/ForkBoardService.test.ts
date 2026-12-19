@@ -3,22 +3,30 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   FORK_PRIMARY_BOT_ID,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../config.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
+import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import * as ForkBoardHandlers from "../../mcp/toolkits/forkBoard/handlers.ts";
 import { ForkBoardToolkit } from "../../mcp/toolkits/forkBoard/tools.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -166,6 +174,11 @@ it.effect(
       expect(promoted1.links).toHaveLength(1);
 
       yield* board.archiveTask(promoted1.id);
+      const archivedManualExit = yield* Effect.exit(
+        board.setManualNeedsYou({ taskId: promoted1.id, manualNeedsYou: true }),
+      );
+      expect(Exit.isFailure(archivedManualExit)).toBe(true);
+
       const repromoted = yield* board.promoteThread({
         environmentId: envMbp,
         threadId: ThreadId.make("thread-ordinary"),
@@ -194,123 +207,349 @@ it.effect(
     }).pipe(Effect.provide(makeBoardLayer())),
 );
 
-it.effect("syncs isolated workspace instruction files and launches Master Bot topics", () =>
-  Effect.gen(function* () {
-    const launchedInputs: Array<{ readonly projectId: string; readonly title: string }> = [];
-    const createdProjects: Array<{ readonly id: string; readonly workspaceRoot: string }> = [];
-    const fixedTime = "2026-12-19T10:00:00.000Z";
-
-    const stubProjects = {
-      getById: () => Effect.succeedNone,
-      getByWorkspaceRoot: () => Effect.succeedNone,
-      bootstrap: (input: {
+it.effect(
+  "keeps getState read-only, isolates copied-DB baseDir workspaces, and clamps runtimeMode",
+  () =>
+    Effect.gen(function* () {
+      const launchedInputs: Array<{
         readonly projectId: string;
         readonly title: string;
+        readonly runtimeMode: string;
+      }> = [];
+      const createdProjects: Array<{ readonly id: string; readonly workspaceRoot: string }> = [];
+      const updatedProjects: Array<{
+        readonly projectId: string;
+        readonly workspaceRoot?: string;
+        readonly title?: string;
+      }> = [];
+      const fixedTime = "2026-12-19T10:00:00.000Z";
+      let storedProject: {
+        readonly id: ProjectId;
+        readonly title: string;
         readonly workspaceRoot: string;
-      }) =>
-        Effect.sync(() => {
-          createdProjects.push({ id: input.projectId, workspaceRoot: input.workspaceRoot });
-          return {
-            created: true,
-            project: {
+      } | null = null;
+
+      const stubProjects = {
+        getById: (projectId: ProjectId) =>
+          Effect.sync(() =>
+            storedProject !== null && storedProject.id === projectId
+              ? Option.some({
+                  ...storedProject,
+                  defaultModelSelection: null,
+                  scripts: [],
+                  trackedFolders: [],
+                  createdAt: fixedTime,
+                  updatedAt: fixedTime,
+                  deletedAt: null,
+                })
+              : Option.none(),
+          ),
+        getByWorkspaceRoot: (workspaceRoot: string) =>
+          Effect.sync(() =>
+            storedProject !== null && storedProject.workspaceRoot === workspaceRoot
+              ? Option.some({
+                  ...storedProject,
+                  defaultModelSelection: null,
+                  scripts: [],
+                  trackedFolders: [],
+                  createdAt: fixedTime,
+                  updatedAt: fixedTime,
+                  deletedAt: null,
+                })
+              : Option.none(),
+          ),
+        update: (input: {
+          readonly projectId: ProjectId;
+          readonly workspaceRoot?: string;
+          readonly title?: string;
+        }) =>
+          Effect.sync(() => {
+            updatedProjects.push({
+              projectId: input.projectId,
+              ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
+              ...(input.title === undefined ? {} : { title: input.title }),
+            });
+            if (storedProject !== null && storedProject.id === input.projectId) {
+              storedProject = {
+                id: storedProject.id,
+                title: input.title ?? storedProject.title,
+                workspaceRoot: input.workspaceRoot ?? storedProject.workspaceRoot,
+              };
+            }
+            return {
               id: input.projectId,
-              title: input.title,
-              workspaceRoot: input.workspaceRoot,
+              title: storedProject?.title ?? "",
+              workspaceRoot: storedProject?.workspaceRoot ?? "",
               defaultModelSelection: null,
               scripts: [],
               trackedFolders: [],
               createdAt: fixedTime,
               updatedAt: fixedTime,
               deletedAt: null,
-            },
-          };
+            };
+          }),
+        bootstrap: (input: {
+          readonly projectId: ProjectId;
+          readonly title: string;
+          readonly workspaceRoot: string;
+        }) =>
+          Effect.sync(() => {
+            createdProjects.push({ id: input.projectId, workspaceRoot: input.workspaceRoot });
+            storedProject = {
+              id: input.projectId,
+              title: input.title,
+              workspaceRoot: input.workspaceRoot,
+            };
+            return {
+              created: true,
+              project: {
+                id: input.projectId,
+                title: input.title,
+                workspaceRoot: input.workspaceRoot,
+                defaultModelSelection: null,
+                scripts: [],
+                trackedFolders: [],
+                createdAt: fixedTime,
+                updatedAt: fixedTime,
+                deletedAt: null,
+              },
+            };
+          }),
+      } as unknown as ProjectService["Service"];
+
+      const stubLaunches = {
+        launch: (input: {
+          readonly projectId: string;
+          readonly title: string;
+          readonly runtimeMode: string;
+          readonly threadId?: ThreadId;
+        }) =>
+          Effect.sync(() => {
+            launchedInputs.push({
+              projectId: input.projectId,
+              title: input.title,
+              runtimeMode: input.runtimeMode,
+            });
+            return {
+              threadId: input.threadId ?? ThreadId.make("thread:bot:test"),
+              projection: {},
+              resumed: false,
+            };
+          }),
+      } as unknown as ThreadLaunchService["Service"];
+
+      const stubOrchestrator = {
+        getShellSnapshot: () => Effect.succeed({ snapshotSequence: 1, threads: [] }),
+        getThreadShell: () => Effect.succeed(null),
+      } as unknown as OrchestratorV2["Service"];
+
+      const stubProviders = {
+        getProviders: Effect.succeed([
+          {
+            instanceId: ProviderInstanceId.make("codex"),
+            driverKind: "codex",
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            models: [{ slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" }],
+            supportedRuntimeModes: [
+              "approval-required",
+              "auto-accept-edits",
+              "auto",
+              "full-access",
+            ],
+          },
+        ]),
+      } as unknown as ProviderRegistry["Service"];
+
+      const stubSettings = {
+        getSettings: Effect.succeed({
+          defaultModelSelection: null,
+          defaultRuntimeMode: "full-access",
         }),
-    } as unknown as ProjectService["Service"];
-
-    const stubLaunches = {
-      launch: (input: {
-        readonly projectId: string;
-        readonly title: string;
-        readonly threadId?: ThreadId;
-      }) =>
-        Effect.sync(() => {
-          launchedInputs.push({ projectId: input.projectId, title: input.title });
-          return {
-            threadId: input.threadId ?? ThreadId.make("thread:bot:test"),
-            projection: {},
-            resumed: false,
-          };
-        }),
-    } as unknown as ThreadLaunchService["Service"];
-
-    const stubOrchestrator = {
-      getShellSnapshot: () => Effect.succeed({ snapshotSequence: 1, threads: [] }),
-      getThreadShell: () => Effect.succeed(null),
-    } as unknown as OrchestratorV2["Service"];
-
-    const stubProviders = {
-      getProviders: Effect.succeed([
-        {
-          instanceId: ProviderInstanceId.make("codex"),
-          driverKind: "codex",
-          enabled: true,
-          installed: true,
-          status: "ready",
-          auth: { status: "authenticated" },
-          models: [{ slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" }],
+        managedPolicy: {
+          organization: "Acme Corp",
+          limits: { maxRuntimeMode: "auto-accept-edits" },
         },
-      ]),
-    } as unknown as ProviderRegistry["Service"];
+      } as unknown as ServerSettingsService["Service"];
 
-    const stubSettings = {
-      getSettings: Effect.succeed({ defaultModelSelection: null }),
-    } as unknown as ServerSettingsService["Service"];
+      const deps = Layer.mergeAll(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-bot-test-" }),
+        Layer.succeed(ProjectService, stubProjects),
+        Layer.succeed(ThreadLaunchService, stubLaunches),
+        Layer.succeed(OrchestratorV2, stubOrchestrator),
+        Layer.succeed(ProviderRegistry, stubProviders),
+        Layer.succeed(ServerSettingsService, stubSettings),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
 
-    const deps = Layer.mergeAll(
-      NodeSqliteClient.layer({ filename: ":memory:" }),
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-bot-test-" }),
-      Layer.succeed(ProjectService, stubProjects),
-      Layer.succeed(ThreadLaunchService, stubLaunches),
-      Layer.succeed(OrchestratorV2, stubOrchestrator),
-      Layer.succeed(ProviderRegistry, stubProviders),
-      Layer.succeed(ServerSettingsService, stubSettings),
-    ).pipe(Layer.provideMerge(NodeServices.layer));
+      const botLayer = ForkBotsLayer.layer.pipe(Layer.provideMerge(deps));
 
-    const botLayer = ForkBotsLayer.layer.pipe(Layer.provideMerge(deps));
+      yield* Effect.gen(function* () {
+        const botService = yield* ForkBotService.ForkBotService;
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig;
 
-    yield* Effect.gen(function* () {
-      const botService = yield* ForkBotService.ForkBotService;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
+        const expectedWorkspace = path.resolve(config.baseDir, "bots", "primary");
+        const staleLiveWorkspace = "/stale-live-install/.t3extend/bots/primary";
 
-      const state = yield* botService.getState();
-      expect(state.bot.id).toBe(FORK_PRIMARY_BOT_ID);
-      expect(state.bot.projectId).toBe("project:fork-bot:primary");
-      expect(createdProjects).toHaveLength(1);
+        // Simulate a dev worktree DB copied from a live install with stale workspace_path + project binding.
+        storedProject = {
+          id: ProjectId.make("project:fork-bot:primary"),
+          title: "主 Bot",
+          workspaceRoot: staleLiveWorkspace,
+        };
+        yield* sql`
+          UPDATE fork_bots
+          SET workspace_path = ${staleLiveWorkspace},
+              project_id = ${"project:fork-bot:primary"}
+          WHERE id = ${FORK_PRIMARY_BOT_ID}
+        `;
 
-      const agentsMdPath = path.join(state.bot.workspacePath, "AGENTS.md");
-      const initialPrompt = yield* fs.readFileString(agentsMdPath);
-      expect(initialPrompt).toContain("主 Bot 工作规则");
+        // getState must remain strictly read-only and never bind to staleLiveWorkspace.
+        const readOnlyState = yield* botService.getState();
+        expect(readOnlyState.bot.id).toBe(FORK_PRIMARY_BOT_ID);
+        expect(readOnlyState.bot.workspacePath).toBe(expectedWorkspace);
+        expect(readOnlyState.bot.projectId).toBeNull();
+        expect(createdProjects).toHaveLength(0);
+        expect(updatedProjects).toHaveLength(0);
+        expect(yield* fs.exists(path.join(expectedWorkspace, "AGENTS.md"))).toBe(false);
 
-      const updated = yield* botService.updateProfile({
-        name: "总控助手",
-        systemPrompt: "# Custom Bot Rules\nNever touch business repositories directly.",
-      });
-      expect(updated.bot.name).toBe("总控助手");
-      const updatedPrompt = yield* fs.readFileString(agentsMdPath);
-      expect(updatedPrompt).toContain("Never touch business repositories directly.");
+        // Write path relocates project workspaceRoot under current baseDir and writes AGENTS.md there.
+        const updated = yield* botService.updateProfile({
+          name: "总控助手",
+          systemPrompt: "# Custom Bot Rules\nNever touch business repositories directly.",
+        });
+        expect(updated.bot.name).toBe("总控助手");
+        expect(updated.bot.workspacePath).toBe(expectedWorkspace);
+        expect(updated.bot.projectId).toBe("project:fork-bot:primary");
+        expect(updatedProjects).toEqual([
+          {
+            projectId: "project:fork-bot:primary",
+            workspaceRoot: expectedWorkspace,
+            title: "总控助手",
+          },
+        ]);
+        const updatedPrompt = yield* fs.readFileString(path.join(expectedWorkspace, "AGENTS.md"));
+        expect(updatedPrompt).toContain("Never touch business repositories directly.");
 
-      const topicState = yield* botService.newTopic({
-        title: "规划本周看板需求",
-      });
-      expect(launchedInputs).toHaveLength(1);
-      expect(launchedInputs[0]).toEqual({
-        projectId: "project:fork-bot:primary",
-        title: "规划本周看板需求",
-      });
-      expect(topicState.bot.projectId).toBe("project:fork-bot:primary");
-      expect(topicState.bot.activeThreadId).not.toBeNull();
-      expect(topicState.recentThreadIds[0]).toBe(topicState.bot.activeThreadId);
-    }).pipe(Effect.provide(botLayer));
-  }),
+        // newTopic clamps runtimeMode to managedPolicy ceiling instead of hardcoding full-access.
+        const topicState = yield* botService.newTopic({
+          title: "规划本周看板需求",
+        });
+        expect(launchedInputs).toEqual([
+          {
+            projectId: "project:fork-bot:primary",
+            title: "规划本周看板需求",
+            runtimeMode: "auto-accept-edits",
+          },
+        ]);
+        expect(topicState.bot.projectId).toBe("project:fork-bot:primary");
+        expect(topicState.bot.activeThreadId).not.toBeNull();
+        expect(topicState.recentThreadIds[0]).toBe(topicState.bot.activeThreadId);
+      }).pipe(Effect.provide(botLayer));
+    }),
+);
+
+it.effect(
+  "enforces orchestration capability and fenced-link isolation on ForkBoard MCP tools",
+  () =>
+    Effect.gen(function* () {
+      const stubThreads = {
+        getThreadShell: () => Effect.succeed(null),
+      } as unknown as ThreadManagementService["Service"];
+
+      const baseLayer = Layer.mergeAll(
+        makeBoardLayer(),
+        Layer.succeed(ThreadManagementService, stubThreads),
+      );
+      const toolkitLayer = McpToolAccess.HandlersLayer.layer(ForkBoardHandlers.layer).pipe(
+        Layer.provideMerge(baseLayer),
+      );
+
+      const envId = EnvironmentId.make("env-mini");
+
+      yield* Effect.gen(function* () {
+        const toolkit = yield* ForkBoardToolkit;
+        const callTool = <Name extends keyof typeof ForkBoardToolkit.tools>(
+          name: Name,
+          params: Parameters<typeof toolkit.handle<Name>>[1],
+          scope: McpInvocationContext.McpInvocationScope,
+        ) =>
+          toolkit.handle(name, params).pipe(
+            Stream.unwrap,
+            Stream.runCollect,
+            Effect.map((items) => items.at(-1)!),
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          );
+
+        // 1. t3_board_list must reject callers lacking orchestration capability.
+        const unauthScope: McpInvocationContext.McpInvocationScope = {
+          environmentId: envId,
+          issuedAt: 0,
+          requestNamespace: "test",
+          thread: undefined,
+          client: undefined,
+          capabilities: new Set(),
+        };
+        const deniedList = yield* callTool("t3_board_list", {}, unauthScope);
+        expect(deniedList.isFailure).toBe(true);
+        expect(deniedList.result).toMatchObject({ code: "capability_denied" });
+
+        // 2. Fenced linked caller (access below full-access) must be denied writes.
+        const fencedLinkedScope: McpInvocationContext.McpInvocationScope = {
+          environmentId: envId,
+          issuedAt: 0,
+          requestNamespace: "test",
+          thread: undefined,
+          capabilities: new Set(["orchestration"]),
+          client: {
+            sessionId: "sess:fenced",
+            label: "Remote Fenced",
+            access: "auto",
+            linked: true,
+          },
+        };
+        const deniedWrite = yield* callTool(
+          "t3_board_create_task",
+          { title: "Should fail on fenced link" },
+          fencedLinkedScope,
+        );
+        expect(deniedWrite.isFailure).toBe(true);
+        expect(deniedWrite.result).toMatchObject({ code: "capability_denied" });
+
+        // 3. Full-access linked caller is allowed to create and list tasks.
+        const fullAccessLinkedScope: McpInvocationContext.McpInvocationScope = {
+          environmentId: envId,
+          issuedAt: 0,
+          requestNamespace: "test",
+          thread: undefined,
+          capabilities: new Set(["orchestration"]),
+          client: {
+            sessionId: "sess:full",
+            label: "Master Bot Host",
+            access: "full-access",
+            linked: true,
+          },
+        };
+        const created = yield* callTool(
+          "t3_board_create_task",
+          { title: "Allowed on full-access link" },
+          fullAccessLinkedScope,
+        );
+        expect(created.isFailure).toBe(false);
+        expect(created.result).toMatchObject({
+          task: { title: "Allowed on full-access link" },
+        });
+
+        const listed = yield* callTool("t3_board_list", {}, fullAccessLinkedScope);
+        expect(listed.isFailure).toBe(false);
+        expect(listed.result).toMatchObject({
+          tasks: [expect.objectContaining({ title: "Allowed on full-access link" })],
+        });
+      }).pipe(Effect.provide(toolkitLayer));
+    }),
 );

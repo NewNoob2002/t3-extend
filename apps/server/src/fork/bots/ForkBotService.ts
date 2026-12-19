@@ -1,16 +1,21 @@
 import {
+  clampManagedRuntimeMode,
   CommandId,
+  FORK_BOT_PROJECT_ID_PREFIX,
   FORK_PRIMARY_BOT_ID,
   ForkBoardError,
   MessageId,
   ProjectId,
+  RuntimeMode,
   ThreadId,
   type ForkBotGetStateInput,
   type ForkBotNewTopicInput,
   type ForkBotRecord,
   type ForkBotState,
   type ForkBotUpdateProfileInput,
+  type ManagedPolicySummary,
   type ModelSelection,
+  type OrchestrationV2ThreadShell,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -21,6 +26,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../../config.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
@@ -29,10 +36,53 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
+import { slugifyBotId } from "./schema.ts";
 
-function slugifyBotId(botId: string): string {
-  const cleaned = botId.replace(/^bot:/u, "").replace(/[^a-zA-Z0-9_-]+/gu, "-");
-  return cleaned.length > 0 ? cleaned : "primary";
+function isTopLevelBotTopicThread(
+  thread: Pick<OrchestrationV2ThreadShell, "deletedAt" | "archivedAt" | "lineage">,
+): boolean {
+  if (thread.deletedAt !== null || thread.archivedAt !== null) return false;
+  if (
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.lineage.sideChat === true ||
+    thread.lineage.workflowStep === true
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function runtimeModeRank(mode: RuntimeMode): number {
+  switch (mode) {
+    case "approval-required":
+      return 0;
+    case "auto-accept-edits":
+      return 1;
+    case "auto":
+      return 2;
+    case "full-access":
+      return 3;
+  }
+}
+
+function resolveBotRuntimeMode(input: {
+  readonly preferred: RuntimeMode;
+  readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
+  readonly managedPolicy: ManagedPolicySummary | undefined;
+}): RuntimeMode {
+  const supported =
+    input.supportedRuntimeModes && input.supportedRuntimeModes.length > 0
+      ? RuntimeMode.literals.filter((mode) => input.supportedRuntimeModes!.includes(mode))
+      : RuntimeMode.literals;
+  const preferredRank = runtimeModeRank(input.preferred);
+  const compatible = supported.includes(input.preferred)
+    ? input.preferred
+    : (supported
+        .filter((mode) => runtimeModeRank(mode) <= preferredRank)
+        .toSorted((left, right) => runtimeModeRank(right) - runtimeModeRank(left))[0] ??
+      supported[0] ??
+      "approval-required");
+  return clampManagedRuntimeMode(input.managedPolicy, compatible, supported) ?? "approval-required";
 }
 
 function pickFallbackModelSelection(
@@ -91,6 +141,12 @@ export const layer = Layer.effect(
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const settingsService = yield* ServerSettings.ServerSettingsService;
+    const prepareLock = Semaphore.makeUnsafe(1);
+    const isForkBoardError = Schema.is(ForkBoardError);
+
+    // Managed bot workspaces always live under the running server's baseDir so copied dev DBs never touch live dirs.
+    const managedWorkspacePath = (botId: string) =>
+      path.resolve(config.baseDir, "bots", slugifyBotId(botId));
 
     const syncWorkspaceInstructionFiles = Effect.fn("ForkBotService.syncWorkspaceInstructionFiles")(
       function* (workspacePath: string, systemPrompt: string) {
@@ -119,71 +175,143 @@ export const layer = Layer.effect(
       },
     );
 
-    const ensureBotWorkspaceProject = Effect.fn("ForkBotService.ensureBotWorkspaceProject")(
-      function* (bot: ForkBotRecord) {
-        const workspacePath =
-          bot.workspacePath.trim().length > 0
-            ? bot.workspacePath
-            : path.join(config.baseDir, "bots", slugifyBotId(bot.id));
-        yield* syncWorkspaceInstructionFiles(workspacePath, bot.systemPrompt);
-
+    const resolveReadOnlyProjectId = Effect.fn("ForkBotService.resolveReadOnlyProjectId")(
+      function* (bot: ForkBotRecord, workspacePath: string) {
         if (bot.projectId !== null) {
           const existing = yield* projects
             .getById(bot.projectId)
             .pipe(Effect.orElseSucceed(() => Option.none()));
-          if (Option.isSome(existing)) {
-            if (bot.workspacePath !== workspacePath) {
-              return yield* board.updateBotRecord(bot.id, { workspacePath });
-            }
-            return bot;
+          if (
+            Option.isSome(existing) &&
+            path.resolve(existing.value.workspaceRoot) === workspacePath
+          ) {
+            return existing.value.id;
           }
         }
-
         const byRoot = yield* projects
           .getByWorkspaceRoot(workspacePath)
           .pipe(Effect.orElseSucceed(() => Option.none()));
-        if (Option.isSome(byRoot)) {
-          return yield* board.updateBotRecord(bot.id, {
-            workspacePath,
-            projectId: byRoot.value.id,
-          });
-        }
+        return Option.isSome(byRoot) ? byRoot.value.id : null;
+      },
+    );
 
-        const created = yield* projects
-          .bootstrap({
-            commandId: CommandId.make(`cmd:fork-bot-project:${yield* randomUuidV4}`),
-            projectId: ProjectId.make(`project:fork-bot:${slugifyBotId(bot.id)}`),
-            title: bot.name,
-            workspaceRoot: workspacePath,
-            ...(bot.modelSelection === null ? {} : { defaultModelSelection: bot.modelSelection }),
-          })
-          .pipe(
-            Effect.mapError(
-              (error) =>
-                new ForkBoardError({
-                  reason: "launch_failed",
-                  message: `Could not register bot workspace project: ${error.message}`,
+    const ensureBotWorkspaceProject = Effect.fn("ForkBotService.ensureBotWorkspaceProject")(
+      function* (bot: ForkBotRecord) {
+        return yield* prepareLock.withPermits(1)(
+          Effect.gen(function* () {
+            const workspacePath = managedWorkspacePath(bot.id);
+            yield* syncWorkspaceInstructionFiles(workspacePath, bot.systemPrompt);
+
+            const byRoot = yield* projects
+              .getByWorkspaceRoot(workspacePath)
+              .pipe(Effect.orElseSucceed(() => Option.none()));
+            if (Option.isSome(byRoot)) {
+              if (byRoot.value.title !== bot.name) {
+                yield* projects
+                  .update({
+                    commandId: CommandId.make(`cmd:fork-bot-project-title:${yield* randomUuidV4}`),
+                    projectId: byRoot.value.id,
+                    title: bot.name,
+                  })
+                  .pipe(Effect.orElseSucceed(() => byRoot.value));
+              }
+              if (bot.projectId !== byRoot.value.id || bot.workspacePath !== workspacePath) {
+                return yield* board.updateBotRecord(bot.id, {
+                  workspacePath,
+                  projectId: byRoot.value.id,
+                });
+              }
+              return bot;
+            }
+
+            if (bot.projectId !== null) {
+              const existing = yield* projects
+                .getById(bot.projectId)
+                .pipe(Effect.orElseSucceed(() => Option.none()));
+              if (Option.isSome(existing)) {
+                const rootChanged = path.resolve(existing.value.workspaceRoot) !== workspacePath;
+                if (rootChanged || existing.value.title !== bot.name) {
+                  yield* projects
+                    .update({
+                      commandId: CommandId.make(`cmd:fork-bot-project-sync:${yield* randomUuidV4}`),
+                      projectId: existing.value.id,
+                      ...(rootChanged ? { workspaceRoot: workspacePath } : {}),
+                      ...(existing.value.title !== bot.name ? { title: bot.name } : {}),
+                    })
+                    .pipe(
+                      rootChanged
+                        ? Effect.mapError(
+                            (error) =>
+                              new ForkBoardError({
+                                reason: "launch_failed",
+                                message: `Could not relocate bot workspace project: ${error.message}`,
+                              }),
+                          )
+                        : Effect.orElseSucceed(() => existing.value),
+                    );
+                }
+                if (bot.workspacePath !== workspacePath) {
+                  return yield* board.updateBotRecord(bot.id, { workspacePath });
+                }
+                return bot;
+              }
+            }
+
+            const bootstrapped = yield* projects
+              .bootstrap({
+                commandId: CommandId.make(`cmd:fork-bot-project:${yield* randomUuidV4}`),
+                projectId: ProjectId.make(`${FORK_BOT_PROJECT_ID_PREFIX}${slugifyBotId(bot.id)}`),
+                title: bot.name,
+                workspaceRoot: workspacePath,
+                ...(bot.modelSelection === null
+                  ? {}
+                  : { defaultModelSelection: bot.modelSelection }),
+              })
+              .pipe(
+                Effect.catchTags({
+                  ProjectConflictError: () =>
+                    projects.getByWorkspaceRoot(workspacePath).pipe(
+                      Effect.flatMap((found) =>
+                        Option.isSome(found)
+                          ? Effect.succeed({ project: found.value, created: false })
+                          : Effect.fail(
+                              new ForkBoardError({
+                                reason: "launch_failed",
+                                message: "Bot workspace project conflict could not be resolved.",
+                              }),
+                            ),
+                      ),
+                    ),
                 }),
-            ),
-          );
+                Effect.mapError((error) =>
+                  isForkBoardError(error)
+                    ? error
+                    : new ForkBoardError({
+                        reason: "launch_failed",
+                        message: `Could not register bot workspace project: ${error.message}`,
+                      }),
+                ),
+              );
 
-        return yield* board.updateBotRecord(bot.id, {
-          workspacePath,
-          projectId: created.project.id,
-        });
+            return yield* board.updateBotRecord(bot.id, {
+              workspacePath,
+              projectId: bootstrapped.project.id,
+            });
+          }),
+        );
       },
     );
 
     const listRecentBotThreads = Effect.fn("ForkBotService.listRecentBotThreads")(function* (
-      bot: ForkBotRecord,
+      projectId: ProjectId | null,
     ) {
-      if (bot.projectId === null) return [] as ReadonlyArray<ThreadId>;
+      if (projectId === null) return [] as ReadonlyArray<ThreadId>;
       const shellSnapshot = yield* orchestrator
         .getShellSnapshot()
         .pipe(Effect.orElseSucceed(() => null));
       if (shellSnapshot === null) return [] as ReadonlyArray<ThreadId>;
       return shellSnapshot.threads
-        .filter((thread) => thread.projectId === bot.projectId && thread.deletedAt === null)
+        .filter((thread) => thread.projectId === projectId && isTopLevelBotTopicThread(thread))
         .toSorted(
           (left, right) =>
             DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
@@ -192,51 +320,75 @@ export const layer = Layer.effect(
         .map((thread) => thread.id);
     });
 
-    const resolveActiveThreadId = Effect.fn("ForkBotService.resolveActiveThreadId")(function* (
+    const resolveEffectiveActiveThreadId = Effect.fn(
+      "ForkBotService.resolveEffectiveActiveThreadId",
+    )(function* (
       bot: ForkBotRecord,
+      projectId: ProjectId | null,
       recentThreadIds: ReadonlyArray<ThreadId>,
     ) {
+      if (projectId === null) return null;
       if (bot.activeThreadId !== null) {
         const shell = yield* orchestrator
           .getThreadShell(bot.activeThreadId)
           .pipe(Effect.orElseSucceed(() => null));
-        if (shell !== null && shell.deletedAt === null) return bot;
+        if (shell !== null && shell.projectId === projectId && isTopLevelBotTopicThread(shell)) {
+          return bot.activeThreadId;
+        }
       }
-      const fallback = recentThreadIds[0] ?? null;
-      if (fallback !== bot.activeThreadId) {
-        return yield* board.updateBotRecord(bot.id, { activeThreadId: fallback });
-      }
-      return bot;
+      return recentThreadIds[0] ?? null;
     });
 
-    const buildState = Effect.fn("ForkBotService.buildState")(function* (
+    const buildReadOnlyState = Effect.fn("ForkBotService.buildReadOnlyState")(function* (
       bot: ForkBotRecord,
-      options?: { readonly launchedThreadId?: ThreadId | undefined },
+      options?: {
+        readonly projectId?: ProjectId | null | undefined;
+        readonly launchedThreadId?: ThreadId | undefined;
+      },
     ) {
-      const listed = yield* listRecentBotThreads(bot);
+      const workspacePath = managedWorkspacePath(bot.id);
+      const projectId =
+        options?.projectId !== undefined
+          ? options.projectId
+          : yield* resolveReadOnlyProjectId(bot, workspacePath);
+      const listed = yield* listRecentBotThreads(projectId);
       const launchedThreadId = options?.launchedThreadId;
       if (launchedThreadId !== undefined) {
         const recentThreadIds = listed.includes(launchedThreadId)
           ? listed
           : [launchedThreadId, ...listed].slice(0, 20);
         return {
-          bot,
+          bot: {
+            ...bot,
+            workspacePath,
+            projectId,
+            activeThreadId: launchedThreadId,
+          },
           recentThreadIds,
         } satisfies ForkBotState;
       }
-      const syncedBot = yield* resolveActiveThreadId(bot, listed);
+      const activeThreadId = yield* resolveEffectiveActiveThreadId(bot, projectId, listed);
+      const recentThreadIds =
+        activeThreadId !== null && !listed.includes(activeThreadId)
+          ? [activeThreadId, ...listed]
+          : listed;
       return {
-        bot: syncedBot,
-        recentThreadIds: listed,
+        bot: {
+          ...bot,
+          workspacePath,
+          projectId,
+          activeThreadId,
+        },
+        recentThreadIds,
       } satisfies ForkBotState;
     });
 
     return ForkBotService.of({
+      // Read-only RPC: never writes disk, registers projects, or mutates SQLite.
       getState: Effect.fn("ForkBotService.getState")(function* (input) {
         const botId = input?.botId ?? FORK_PRIMARY_BOT_ID;
         const bot = yield* board.getBot(botId);
-        const ready = yield* ensureBotWorkspaceProject(bot);
-        return yield* buildState(ready);
+        return yield* buildReadOnlyState(bot);
       }),
       updateProfile: Effect.fn("ForkBotService.updateProfile")(function* (input) {
         const botId = input.botId ?? FORK_PRIMARY_BOT_ID;
@@ -247,7 +399,7 @@ export const layer = Layer.effect(
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         });
         const ready = yield* ensureBotWorkspaceProject(updated);
-        return yield* buildState(ready);
+        return yield* buildReadOnlyState(ready, { projectId: ready.projectId });
       }),
       newTopic: Effect.fn("ForkBotService.newTopic")(function* (input) {
         const botId = input?.botId ?? FORK_PRIMARY_BOT_ID;
@@ -260,9 +412,10 @@ export const layer = Layer.effect(
           });
         }
 
-        const [availableProviders, settings] = yield* Effect.all([
+        const [availableProviders, settings, existingTopics] = yield* Effect.all([
           providers.getProviders,
           settingsService.getSettings.pipe(Effect.orElseSucceed(() => null)),
+          listRecentBotThreads(ready.projectId),
         ]);
         const selection =
           input?.modelSelection ??
@@ -278,8 +431,17 @@ export const layer = Layer.effect(
           });
         }
 
+        const selectedProvider = availableProviders.find(
+          (entry) => entry.instanceId === selection.instanceId,
+        );
+        const runtimeMode = resolveBotRuntimeMode({
+          preferred: settings?.defaultRuntimeMode ?? "full-access",
+          supportedRuntimeModes: selectedProvider?.supportedRuntimeModes,
+          managedPolicy: settingsService.managedPolicy,
+        });
+
         const threadId = ThreadId.make(`thread:bot:${yield* randomUuidV4}`);
-        const topicTitle = input?.title?.trim() || `${ready.name} · 新话题`;
+        const topicTitle = input?.title?.trim() || `${ready.name} #${existingTopics.length + 1}`;
         const initialText = input?.initialMessage?.trim();
 
         const launched = yield* launches
@@ -291,7 +453,7 @@ export const layer = Layer.effect(
             generateTitle: initialText !== undefined && initialText.length > 0 && !input?.title,
             ...(input?.title ? { titleRenamed: true } : {}),
             modelSelection: selection,
-            runtimeMode: "full-access",
+            runtimeMode,
             interactionMode: "default",
             workspaceStrategy: { type: "root" },
             ...(initialText && initialText.length > 0
@@ -319,7 +481,10 @@ export const layer = Layer.effect(
         const updatedBot = yield* board.updateBotRecord(ready.id, {
           activeThreadId: launched.threadId,
         });
-        return yield* buildState(updatedBot, { launchedThreadId: launched.threadId });
+        return yield* buildReadOnlyState(updatedBot, {
+          projectId: updatedBot.projectId,
+          launchedThreadId: launched.threadId,
+        });
       }),
     });
   }),

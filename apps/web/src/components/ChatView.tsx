@@ -509,6 +509,8 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
+      /** fork: hide ChatView's tab strip and top title bar when hosted inside a parent header (e.g. /bot). */
+      suppressHeader?: boolean;
       routeKind: "server";
       draftId?: never;
     }
@@ -601,10 +603,11 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const suppressHeader = props.routeKind === "server" && props.suppressHeader === true; // fork: master bot
   const tilePane = use(ChatTabsPaneContext); // fork: chat tabs
   // fork: chat tabs. The strip above the header is then the window's top row and its title bar.
   const tabStripAvailable = useChatTabStripShown();
-  const tabStripShown = !embedded && tabStripAvailable;
+  const tabStripShown = !embedded && !suppressHeader && tabStripAvailable; // fork: master bot
   const [meterSlot, setMeterSlot] = useState<HTMLElement | null>(null); // fork: chat tabs
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
@@ -4057,7 +4060,8 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
-      {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
+      {/* fork: master bot */}
+      {rightPanelControlsAtRoot && !embedded && !suppressHeader ? panelLayoutControls : null}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
@@ -4067,7 +4071,8 @@ export default function ChatView(props: ChatViewProps) {
         data-chat-column
         style={
           {
-            "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            "--chat-header-height":
+              embedded || suppressHeader ? "0px" : "var(--workspace-topbar-height)", // fork: master bot
           } as CSSProperties
         }
         inert={rightPanelMaximized}
@@ -4082,7 +4087,8 @@ export default function ChatView(props: ChatViewProps) {
             }
           />
         ) : null}
-        {embedded ? null : (
+        {/* fork: master bot */}
+        {embedded || suppressHeader ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header

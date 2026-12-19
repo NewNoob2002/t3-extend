@@ -305,6 +305,12 @@ export function BoardArchiveSheet({
     setBusyTaskId(null);
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task restored") });
+    } else if (!isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: failure instanceof Error ? failure.message : String(failure),
+      });
     }
   };
 
@@ -318,6 +324,12 @@ export function BoardArchiveSheet({
     setBusyTaskId(null);
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task deleted") });
+    } else if (!isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: failure instanceof Error ? failure.message : String(failure),
+      });
     }
   };
 

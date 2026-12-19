@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   boardProjectMemberKey,
+  countBoardNeedsYou,
   projectBoard,
   shortenEnvironmentLabel,
   type BoardEnvironmentInfo,
@@ -20,12 +21,14 @@ import {
 import {
   AuthOrchestrationOperateScope,
   FORK_BOARD_WS_METHODS,
+  FORK_BOT_PROJECT_ID_PREFIX,
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
   type ForkBoardActiveStage,
   type ForkBoardSnapshot,
   type ForkBotRecord,
   type ForkBotState,
+  type ProjectId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -35,7 +38,7 @@ import { persist } from "zustand/middleware";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { useClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShells, useThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 
@@ -199,7 +202,35 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
   ),
 );
 
-function useMasterBoardEnvironmentId(): EnvironmentId | null {
+function isForkBotProjectId(projectId: ProjectId): boolean {
+  return projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX);
+}
+
+function collectExcludedBotProjects(input: {
+  readonly masterEnvironmentId: EnvironmentId | null;
+  readonly bots: ReadonlyArray<ForkBotRecord>;
+  readonly rawProjects: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly id: ProjectId;
+  }>;
+}): ReadonlySet<string> {
+  const excluded = new Set<string>();
+  if (input.masterEnvironmentId !== null) {
+    for (const bot of input.bots) {
+      if (bot.projectId !== null) {
+        excluded.add(boardProjectMemberKey(input.masterEnvironmentId, bot.projectId));
+      }
+    }
+  }
+  for (const project of input.rawProjects) {
+    if (isForkBotProjectId(project.id)) {
+      excluded.add(boardProjectMemberKey(project.environmentId, project.id));
+    }
+  }
+  return excluded;
+}
+
+export function useMasterBoardEnvironmentId(): EnvironmentId | null {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
   const preferred = useBoardUiStore((state) => state.masterEnvironmentId);
@@ -211,6 +242,21 @@ function useMasterBoardEnvironmentId(): EnvironmentId | null {
   return environments[0]?.environmentId ?? null;
 }
 
+export function useBoardEnvironments(): ReadonlyArray<BoardEnvironmentInfo> {
+  const { environments: rawEnvironments } = useEnvironments();
+  return rawEnvironments.map((env) => ({
+    environmentId: env.environmentId,
+    label: env.label,
+    shortLabel: shortenEnvironmentLabel(env.label) || env.label,
+    connected: env.connection.phase === "connected",
+  }));
+}
+
+export function useCanOperateBoard(): boolean {
+  const masterEnvironmentId = useMasterBoardEnvironmentId();
+  return useEnvironmentScope(masterEnvironmentId, AuthOrchestrationOperateScope);
+}
+
 function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
   const result = useAtomValue(
     environmentId === null
@@ -220,6 +266,28 @@ function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
   const snapshot = AsyncResult.value(result).pipe(Option.getOrNull);
   const loading = AsyncResult.isWaiting(result) && snapshot === null;
   return { snapshot, loading };
+}
+
+/** Unfiltered, streaming-quiet Needs You badge counter for global sidebar and BotPage. */
+export function useBoardNeedsYouCount(): number {
+  const masterEnvironmentId = useMasterBoardEnvironmentId();
+  const { snapshot } = useForkBoardSnapshot(masterEnvironmentId);
+  const rawProjects = useProjects();
+  const threads = useQuietThreadShells();
+  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+
+  const excludedBotProjects = collectExcludedBotProjects({
+    masterEnvironmentId,
+    bots: snapshot?.bots ?? [],
+    rawProjects,
+  });
+
+  return countBoardNeedsYou({
+    tasks: snapshot?.tasks ?? [],
+    threads,
+    excludedBotProjects,
+    includeOrdinaryThreads,
+  });
 }
 
 export function useForkBotState(environmentId: EnvironmentId | null) {
@@ -245,7 +313,7 @@ export interface ProjectedBoardContext {
 export function useProjectedBoard(): ProjectedBoardContext {
   const masterEnvironmentId = useMasterBoardEnvironmentId();
   const { snapshot, loading } = useForkBoardSnapshot(masterEnvironmentId);
-  const { environments: rawEnvironments } = useEnvironments();
+  const environments = useBoardEnvironments();
   const rawProjects = useProjects();
   const threads = useThreadShells();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -256,24 +324,17 @@ export function useProjectedBoard(): ProjectedBoardContext {
   const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
 
-  const environments: Array<BoardEnvironmentInfo> = rawEnvironments.map((env) => ({
-    environmentId: env.environmentId,
-    label: env.label,
-    shortLabel: shortenEnvironmentLabel(env.label) || env.label,
-    connected: env.connection.phase === "connected",
-  }));
-
   const bots = snapshot?.bots ?? [];
-  const excludedBotProjects = new Set<string>();
-  if (masterEnvironmentId !== null) {
-    for (const bot of bots) {
-      if (bot.projectId !== null) {
-        excludedBotProjects.add(boardProjectMemberKey(masterEnvironmentId, bot.projectId));
-      }
-    }
-  }
+  const excludedBotProjects = collectExcludedBotProjects({
+    masterEnvironmentId,
+    bots,
+    rawProjects,
+  });
 
-  const projectsByKey = new Map<string, { label: string; memberKeys: Set<string> }>();
+  const projectsByKey = new Map<
+    string,
+    { label: string; memberKeys: Set<string>; projectIds: Set<string> }
+  >();
   for (const project of rawProjects) {
     if (excludedBotProjects.has(boardProjectMemberKey(project.environmentId, project.id))) {
       continue;
@@ -282,10 +343,12 @@ export function useProjectedBoard(): ProjectedBoardContext {
     const existing = projectsByKey.get(key);
     if (existing) {
       existing.memberKeys.add(boardProjectMemberKey(project.environmentId, project.id));
+      existing.projectIds.add(project.id);
     } else {
       projectsByKey.set(key, {
         label: project.title,
         memberKeys: new Set([boardProjectMemberKey(project.environmentId, project.id)]),
+        projectIds: new Set([project.id]),
       });
     }
   }
@@ -293,6 +356,7 @@ export function useProjectedBoard(): ProjectedBoardContext {
     projectKey: key,
     label: value.label,
     memberKeys: value.memberKeys,
+    projectIds: value.projectIds,
   }));
 
   const projection = projectBoard({

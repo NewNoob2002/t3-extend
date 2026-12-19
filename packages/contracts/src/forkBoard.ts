@@ -12,6 +12,8 @@ import { ModelSelection } from "./modelSelection.ts";
 // fork: master bot and four-swimlane project board contracts.
 
 export const FORK_PRIMARY_BOT_ID = "bot:primary" as const;
+export const FORK_BOT_PROJECT_ID_PREFIX = "project:fork-bot:" as const;
+export const FORK_BOARD_MAX_ACCEPTANCE_ITEMS = 100 as const;
 
 export const FORK_BOARD_WS_METHODS = {
   botGetState: "forkBot.getState",
@@ -150,7 +152,11 @@ export const ForkBoardCreateTaskInput = Schema.Struct({
   rawInput: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   confirmedScope: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   constraints: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
-  acceptance: Schema.optionalKey(Schema.Array(ForkBoardAcceptanceItem)),
+  acceptance: Schema.optionalKey(
+    Schema.Array(ForkBoardAcceptanceItem).check(
+      Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS),
+    ),
+  ),
   manualNeedsYou: Schema.optionalKey(Schema.Boolean),
   manualNeedsYouReason: Schema.optionalKey(
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(400))),
@@ -169,7 +175,11 @@ export const ForkBoardUpdateTaskInput = Schema.Struct({
   rawInput: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   confirmedScope: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   constraints: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
-  acceptance: Schema.optionalKey(Schema.Array(ForkBoardAcceptanceItem)),
+  acceptance: Schema.optionalKey(
+    Schema.Array(ForkBoardAcceptanceItem).check(
+      Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS),
+    ),
+  ),
   manualNeedsYou: Schema.optionalKey(Schema.Boolean),
   manualNeedsYouReason: Schema.optionalKey(
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(400))),
@@ -180,7 +190,7 @@ export type ForkBoardUpdateTaskInput = typeof ForkBoardUpdateTaskInput.Type;
 export const ForkBoardMoveStageInput = Schema.Struct({
   taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   stage: ForkBoardActiveStage,
-  sortOrder: Schema.optionalKey(Schema.Number),
+  sortOrder: Schema.optionalKey(Schema.Finite),
 });
 export type ForkBoardMoveStageInput = typeof ForkBoardMoveStageInput.Type;
 

@@ -5,14 +5,14 @@ import { BotIcon, KanbanIcon } from "lucide-react";
 import { useSidebarMobile } from "../../components/ui/sidebar";
 import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/utils";
-import { useProjectedBoard } from "./boardStore";
+import { useBoardNeedsYouCount } from "./boardStore";
 
 export function ForkSidebarBotAndBoardNav() {
   const t = useT();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const { projection } = useProjectedBoard();
+  const needsYouCount = useBoardNeedsYouCount();
 
   const botActive = pathname === "/bot" || pathname === "/bot/";
   const boardActive = pathname === "/board" || pathname === "/board/";
@@ -59,12 +59,12 @@ export function ForkSidebarBotAndBoardNav() {
           <KanbanIcon className="size-3.5 shrink-0 opacity-80" />
           <span className="truncate">{t("Board")}</span>
         </span>
-        {projection.needsYouCount > 0 ? (
+        {needsYouCount > 0 ? (
           <span
             aria-label={t("Needs you", undefined, "board")}
             className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning/15 px-1 font-mono text-3xs font-medium text-warning"
           >
-            {projection.needsYouCount}
+            {needsYouCount}
           </span>
         ) : null}
       </button>

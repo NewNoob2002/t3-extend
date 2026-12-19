@@ -42,6 +42,7 @@ import {
   DEFAULT_PRIMARY_BOT_PROMPT,
   deriveProjectCodePrefix,
   ensureForkBoardTables,
+  slugifyBotId,
 } from "./schema.ts";
 
 interface BotRow {
@@ -144,7 +145,7 @@ function normalizeLinkRole(value: string): ForkBoardLinkRole {
   return "primary";
 }
 
-function mapBotRow(row: BotRow): ForkBotRecord {
+function mapBotRow(row: BotRow, workspacePath: string): ForkBotRecord {
   return {
     id: row.id,
     kind: normalizeBotKind(row.kind),
@@ -152,7 +153,7 @@ function mapBotRow(row: BotRow): ForkBotRecord {
     description: row.description,
     systemPrompt: row.system_prompt,
     modelSelection: parseModelSelection(row.model_selection_json),
-    workspacePath: row.workspace_path,
+    workspacePath,
     projectId: row.project_id ? ProjectId.make(row.project_id) : null,
     activeThreadId: row.active_thread_id ? ThreadId.make(row.active_thread_id) : null,
     enabled: row.enabled !== 0,
@@ -273,14 +274,28 @@ export const layer = Layer.effect(
     const writeLock = Semaphore.makeUnsafe(1);
 
     const nowIso = () => Effect.map(DateTime.now, DateTime.formatIso);
-    const primaryWorkspacePath = path.join(config.baseDir, "bots", "primary");
+    // Always anchor managed bot workspaces to the running server's baseDir so copied DBs never touch live dirs.
+    const managedBotWorkspacePath = (botId: string) =>
+      path.resolve(config.baseDir, "bots", slugifyBotId(botId));
+    const toBotRecord = (row: BotRow) => mapBotRow(row, managedBotWorkspacePath(row.id));
+    const primaryWorkspacePath = managedBotWorkspacePath(FORK_PRIMARY_BOT_ID);
+
+    const isForkBoardError = Schema.is(ForkBoardError);
+    const inTransaction = <A>(operation: string, effect: Effect.Effect<A, ForkBoardError>) =>
+      sql
+        .withTransaction(effect)
+        .pipe(
+          Effect.mapError((error) =>
+            isForkBoardError(error) ? error : storageError(operation, error),
+          ),
+        );
 
     const ensurePrimaryBotSeeded = Effect.fn("ForkBoardService.ensurePrimaryBotSeeded")(
       function* () {
         const existing = yield* sql<BotRow>`
           SELECT * FROM fork_bots WHERE id = ${FORK_PRIMARY_BOT_ID} LIMIT 1
         `.pipe(Effect.mapError((error) => storageError("seed primary bot", error)));
-        if (existing.length > 0) return mapBotRow(existing[0]!);
+        if (existing.length > 0) return toBotRecord(existing[0]!);
         const now = yield* nowIso();
         yield* sql`
           INSERT OR IGNORE INTO fork_bots (
@@ -310,7 +325,7 @@ export const layer = Layer.effect(
             message: "Primary bot row could not be created.",
           });
         }
-        return mapBotRow(seeded[0]!);
+        return toBotRecord(seeded[0]!);
       },
     );
 
@@ -346,24 +361,27 @@ export const layer = Layer.effect(
       const rows = yield* sql<BotRow>`
         SELECT * FROM fork_bots ORDER BY CASE WHEN kind = 'primary' THEN 0 ELSE 1 END, created_at ASC
       `.pipe(Effect.mapError((error) => storageError("read bots", error)));
-      return rows.map(mapBotRow);
+      return rows.map(toBotRecord);
     });
 
-    const readSnapshot = Effect.fn("ForkBoardService.readSnapshot")(function* () {
+    const readSnapshot = Effect.fn("ForkBoardService.readSnapshot")(function* (
+      targetRevision: number,
+    ) {
       const [tasks, bots] = yield* Effect.all([readAllTasks(), readAllBots()]);
       return {
-        revision,
+        revision: targetRevision,
         tasks,
         bots,
       } satisfies ForkBoardSnapshot;
     });
 
-    const initialSnapshot = yield* readSnapshot();
+    const initialSnapshot = yield* readSnapshot(revision);
     const snapshotRef = yield* SubscriptionRef.make<ForkBoardSnapshot>(initialSnapshot);
 
     const publishSnapshot = Effect.fn("ForkBoardService.publishSnapshot")(function* () {
-      revision += 1;
-      const next = yield* readSnapshot();
+      const nextRevision = revision + 1;
+      const next = yield* readSnapshot(nextRevision);
+      revision = nextRevision;
       yield* SubscriptionRef.set(snapshotRef, next);
       return next;
     });
@@ -426,7 +444,7 @@ export const layer = Layer.effect(
       return mapTaskRow(rows[0]!, linkRows.map(mapLinkRow));
     });
 
-    const createTaskUnlocked = Effect.fn("ForkBoardService.createTaskUnlocked")(function* (
+    const createTaskSql = Effect.fn("ForkBoardService.createTaskSql")(function* (
       input: ForkBoardCreateTaskInput,
       actorBotId?: string,
     ) {
@@ -476,12 +494,10 @@ export const layer = Layer.effect(
       `.pipe(Effect.mapError((error) => storageError("create task", error)));
 
       yield* recordEvent(id, "task.created", { code, stage, title: input.title }, actorBotId);
-      const task = yield* readTaskById(id);
-      yield* publishSnapshot();
-      return task;
+      return yield* readTaskById(id);
     });
 
-    const linkThreadUnlocked = Effect.fn("ForkBoardService.linkThreadUnlocked")(function* (
+    const linkThreadSql = Effect.fn("ForkBoardService.linkThreadSql")(function* (
       input: ForkBoardLinkThreadInput,
       actorBotId?: string,
     ) {
@@ -504,9 +520,7 @@ export const layer = Layer.effect(
         { environmentId: input.environmentId, threadId: input.threadId, role },
         actorBotId,
       );
-      const task = yield* readTaskById(input.taskId);
-      yield* publishSnapshot();
-      return task;
+      return yield* readTaskById(input.taskId);
     });
 
     return ForkBoardService.of({
@@ -533,58 +547,78 @@ export const layer = Layer.effect(
         });
       }),
       createTask: Effect.fn("ForkBoardService.createTask")(function* (input, actorBotId) {
-        return yield* writeLock.withPermits(1)(createTaskUnlocked(input, actorBotId));
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            const task = yield* inTransaction("create task", createTaskSql(input, actorBotId));
+            yield* publishSnapshot();
+            return task;
+          }),
+        );
       }),
       updateTask: Effect.fn("ForkBoardService.updateTask")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const existing = yield* readTaskById(input.taskId);
-            const now = yield* nowIso();
-            const title = input.title ?? existing.title;
-            const description = input.description ?? existing.description;
-            const projectKey =
-              input.projectKey === undefined ? existing.projectKey : input.projectKey;
-            const projectLabel =
-              input.projectLabel === undefined ? existing.projectLabel : input.projectLabel;
-            const preferredEnvironmentId =
-              input.preferredEnvironmentId === undefined
-                ? existing.preferredEnvironmentId
-                : input.preferredEnvironmentId;
-            const priority = input.priority ?? existing.priority;
-            const rawInput = input.rawInput ?? existing.rawInput;
-            const confirmedScope = input.confirmedScope ?? existing.confirmedScope;
-            const constraints = input.constraints ?? existing.constraints;
-            const acceptance = input.acceptance ?? existing.acceptance;
-            const acceptanceJson = yield* encodeAcceptanceListJson(acceptance).pipe(
-              Effect.mapError((error) => storageError("encode acceptance", error)),
+            const task = yield* inTransaction(
+              "update task",
+              Effect.gen(function* () {
+                const existing = yield* readTaskById(input.taskId);
+                if (existing.stage === "archived" && input.manualNeedsYou === true) {
+                  return yield* new ForkBoardError({
+                    reason: "invalid_input",
+                    message: "Cannot flag an archived task as Needs You.",
+                  });
+                }
+                const now = yield* nowIso();
+                const title = input.title ?? existing.title;
+                const description = input.description ?? existing.description;
+                const projectKey =
+                  input.projectKey === undefined ? existing.projectKey : input.projectKey;
+                const projectLabel =
+                  input.projectLabel === undefined ? existing.projectLabel : input.projectLabel;
+                const preferredEnvironmentId =
+                  input.preferredEnvironmentId === undefined
+                    ? existing.preferredEnvironmentId
+                    : input.preferredEnvironmentId;
+                const priority = input.priority ?? existing.priority;
+                const rawInput = input.rawInput ?? existing.rawInput;
+                const confirmedScope = input.confirmedScope ?? existing.confirmedScope;
+                const constraints = input.constraints ?? existing.constraints;
+                const acceptance = input.acceptance ?? existing.acceptance;
+                const acceptanceJson = yield* encodeAcceptanceListJson(acceptance).pipe(
+                  Effect.mapError((error) => storageError("encode acceptance", error)),
+                );
+                const manualNeedsYou =
+                  existing.stage === "archived"
+                    ? false
+                    : (input.manualNeedsYou ?? existing.manualNeedsYou);
+                const manualNeedsYouReason = !manualNeedsYou
+                  ? null
+                  : input.manualNeedsYouReason === undefined
+                    ? existing.manualNeedsYouReason
+                    : input.manualNeedsYouReason;
+
+                yield* sql`
+                  UPDATE fork_board_tasks
+                  SET title = ${title},
+                      description = ${description},
+                      project_key = ${projectKey},
+                      project_label = ${projectLabel},
+                      preferred_environment_id = ${preferredEnvironmentId},
+                      priority = ${priority},
+                      raw_input = ${rawInput},
+                      confirmed_scope = ${confirmedScope},
+                      constraints = ${constraints},
+                      acceptance_json = ${acceptanceJson},
+                      manual_needs_you = ${manualNeedsYou ? 1 : 0},
+                      manual_needs_you_reason = ${manualNeedsYouReason},
+                      updated_at = ${now}
+                  WHERE id = ${input.taskId}
+                `.pipe(Effect.mapError((error) => storageError("update task", error)));
+
+                yield* recordEvent(input.taskId, "task.updated", { title }, actorBotId);
+                return yield* readTaskById(input.taskId);
+              }),
             );
-            const manualNeedsYou = input.manualNeedsYou ?? existing.manualNeedsYou;
-            const manualNeedsYouReason = !manualNeedsYou
-              ? null
-              : input.manualNeedsYouReason === undefined
-                ? existing.manualNeedsYouReason
-                : input.manualNeedsYouReason;
-
-            yield* sql`
-              UPDATE fork_board_tasks
-              SET title = ${title},
-                  description = ${description},
-                  project_key = ${projectKey},
-                  project_label = ${projectLabel},
-                  preferred_environment_id = ${preferredEnvironmentId},
-                  priority = ${priority},
-                  raw_input = ${rawInput},
-                  confirmed_scope = ${confirmedScope},
-                  constraints = ${constraints},
-                  acceptance_json = ${acceptanceJson},
-                  manual_needs_you = ${manualNeedsYou ? 1 : 0},
-                  manual_needs_you_reason = ${manualNeedsYouReason},
-                  updated_at = ${now}
-              WHERE id = ${input.taskId}
-            `.pipe(Effect.mapError((error) => storageError("update task", error)));
-
-            yield* recordEvent(input.taskId, "task.updated", { title }, actorBotId);
-            const task = yield* readTaskById(input.taskId);
             yield* publishSnapshot();
             return task;
           }),
@@ -593,31 +627,36 @@ export const layer = Layer.effect(
       moveStage: Effect.fn("ForkBoardService.moveStage")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const existing = yield* readTaskById(input.taskId);
-            const now = yield* nowIso();
-            const sortOrder =
-              input.sortOrder !== undefined
-                ? input.sortOrder
-                : existing.stage === input.stage
-                  ? existing.sortOrder
-                  : yield* nextSortOrder(input.stage);
+            const task = yield* inTransaction(
+              "move stage",
+              Effect.gen(function* () {
+                const existing = yield* readTaskById(input.taskId);
+                const now = yield* nowIso();
+                const sortOrder =
+                  input.sortOrder !== undefined
+                    ? input.sortOrder
+                    : existing.stage === input.stage
+                      ? existing.sortOrder
+                      : yield* nextSortOrder(input.stage);
 
-            yield* sql`
-              UPDATE fork_board_tasks
-              SET stage = ${input.stage},
-                  sort_order = ${sortOrder},
-                  archived_at = ${null},
-                  updated_at = ${now}
-              WHERE id = ${input.taskId}
-            `.pipe(Effect.mapError((error) => storageError("move stage", error)));
+                yield* sql`
+                  UPDATE fork_board_tasks
+                  SET stage = ${input.stage},
+                      sort_order = ${sortOrder},
+                      archived_at = ${null},
+                      updated_at = ${now}
+                  WHERE id = ${input.taskId}
+                `.pipe(Effect.mapError((error) => storageError("move stage", error)));
 
-            yield* recordEvent(
-              input.taskId,
-              "task.stage_moved",
-              { from: existing.stage, to: input.stage },
-              actorBotId,
+                yield* recordEvent(
+                  input.taskId,
+                  "task.stage_moved",
+                  { from: existing.stage, to: input.stage },
+                  actorBotId,
+                );
+                return yield* readTaskById(input.taskId);
+              }),
             );
-            const task = yield* readTaskById(input.taskId);
             yield* publishSnapshot();
             return task;
           }),
@@ -626,20 +665,25 @@ export const layer = Layer.effect(
       archiveTask: Effect.fn("ForkBoardService.archiveTask")(function* (taskId, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const existing = yield* readTaskById(taskId);
-            const now = yield* nowIso();
-            yield* sql`
-              UPDATE fork_board_tasks
-              SET stage = ${"archived"},
-                  manual_needs_you = ${0},
-                  manual_needs_you_reason = ${null},
-                  archived_at = ${now},
-                  updated_at = ${now}
-              WHERE id = ${taskId}
-            `.pipe(Effect.mapError((error) => storageError("archive task", error)));
+            const task = yield* inTransaction(
+              "archive task",
+              Effect.gen(function* () {
+                const existing = yield* readTaskById(taskId);
+                const now = yield* nowIso();
+                yield* sql`
+                  UPDATE fork_board_tasks
+                  SET stage = ${"archived"},
+                      manual_needs_you = ${0},
+                      manual_needs_you_reason = ${null},
+                      archived_at = ${now},
+                      updated_at = ${now}
+                  WHERE id = ${taskId}
+                `.pipe(Effect.mapError((error) => storageError("archive task", error)));
 
-            yield* recordEvent(taskId, "task.archived", { from: existing.stage }, actorBotId);
-            const task = yield* readTaskById(taskId);
+                yield* recordEvent(taskId, "task.archived", { from: existing.stage }, actorBotId);
+                return yield* readTaskById(taskId);
+              }),
+            );
             yield* publishSnapshot();
             return task;
           }),
@@ -648,21 +692,31 @@ export const layer = Layer.effect(
       restoreTask: Effect.fn("ForkBoardService.restoreTask")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            yield* readTaskById(input.taskId);
-            const now = yield* nowIso();
-            const targetStage = input.stage ?? "todo";
-            const sortOrder = yield* nextSortOrder(targetStage);
-            yield* sql`
-              UPDATE fork_board_tasks
-              SET stage = ${targetStage},
-                  sort_order = ${sortOrder},
-                  archived_at = ${null},
-                  updated_at = ${now}
-              WHERE id = ${input.taskId}
-            `.pipe(Effect.mapError((error) => storageError("restore task", error)));
+            const task = yield* inTransaction(
+              "restore task",
+              Effect.gen(function* () {
+                yield* readTaskById(input.taskId);
+                const now = yield* nowIso();
+                const targetStage = input.stage ?? "todo";
+                const sortOrder = yield* nextSortOrder(targetStage);
+                yield* sql`
+                  UPDATE fork_board_tasks
+                  SET stage = ${targetStage},
+                      sort_order = ${sortOrder},
+                      archived_at = ${null},
+                      updated_at = ${now}
+                  WHERE id = ${input.taskId}
+                `.pipe(Effect.mapError((error) => storageError("restore task", error)));
 
-            yield* recordEvent(input.taskId, "task.restored", { stage: targetStage }, actorBotId);
-            const task = yield* readTaskById(input.taskId);
+                yield* recordEvent(
+                  input.taskId,
+                  "task.restored",
+                  { stage: targetStage },
+                  actorBotId,
+                );
+                return yield* readTaskById(input.taskId);
+              }),
+            );
             yield* publishSnapshot();
             return task;
           }),
@@ -671,44 +725,60 @@ export const layer = Layer.effect(
       deleteTask: Effect.fn("ForkBoardService.deleteTask")(function* (taskId, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            yield* readTaskById(taskId);
-            yield* sql`DELETE FROM fork_board_task_threads WHERE task_id = ${taskId}`.pipe(
-              Effect.mapError((error) => storageError("delete task links", error)),
+            yield* inTransaction(
+              "delete task",
+              Effect.gen(function* () {
+                yield* readTaskById(taskId);
+                yield* sql`DELETE FROM fork_board_task_threads WHERE task_id = ${taskId}`.pipe(
+                  Effect.mapError((error) => storageError("delete task links", error)),
+                );
+                yield* sql`DELETE FROM fork_board_tasks WHERE id = ${taskId}`.pipe(
+                  Effect.mapError((error) => storageError("delete task", error)),
+                );
+                yield* recordEvent(taskId, "task.deleted", {}, actorBotId);
+              }),
             );
-            yield* sql`DELETE FROM fork_board_tasks WHERE id = ${taskId}`.pipe(
-              Effect.mapError((error) => storageError("delete task", error)),
-            );
-            yield* recordEvent(taskId, "task.deleted", {}, actorBotId);
             yield* publishSnapshot();
           }),
         );
       }),
       linkThread: Effect.fn("ForkBoardService.linkThread")(function* (input, actorBotId) {
-        return yield* writeLock.withPermits(1)(linkThreadUnlocked(input, actorBotId));
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            const task = yield* inTransaction("link thread", linkThreadSql(input, actorBotId));
+            yield* publishSnapshot();
+            return task;
+          }),
+        );
       }),
       unlinkThread: Effect.fn("ForkBoardService.unlinkThread")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            yield* readTaskById(input.taskId);
-            const now = yield* nowIso();
-            yield* sql`
-              DELETE FROM fork_board_task_threads
-              WHERE task_id = ${input.taskId}
-                AND environment_id = ${input.environmentId}
-                AND thread_id = ${input.threadId}
-            `.pipe(Effect.mapError((error) => storageError("unlink thread", error)));
+            const task = yield* inTransaction(
+              "unlink thread",
+              Effect.gen(function* () {
+                yield* readTaskById(input.taskId);
+                const now = yield* nowIso();
+                yield* sql`
+                  DELETE FROM fork_board_task_threads
+                  WHERE task_id = ${input.taskId}
+                    AND environment_id = ${input.environmentId}
+                    AND thread_id = ${input.threadId}
+                `.pipe(Effect.mapError((error) => storageError("unlink thread", error)));
 
-            yield* sql`
-              UPDATE fork_board_tasks SET updated_at = ${now} WHERE id = ${input.taskId}
-            `.pipe(Effect.mapError((error) => storageError("touch task on unlink", error)));
+                yield* sql`
+                  UPDATE fork_board_tasks SET updated_at = ${now} WHERE id = ${input.taskId}
+                `.pipe(Effect.mapError((error) => storageError("touch task on unlink", error)));
 
-            yield* recordEvent(
-              input.taskId,
-              "thread.unlinked",
-              { environmentId: input.environmentId, threadId: input.threadId },
-              actorBotId,
+                yield* recordEvent(
+                  input.taskId,
+                  "thread.unlinked",
+                  { environmentId: input.environmentId, threadId: input.threadId },
+                  actorBotId,
+                );
+                return yield* readTaskById(input.taskId);
+              }),
             );
-            const task = yield* readTaskById(input.taskId);
             yield* publishSnapshot();
             return task;
           }),
@@ -717,55 +787,71 @@ export const layer = Layer.effect(
       promoteThread: Effect.fn("ForkBoardService.promoteThread")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const existingLink = yield* sql<{ readonly task_id: string }>`
-              SELECT task_id FROM fork_board_task_threads
-              WHERE environment_id = ${input.environmentId} AND thread_id = ${input.threadId}
-              LIMIT 1
-            `.pipe(Effect.mapError((error) => storageError("check existing link", error)));
-            if (existingLink.length > 0) {
-              const linkedTask = yield* readTaskById(existingLink[0]!.task_id);
-              if (linkedTask.stage !== "archived") return linkedTask;
-              const now = yield* nowIso();
-              const targetStage = input.stage ?? "doing";
-              const sortOrder = yield* nextSortOrder(targetStage);
-              yield* sql`
-                UPDATE fork_board_tasks
-                SET stage = ${targetStage},
-                    sort_order = ${sortOrder},
-                    archived_at = ${null},
-                    updated_at = ${now}
-                WHERE id = ${linkedTask.id}
-              `.pipe(Effect.mapError((error) => storageError("restore promoted task", error)));
-              yield* recordEvent(
-                linkedTask.id,
-                "task.restored",
-                { stage: targetStage, via: "promote" },
-                actorBotId,
-              );
-              const restored = yield* readTaskById(linkedTask.id);
+            const outcome = yield* inTransaction(
+              "promote thread",
+              Effect.gen(function* () {
+                const existingLink = yield* sql<{ readonly task_id: string }>`
+                  SELECT t.id AS task_id
+                  FROM fork_board_task_threads l
+                  INNER JOIN fork_board_tasks t ON t.id = l.task_id
+                  WHERE l.environment_id = ${input.environmentId} AND l.thread_id = ${input.threadId}
+                  ORDER BY CASE WHEN t.stage = 'archived' THEN 1 ELSE 0 END, t.updated_at DESC, l.rowid ASC
+                  LIMIT 1
+                `.pipe(Effect.mapError((error) => storageError("check existing link", error)));
+                if (existingLink.length > 0) {
+                  const linkedTask = yield* readTaskById(existingLink[0]!.task_id);
+                  if (linkedTask.stage !== "archived") {
+                    return { task: linkedTask, mutated: false } as const;
+                  }
+                  const now = yield* nowIso();
+                  const targetStage = input.stage ?? "doing";
+                  const sortOrder = yield* nextSortOrder(targetStage);
+                  yield* sql`
+                    UPDATE fork_board_tasks
+                    SET stage = ${targetStage},
+                        sort_order = ${sortOrder},
+                        archived_at = ${null},
+                        updated_at = ${now}
+                    WHERE id = ${linkedTask.id}
+                  `.pipe(Effect.mapError((error) => storageError("restore promoted task", error)));
+                  yield* recordEvent(
+                    linkedTask.id,
+                    "task.restored",
+                    { stage: targetStage, via: "promote" },
+                    actorBotId,
+                  );
+                  const restored = yield* readTaskById(linkedTask.id);
+                  return { task: restored, mutated: true } as const;
+                }
+                const created = yield* createTaskSql(
+                  {
+                    title: input.title,
+                    ...(input.description === undefined ? {} : { description: input.description }),
+                    stage: input.stage ?? "doing",
+                    ...(input.projectKey === undefined ? {} : { projectKey: input.projectKey }),
+                    ...(input.projectLabel === undefined
+                      ? {}
+                      : { projectLabel: input.projectLabel }),
+                    preferredEnvironmentId: input.environmentId,
+                  },
+                  actorBotId,
+                );
+                const linked = yield* linkThreadSql(
+                  {
+                    taskId: created.id,
+                    environmentId: input.environmentId,
+                    threadId: input.threadId,
+                    role: "primary",
+                  },
+                  actorBotId,
+                );
+                return { task: linked, mutated: true } as const;
+              }),
+            );
+            if (outcome.mutated) {
               yield* publishSnapshot();
-              return restored;
             }
-            const task = yield* createTaskUnlocked(
-              {
-                title: input.title,
-                ...(input.description === undefined ? {} : { description: input.description }),
-                stage: input.stage ?? "doing",
-                ...(input.projectKey === undefined ? {} : { projectKey: input.projectKey }),
-                ...(input.projectLabel === undefined ? {} : { projectLabel: input.projectLabel }),
-                preferredEnvironmentId: input.environmentId,
-              },
-              actorBotId,
-            );
-            return yield* linkThreadUnlocked(
-              {
-                taskId: task.id,
-                environmentId: input.environmentId,
-                threadId: input.threadId,
-                role: "primary",
-              },
-              actorBotId,
-            );
+            return outcome.task;
           }),
         );
       }),
@@ -773,24 +859,35 @@ export const layer = Layer.effect(
         function* (input, actorBotId) {
           return yield* writeLock.withPermits(1)(
             Effect.gen(function* () {
-              yield* readTaskById(input.taskId);
-              const now = yield* nowIso();
-              const reason = input.manualNeedsYou ? (input.reason ?? null) : null;
-              yield* sql`
-              UPDATE fork_board_tasks
-              SET manual_needs_you = ${input.manualNeedsYou ? 1 : 0},
-                  manual_needs_you_reason = ${reason},
-                  updated_at = ${now}
-              WHERE id = ${input.taskId}
-            `.pipe(Effect.mapError((error) => storageError("set manual needs-you", error)));
+              const task = yield* inTransaction(
+                "set manual needs-you",
+                Effect.gen(function* () {
+                  const existing = yield* readTaskById(input.taskId);
+                  if (existing.stage === "archived" && input.manualNeedsYou) {
+                    return yield* new ForkBoardError({
+                      reason: "invalid_input",
+                      message: "Cannot flag an archived task as Needs You.",
+                    });
+                  }
+                  const now = yield* nowIso();
+                  const reason = input.manualNeedsYou ? (input.reason ?? null) : null;
+                  yield* sql`
+                    UPDATE fork_board_tasks
+                    SET manual_needs_you = ${input.manualNeedsYou ? 1 : 0},
+                        manual_needs_you_reason = ${reason},
+                        updated_at = ${now}
+                    WHERE id = ${input.taskId}
+                  `.pipe(Effect.mapError((error) => storageError("set manual needs-you", error)));
 
-              yield* recordEvent(
-                input.taskId,
-                "task.manual_needs_you",
-                { manualNeedsYou: input.manualNeedsYou, reason },
-                actorBotId,
+                  yield* recordEvent(
+                    input.taskId,
+                    "task.manual_needs_you",
+                    { manualNeedsYou: input.manualNeedsYou, reason },
+                    actorBotId,
+                  );
+                  return yield* readTaskById(input.taskId);
+                }),
               );
-              const task = yield* readTaskById(input.taskId);
               yield* publishSnapshot();
               return task;
             }),
@@ -801,7 +898,7 @@ export const layer = Layer.effect(
         const rows = yield* sql<BotRow>`
           SELECT * FROM fork_bots WHERE id = ${botId} LIMIT 1
         `.pipe(Effect.mapError((error) => storageError("get bot", error)));
-        if (rows.length > 0) return mapBotRow(rows[0]!);
+        if (rows.length > 0) return toBotRecord(rows[0]!);
         if (botId === FORK_PRIMARY_BOT_ID) return yield* ensurePrimaryBotSeeded();
         return yield* new ForkBoardError({
           reason: "not_found",
@@ -811,55 +908,66 @@ export const layer = Layer.effect(
       updateBotRecord: Effect.fn("ForkBoardService.updateBotRecord")(function* (botId, patch) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const rows = yield* sql<BotRow>`
-              SELECT * FROM fork_bots WHERE id = ${botId} LIMIT 1
-            `.pipe(Effect.mapError((error) => storageError("read bot for update", error)));
-            const current =
-              rows.length > 0
-                ? mapBotRow(rows[0]!)
-                : botId === FORK_PRIMARY_BOT_ID
-                  ? yield* ensurePrimaryBotSeeded()
-                  : yield* new ForkBoardError({
-                      reason: "not_found",
-                      message: `Bot ${botId} was not found.`,
-                    });
-            const now = yield* nowIso();
-            const name = patch.name ?? current.name;
-            const description = patch.description ?? current.description;
-            const systemPrompt = patch.systemPrompt ?? current.systemPrompt;
-            const modelSelection =
-              patch.modelSelection === undefined ? current.modelSelection : patch.modelSelection;
-            const modelSelectionJson =
-              modelSelection === null
-                ? null
-                : yield* encodeModelSelectionJson(modelSelection).pipe(
-                    Effect.mapError((error) => storageError("encode model selection", error)),
-                  );
-            const workspacePath = patch.workspacePath ?? current.workspacePath;
-            const projectId = patch.projectId === undefined ? current.projectId : patch.projectId;
-            const activeThreadId =
-              patch.activeThreadId === undefined ? current.activeThreadId : patch.activeThreadId;
-            const enabled = patch.enabled ?? current.enabled;
+            const updated = yield* inTransaction(
+              "update bot",
+              Effect.gen(function* () {
+                const rows = yield* sql<BotRow>`
+                  SELECT * FROM fork_bots WHERE id = ${botId} LIMIT 1
+                `.pipe(Effect.mapError((error) => storageError("read bot for update", error)));
+                const current =
+                  rows.length > 0
+                    ? toBotRecord(rows[0]!)
+                    : botId === FORK_PRIMARY_BOT_ID
+                      ? yield* ensurePrimaryBotSeeded()
+                      : yield* new ForkBoardError({
+                          reason: "not_found",
+                          message: `Bot ${botId} was not found.`,
+                        });
+                const now = yield* nowIso();
+                const name = patch.name ?? current.name;
+                const description = patch.description ?? current.description;
+                const systemPrompt = patch.systemPrompt ?? current.systemPrompt;
+                const modelSelection =
+                  patch.modelSelection === undefined
+                    ? current.modelSelection
+                    : patch.modelSelection;
+                const modelSelectionJson =
+                  modelSelection === null
+                    ? null
+                    : yield* encodeModelSelectionJson(modelSelection).pipe(
+                        Effect.mapError((error) => storageError("encode model selection", error)),
+                      );
+                const workspacePath = patch.workspacePath ?? managedBotWorkspacePath(botId);
+                const projectId =
+                  patch.projectId === undefined ? current.projectId : patch.projectId;
+                const activeThreadId =
+                  patch.activeThreadId === undefined
+                    ? current.activeThreadId
+                    : patch.activeThreadId;
+                const enabled = patch.enabled ?? current.enabled;
 
-            yield* sql`
-              UPDATE fork_bots
-              SET name = ${name},
-                  description = ${description},
-                  system_prompt = ${systemPrompt},
-                  model_selection_json = ${modelSelectionJson},
-                  workspace_path = ${workspacePath},
-                  project_id = ${projectId},
-                  active_thread_id = ${activeThreadId},
-                  enabled = ${enabled ? 1 : 0},
-                  updated_at = ${now}
-              WHERE id = ${botId}
-            `.pipe(Effect.mapError((error) => storageError("update bot", error)));
+                yield* sql`
+                  UPDATE fork_bots
+                  SET name = ${name},
+                      description = ${description},
+                      system_prompt = ${systemPrompt},
+                      model_selection_json = ${modelSelectionJson},
+                      workspace_path = ${workspacePath},
+                      project_id = ${projectId},
+                      active_thread_id = ${activeThreadId},
+                      enabled = ${enabled ? 1 : 0},
+                      updated_at = ${now}
+                  WHERE id = ${botId}
+                `.pipe(Effect.mapError((error) => storageError("update bot", error)));
 
+                const updatedRows = yield* sql<BotRow>`
+                  SELECT * FROM fork_bots WHERE id = ${botId} LIMIT 1
+                `.pipe(Effect.mapError((error) => storageError("read updated bot", error)));
+                return toBotRecord(updatedRows[0]!);
+              }),
+            );
             yield* publishSnapshot();
-            const updatedRows = yield* sql<BotRow>`
-              SELECT * FROM fork_bots WHERE id = ${botId} LIMIT 1
-            `.pipe(Effect.mapError((error) => storageError("read updated bot", error)));
-            return mapBotRow(updatedRows[0]!);
+            return updated;
           }),
         );
       }),
