@@ -15,6 +15,7 @@ import {
   type EnvironmentId,
   type ClientGuardedRpcTag,
   FORK_DEVICE_KEYS_WS_METHODS, // fork: self-hosted devices
+  FORK_BOARD_WS_METHODS, // fork: master bot and kanban board
   ORCHESTRATION_V2_WS_METHODS,
   THREAD_RELATION_GRAPH_WS_METHODS, // fork: thread graph
   WS_METHODS,
@@ -94,7 +95,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeProjectClones
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve
-  | typeof FORK_DEVICE_KEYS_WS_METHODS.subscribe; // fork: self-hosted devices
+  | typeof FORK_DEVICE_KEYS_WS_METHODS.subscribe // fork: self-hosted devices
+  | typeof FORK_BOARD_WS_METHODS.boardSubscribe; // fork: master bot and kanban board
 
 export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.chatGptHandoffSubscribe

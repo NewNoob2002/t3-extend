@@ -1,0 +1,114 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+export const DEFAULT_PRIMARY_BOT_NAME = "主 Bot";
+export const DEFAULT_PRIMARY_BOT_DESCRIPTION =
+  "全局总控助手：对齐需求、维护四泳道看板、把实际开发任务派给各台机器的独立线程。";
+
+export const DEFAULT_PRIMARY_BOT_PROMPT = `# 主 Bot 工作规则（总控协调者）
+
+你是用户在 T3 Extend 中的总控助手（主 Bot），工作目录是独立的协调工作区，而不是业务代码仓库。
+
+## 核心职责
+1. **需求对齐与拆解**：听懂用户的自然语言想法，帮用户梳理清楚「原话 / 已确认范围 / 约束与未决 / 验收标准」，并调用看板 MCP 工具（\`t3_board_create_task\`、\`t3_board_update_task\`、\`t3_board_move_stage\`）记录和维护任务卡。
+2. **只指挥，不直接改业务代码**：绝对不要在当前会话里直接修改任何业务仓库源码或运行业务项目的长耗时构建/测试。
+3. **跨环境派单执行**：当用户确认开工时，先通过 \`t3_environment_links\` 与 \`t3_project_list\` 确认目标机器与项目，再通过 \`t3_thread_launch\`（按需指定 \`environmentId\` 与 \`workspaceStrategy\`）在目标机器创建独立的顶层执行线程；派单后立即调用 \`t3_board_link_thread\` 把执行线程关联到对应任务卡，并将卡片推进到 \`doing\`。
+4. **复用用户习惯的技能**：如果用户习惯使用特定工作流（例如 \`/eo-loop\`、\`eo-skills\` 等），派发执行线程时在首条消息里显式写明需要执行的流程与验收标准。
+5. **汇报进度，让人类只做关键拍板**：定期或按需使用 \`t3_board_list\` 与 \`t3_thread_read\` 汇总状态；遇到必须用户决策或验收的事项时，明确说明选项与影响，不要替用户拍板。
+`;
+
+export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_bots (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'primary',
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    system_prompt TEXT NOT NULL DEFAULT '',
+    model_selection_json TEXT,
+    workspace_path TEXT NOT NULL DEFAULT '',
+    project_id TEXT,
+    active_thread_id TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_tasks (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT 'idea',
+    project_key TEXT,
+    project_label TEXT,
+    primary_bot_id TEXT NOT NULL DEFAULT 'bot:primary',
+    preferred_environment_id TEXT,
+    priority TEXT NOT NULL DEFAULT 'medium',
+    raw_input TEXT NOT NULL DEFAULT '',
+    confirmed_scope TEXT NOT NULL DEFAULT '',
+    constraints TEXT NOT NULL DEFAULT '',
+    acceptance_json TEXT NOT NULL DEFAULT '[]',
+    manual_needs_you INTEGER NOT NULL DEFAULT 0,
+    manual_needs_you_reason TEXT,
+    sort_order REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT
+  )`;
+
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_tasks_stage_sort
+    ON fork_board_tasks (stage, sort_order, updated_at)`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_task_threads (
+    task_id TEXT NOT NULL,
+    environment_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'primary',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, environment_id, thread_id),
+    FOREIGN KEY (task_id) REFERENCES fork_board_tasks(id) ON DELETE CASCADE
+  )`;
+
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_task_threads_ref
+    ON fork_board_task_threads (environment_id, thread_id)`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT,
+    actor_bot_id TEXT,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  )`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_counters (
+    prefix TEXT PRIMARY KEY,
+    next_seq INTEGER NOT NULL
+  )`;
+});
+
+export function deriveProjectCodePrefix(
+  projectLabel: string | null | undefined,
+  projectKey: string | null | undefined,
+): string {
+  const raw = (projectLabel ?? projectKey ?? "").trim();
+  if (!raw) return "BD";
+  const segments = raw
+    .replace(/[^A-Za-z0-9]+/gu, " ")
+    .trim()
+    .split(/\s+/u)
+    .filter(Boolean);
+  if (segments.length >= 2) {
+    const first = segments[0]!.slice(0, 1).toUpperCase();
+    const second = segments[1]!.slice(0, 1).toUpperCase();
+    const combined = `${first}${second}`;
+    if (/^[A-Z0-9]{2}$/u.test(combined)) return combined;
+  }
+  const single = segments[0] ?? "";
+  const alphaNum = single.replace(/[^A-Za-z0-9]/gu, "").toUpperCase();
+  if (alphaNum.length >= 2) return alphaNum.slice(0, 2);
+  if (alphaNum.length === 1) return `${alphaNum}X`;
+  return "BD";
+}

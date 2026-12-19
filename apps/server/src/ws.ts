@@ -23,6 +23,7 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import { makePushRpcHandlers } from "./fork/push/pushRpcHandlers.ts"; // fork: UnifiedPush registrations
 import { themeBackgroundRpcHandlers } from "./fork/themeBackground/rpcHandlers.ts"; // fork: theme background upload
 import { makeDeviceRpcHandlers } from "./fork/deviceKeys/deviceRpcHandlers.ts"; // fork: self-hosted pairing
+import { makeForkBoardRpcHandlers } from "./fork/bots/forkBoardRpcHandlers.ts"; // fork: master bot and kanban board
 import { withClientBrowserRouting } from "./fork/clientBrowserRouting.ts"; // fork: phone tabs stay headless
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -2659,6 +2660,7 @@ export const layerWsRpc = (
 
       const pushHandlers = yield* makePushRpcHandlers(currentSessionId); // fork: UnifiedPush registrations
       const deviceHandlers = yield* makeDeviceRpcHandlers(currentSession); // fork: self-hosted pairing
+      const forkBoardHandlers = yield* makeForkBoardRpcHandlers(); // fork: master bot and kanban board
 
       const resolveSearchThreadInput = Effect.fn("ws.orchestrationV2.resolveSearchThreadInput")(
         function* (input: OrchestrationV2SearchThreadInput) {
@@ -2715,6 +2717,7 @@ export const layerWsRpc = (
         [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
         ...pushHandlers, // fork: UnifiedPush registrations
         ...deviceHandlers, // fork: self-hosted pairing
+        ...forkBoardHandlers, // fork: master bot and kanban board
         ...themeBackgroundRpcHandlers, // fork: theme background upload
         [THREAD_RELATION_GRAPH_WS_METHODS.subscribe]: (input) =>
           // fork: thread graph

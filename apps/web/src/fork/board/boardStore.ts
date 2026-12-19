@@ -1,0 +1,322 @@
+// fork: client state, RPC subscriptions, commands, and board projection hook for Master Bot and Kanban board.
+import { useAtomValue } from "@effect/atom-react";
+import {
+  boardProjectMemberKey,
+  projectBoard,
+  shortenEnvironmentLabel,
+  type BoardEnvironmentInfo,
+  type BoardProjectInfo,
+  type BoardProjectionResult,
+} from "@t3tools/client-runtime/fork/board/boardProjection";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  AuthOrchestrationOperateScope,
+  FORK_BOARD_WS_METHODS,
+  ORCHESTRATION_V2_WS_METHODS,
+  type EnvironmentId,
+  type ForkBoardActiveStage,
+  type ForkBoardSnapshot,
+  type ForkBotRecord,
+  type ForkBotState,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { useClientSettings } from "../../hooks/useSettings";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useProjects, useThreadShells } from "../../state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironmentScope } from "../../state/session";
+
+const forkBoardSnapshotAtom = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fork-board:subscribe",
+  tag: FORK_BOARD_WS_METHODS.boardSubscribe,
+  idleTtlMs: 60_000,
+});
+
+const forkBotStateAtom = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fork-bot:state",
+  tag: FORK_BOARD_WS_METHODS.botGetState,
+  staleTimeMs: 5_000,
+  idleTtlMs: 60_000,
+});
+
+const serial = {
+  mode: "serial" as const,
+  key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
+};
+
+export const forkBoardCommands = {
+  updateBotProfile: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-bot:update-profile",
+    tag: FORK_BOARD_WS_METHODS.botUpdateProfile,
+    concurrency: serial,
+  }),
+  newBotTopic: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-bot:new-topic",
+    tag: FORK_BOARD_WS_METHODS.botNewTopic,
+    concurrency: serial,
+  }),
+  createTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:create-task",
+    tag: FORK_BOARD_WS_METHODS.boardCreateTask,
+    concurrency: serial,
+  }),
+  updateTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:update-task",
+    tag: FORK_BOARD_WS_METHODS.boardUpdateTask,
+    concurrency: serial,
+  }),
+  moveStage: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:move-stage",
+    tag: FORK_BOARD_WS_METHODS.boardMoveStage,
+    concurrency: serial,
+  }),
+  archiveTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:archive-task",
+    tag: FORK_BOARD_WS_METHODS.boardArchiveTask,
+    concurrency: serial,
+  }),
+  restoreTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:restore-task",
+    tag: FORK_BOARD_WS_METHODS.boardRestoreTask,
+    concurrency: serial,
+  }),
+  deleteTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:delete-task",
+    tag: FORK_BOARD_WS_METHODS.boardDeleteTask,
+    concurrency: serial,
+  }),
+  linkThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:link-thread",
+    tag: FORK_BOARD_WS_METHODS.boardLinkThread,
+    concurrency: serial,
+  }),
+  unlinkThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:unlink-thread",
+    tag: FORK_BOARD_WS_METHODS.boardUnlinkThread,
+    concurrency: serial,
+  }),
+  promoteThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:promote-thread",
+    tag: FORK_BOARD_WS_METHODS.boardPromoteThread,
+    concurrency: serial,
+  }),
+  setManualNeedsYou: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:set-manual-needs-you",
+    tag: FORK_BOARD_WS_METHODS.boardSetManualNeedsYou,
+    concurrency: serial,
+  }),
+  launchThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:launch-thread",
+    tag: ORCHESTRATION_V2_WS_METHODS.launchThread,
+    concurrency: serial,
+  }),
+};
+
+export function refreshForkBotState(environmentId: EnvironmentId): void {
+  appAtomRegistry.refresh(forkBotStateAtom({ environmentId, input: {} }));
+}
+
+const EMPTY_BOARD_SNAPSHOT_ATOM = Atom.make<AsyncResult.AsyncResult<ForkBoardSnapshot, unknown>>(
+  AsyncResult.initial(false),
+).pipe(Atom.withLabel("fork-board:snapshot:empty"));
+
+const EMPTY_BOT_STATE_ATOM = Atom.make<AsyncResult.AsyncResult<ForkBotState, unknown>>(
+  AsyncResult.initial(false),
+).pipe(Atom.withLabel("fork-bot:state:empty"));
+
+export type BoardLayoutMode = "flat" | "grouped";
+
+interface BoardUiStoreState {
+  readonly masterEnvironmentId: EnvironmentId | null;
+  readonly projectKey: string | null;
+  readonly filterEnvironmentId: EnvironmentId | null;
+  readonly layout: BoardLayoutMode;
+  readonly includeOrdinaryThreads: boolean;
+  readonly searchQuery: string;
+  readonly selectedCardKey: string | null;
+  readonly createDialogOpen: boolean;
+  readonly createDialogStage: ForkBoardActiveStage;
+  readonly archiveSheetOpen: boolean;
+  readonly setMasterEnvironmentId: (environmentId: EnvironmentId | null) => void;
+  readonly setProjectKey: (projectKey: string | null) => void;
+  readonly setFilterEnvironmentId: (environmentId: EnvironmentId | null) => void;
+  readonly setLayout: (layout: BoardLayoutMode) => void;
+  readonly toggleIncludeOrdinaryThreads: () => void;
+  readonly setSearchQuery: (query: string) => void;
+  readonly setSelectedCardKey: (key: string | null) => void;
+  readonly openCreateDialog: (stage?: ForkBoardActiveStage) => void;
+  readonly closeCreateDialog: () => void;
+  readonly setArchiveSheetOpen: (open: boolean) => void;
+}
+
+export const useBoardUiStore = create<BoardUiStoreState>()(
+  persist(
+    (set) => ({
+      masterEnvironmentId: null,
+      projectKey: null,
+      filterEnvironmentId: null,
+      layout: "flat",
+      includeOrdinaryThreads: true,
+      searchQuery: "",
+      selectedCardKey: null,
+      createDialogOpen: false,
+      createDialogStage: "idea",
+      archiveSheetOpen: false,
+      setMasterEnvironmentId: (masterEnvironmentId) => set({ masterEnvironmentId }),
+      setProjectKey: (projectKey) => set({ projectKey }),
+      setFilterEnvironmentId: (filterEnvironmentId) => set({ filterEnvironmentId }),
+      setLayout: (layout) => set({ layout }),
+      toggleIncludeOrdinaryThreads: () =>
+        set((state) => ({ includeOrdinaryThreads: !state.includeOrdinaryThreads })),
+      setSearchQuery: (searchQuery) => set({ searchQuery }),
+      setSelectedCardKey: (selectedCardKey) => set({ selectedCardKey }),
+      openCreateDialog: (stage = "idea") =>
+        set({ createDialogOpen: true, createDialogStage: stage }),
+      closeCreateDialog: () => set({ createDialogOpen: false }),
+      setArchiveSheetOpen: (archiveSheetOpen) => set({ archiveSheetOpen }),
+    }),
+    {
+      name: "t3x:fork-board-ui-v1",
+      partialize: (state) => ({
+        masterEnvironmentId: state.masterEnvironmentId,
+        layout: state.layout,
+        includeOrdinaryThreads: state.includeOrdinaryThreads,
+      }),
+    },
+  ),
+);
+
+function useMasterBoardEnvironmentId(): EnvironmentId | null {
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { environments } = useEnvironments();
+  const preferred = useBoardUiStore((state) => state.masterEnvironmentId);
+
+  if (preferred !== null && environments.some((env) => env.environmentId === preferred)) {
+    return preferred;
+  }
+  if (primaryEnvironmentId !== null) return primaryEnvironmentId;
+  return environments[0]?.environmentId ?? null;
+}
+
+function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
+  const result = useAtomValue(
+    environmentId === null
+      ? EMPTY_BOARD_SNAPSHOT_ATOM
+      : forkBoardSnapshotAtom({ environmentId, input: {} }),
+  );
+  const snapshot = AsyncResult.value(result).pipe(Option.getOrNull);
+  const loading = AsyncResult.isWaiting(result) && snapshot === null;
+  return { snapshot, loading };
+}
+
+export function useForkBotState(environmentId: EnvironmentId | null) {
+  const result = useAtomValue(
+    environmentId === null ? EMPTY_BOT_STATE_ATOM : forkBotStateAtom({ environmentId, input: {} }),
+  );
+  const state = AsyncResult.value(result).pipe(Option.getOrNull);
+  const loading = AsyncResult.isWaiting(result) && state === null;
+  return { state, loading };
+}
+
+export interface ProjectedBoardContext {
+  readonly masterEnvironmentId: EnvironmentId | null;
+  readonly snapshot: ForkBoardSnapshot | null;
+  readonly loading: boolean;
+  readonly bots: ReadonlyArray<ForkBotRecord>;
+  readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
+  readonly projects: ReadonlyArray<BoardProjectInfo>;
+  readonly projection: BoardProjectionResult;
+  readonly canOperate: boolean;
+}
+
+export function useProjectedBoard(): ProjectedBoardContext {
+  const masterEnvironmentId = useMasterBoardEnvironmentId();
+  const { snapshot, loading } = useForkBoardSnapshot(masterEnvironmentId);
+  const { environments: rawEnvironments } = useEnvironments();
+  const rawProjects = useProjects();
+  const threads = useThreadShells();
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const canOperate = useEnvironmentScope(masterEnvironmentId, AuthOrchestrationOperateScope);
+
+  const projectKey = useBoardUiStore((state) => state.projectKey);
+  const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
+  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const searchQuery = useBoardUiStore((state) => state.searchQuery);
+
+  const environments: Array<BoardEnvironmentInfo> = rawEnvironments.map((env) => ({
+    environmentId: env.environmentId,
+    label: env.label,
+    shortLabel: shortenEnvironmentLabel(env.label) || env.label,
+    connected: env.connection.phase === "connected",
+  }));
+
+  const bots = snapshot?.bots ?? [];
+  const excludedBotProjects = new Set<string>();
+  if (masterEnvironmentId !== null) {
+    for (const bot of bots) {
+      if (bot.projectId !== null) {
+        excludedBotProjects.add(boardProjectMemberKey(masterEnvironmentId, bot.projectId));
+      }
+    }
+  }
+
+  const projectsByKey = new Map<string, { label: string; memberKeys: Set<string> }>();
+  for (const project of rawProjects) {
+    if (excludedBotProjects.has(boardProjectMemberKey(project.environmentId, project.id))) {
+      continue;
+    }
+    const key = deriveLogicalProjectKeyFromSettings(project, groupingSettings);
+    const existing = projectsByKey.get(key);
+    if (existing) {
+      existing.memberKeys.add(boardProjectMemberKey(project.environmentId, project.id));
+    } else {
+      projectsByKey.set(key, {
+        label: project.title,
+        memberKeys: new Set([boardProjectMemberKey(project.environmentId, project.id)]),
+      });
+    }
+  }
+  const projects: Array<BoardProjectInfo> = [...projectsByKey.entries()].map(([key, value]) => ({
+    projectKey: key,
+    label: value.label,
+    memberKeys: value.memberKeys,
+  }));
+
+  const projection = projectBoard({
+    tasks: snapshot?.tasks ?? [],
+    threads,
+    environments,
+    projects,
+    excludedBotProjects,
+    filters: {
+      projectKey,
+      environmentId: filterEnvironmentId,
+      includeOrdinaryThreads,
+      query: searchQuery,
+    },
+  });
+
+  return {
+    masterEnvironmentId,
+    snapshot,
+    loading,
+    bots,
+    environments,
+    projects,
+    projection,
+    canOperate,
+  };
+}

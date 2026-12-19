@@ -62,6 +62,7 @@ const FEATURES: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/web/src/components/CommandPaletteSidebarViewItems.tsx",
     "apps/mobile/src/fork/ThreadListGroupHeader.tsx",
   ],
+  "master bot and board": ["apps/web/src/fork/board", "apps/web/src/fork/bot"],
 };
 
 // Text that reads the same in Chinese: product and protocol names, units.

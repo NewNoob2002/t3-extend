@@ -2,6 +2,7 @@ import {
   CLIENT_GUARDED_RPC_SCOPES,
   FORK_PUSH_READ_RPC_SCOPES, // fork: UnifiedPush registrations
   FORK_DEVICE_KEYS_READ_RPC_SCOPES, // fork: self-hosted pairing
+  FORK_BOARD_READ_RPC_SCOPES, // fork: master bot and kanban board
   FORK_THREAD_RELATION_GRAPH_READ_RPC_SCOPES, // fork: thread graph
   type DeviceListInput,
   clientRpcRequiredScopes,
@@ -49,6 +50,7 @@ export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
   ...FORK_PUSH_READ_RPC_SCOPES, // fork: UnifiedPush registrations
   ...FORK_DEVICE_KEYS_READ_RPC_SCOPES, // fork: self-hosted pairing
+  ...FORK_BOARD_READ_RPC_SCOPES, // fork: master bot and kanban board
   ...FORK_THREAD_RELATION_GRAPH_READ_RPC_SCOPES, // fork: thread graph
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,

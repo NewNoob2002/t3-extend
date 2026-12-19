@@ -1,6 +1,7 @@
 import type { Catalog } from "../../translate.ts";
 import antigravityAccounts from "./antigravityAccounts.ts"; // fork: Antigravity saved accounts
 import appearance from "./appearance.ts";
+import board from "./board.ts"; // fork: master bot and kanban board
 import clientErrors from "./clientErrors.ts";
 import chat from "./chat.ts";
 import commandPalette from "./commandPalette.ts";
@@ -40,6 +41,7 @@ import workspace from "./workspace.ts";
 export const ZH_HANS_AREAS: Readonly<Record<string, Catalog>> = {
   antigravityAccounts, // fork: Antigravity saved accounts
   appearance,
+  board, // fork: master bot and kanban board
   chat,
   clientErrors,
   commandPalette,
