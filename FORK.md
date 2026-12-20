@@ -773,6 +773,8 @@ vp run fork:selfhost:e2e # 需要 Docker；隧道监听口靠改写 Host、X-For
 
 GitHub Actions 在这个仓库里是开着的，但上游的 27 个 workflow 都在 GitHub 上单独 disable 了（`gh workflow disable`），只有 `fork-release.yml` 启用：`ci.yml` 指定的是上游的 `blacksmith-*` 付费 runner，每次推送都会排队；部署和发布类的 workflow 带 `github.repository == 'pingdotgg/t3code'` 守卫；其余几个是管理上游公开仓库 issue 和 PR 的。workflow 文件保持和上游一致，不删也不改，否则每次同步都会冲突。disable 是 GitHub 上的状态，不在文件里：上游同步过来的**新** workflow 默认是启用的，每次同步后跑 `gh workflow list --repo SimpleEve/t3-extend --all`，把新出现的上游 workflow 逐个 `gh workflow disable <文件名>`。`fork-release.yml` 自己的每个 job 都带 `github.repository == 'SimpleEve/t3-extend'`。私有仓库在免费套餐下用不了分支保护，本仓库没有 required checks，合并不依赖 CI。
 
+12-20 同步到上游 `main` 的 `6f455be597a`（2026-12-20，`v0.1.17` 之后 691 个提交，3183 个上游提交，261 个冲突文件），合并提交 `e4a4a19f0b3`。下次 `check:changed` 用 `6f455be597a` 作基准。
+
 12-13 同步到上游 `main` 的 `5637ac704f`（2026-12-12，`v0.1.16` 之后 70 个提交），合并提交 `f61362ecea`。本次 `check:changed` 用 `4a68c84103` 作基准，下次用 `5637ac704f`。
 
 12-09 同步到上游正式版 `v0.1.15`（`4a68c84103`，2026-12-07，合并提交 `83040488ed`，523 个上游提交、103 个冲突文件，取舍见下面“12-09 同步（v0.1.15）的取舍”）。上一次是 `v0.1.14`（`c0eed7328d`，2026-12-05，合并提交 `f3c8c50d00`，12-06 重做）。再往前是 `v0.1.13`（`bc0f04da94`，2026-11-27，合并基点 `ca81b7b97a`，401 个 commit，78 个冲突文件：74 个文本冲突，4 个删除冲突，是 fork 删除、上游改过的 `ThemeEditorPanel.tsx`，和 fork 改过、上游删除的 `apps/mobile/scripts/measure-renders.mts`、`antigravityUsageLimits.ts` 及其测试；再往前是 11-25 同步到 `v0.1.12`（`ca81b7b97a`），11-24 同步到 `a7a6126a7d`，11-21 同步到 `9cc4018c75`，11-17 同步到 `55c134a346`，基点 `b9bbfda087`）。累计下来的取舍，下次遇到同类冲突照做：
@@ -896,6 +898,13 @@ GitHub Actions 在这个仓库里是开着的，但上游的 27 个 workflow 都
   - 用量沿用上游的统计和刷新接口。Antigravity 仍由每个实例选择是否读取额度，普通刷新跳过按需读取的实例。多账号行保留账号名、上次读数的时间和用量显示偏好。
   - iOS 原生侧栏的 `composeLabel` 只注册一次。手机会话栏放不下全部操作时，前两个操作留在标题旁，其余入口收进“更多操作”。Linux 更新包按上游规则去掉版本号，保留 fork 的文件名前缀和渠道区分。
   - 33 份 GT 翻译目录取上游后再从合并前的中文目录补回 fork 译文。上游的 Effect 诊断改用 Oxlint，fork 的旧注释按新规则迁移。原来已用 `vi.mock` 或 `Layer.mock` 的 29 个测试文件记入上游的存量清单，新文件仍受规则约束。
+
+- 12-20 同步（`6f455be597a`，3183 个上游提交，261 个冲突文件）的取舍：
+  - 侧栏与状态：采用上游多选的 `SidebarEnvironmentFilter` 和 `excludedEnvironmentIds`，退役 fork 的 `environmentScope.ts`；`ChatTileStatus` 改用 `SidebarThreadRow` 导出的 `resolveSidebarThreadStatus` 与 `TopStatusIcon`，退役 `threadRowStatus.tsx`；`threadGrouping.ts` 的 `resolveSidebarFolderDot` 同步上游 `resolveProjectFolderDot` 的优先级（`action` 归入 `attention`、`working`/`waiting` 优先于 `unread`）。
+  - Provider 与上下文拆解：上游去掉各适配器 `V2` 后缀并把 Claude、Codex、Antigravity 包进 `makeLazyProviderAdapter`；在 `lazyAdapter.ts` 增加 `hasContextBreakdown` 转发（三家驱动设为 `true`），保留空闲会话的上下文拆解。继续不接回独立文本生成器（`f4a1c8b2f0`）、草稿增强（`d95bfa8455`）、浮动主题编辑器（将 `dir="auto"` 搬进 `SchemeDialogs.tsx`）、手机 Legal 页和上游 `makeAntigravityUsageProbe` 接线。
+  - 官方版导入（`T3CodeImport`）：将上游新增的 `orchestration_v2_projection_turn_item_ordinal_buckets`（迁移 161，`WITHOUT ROWID` 触发器表）与 `home_widgets`（迁移 148）加入 `EXCLUDED_TABLES`；运行时设置校验改用 `ClientSettingsSchema`（`ClientSettingsPatch` 改为纯类型）；`busyThreadIds` 对旧版源库缺失 `INDEXED BY` 索引报 `ProjectionStoreSetupError` 时按空集合兜底。
+  - 品牌、WSL 与存储清理：上游新增的 `apps/desktop/src/wsl/` 隔离为 `FORK.homeDirName`、`FORK.cliCommand` 与 `FORK.appBaseName`；`cliRelease.ts` 的 `desktopDownloadPage` 指向 `CLI_RELEASES_PAGE_URL`；`GitManager.isPullRequestWorktreeLocalBranchName` 使用 `FORK.gitNamespace`；`storageCleanupReasons.ts` 补齐 `"Branch ref is missing"` 与 `dirtyReason`/`overflow`/`unborn` 分类。
+  - i18n 与测试：GT 升至 `12.0.0-samsara.21`（`mFallback` → `mSource`，移除 `m` 导出，退役手机端 `loadedLocaleSelection`），33 份翻译目录取上游后从合并前 `471b616927` 补回 fork 译文；12 个上游删除或迁移的测试文件里的 fork 用例迁入 `ForkCommandPermissions.story.ts`、`ForkDeviceKeys.story.ts` 和各 `*Adapter.test.ts`，并去掉测试里的 `Layer.mock` 改用真实内存层。上游未新增 GitHub workflow 文件，无新 workflow 需要 disable。
 
 ## 同一台电脑的两个名字
 
