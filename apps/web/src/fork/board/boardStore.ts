@@ -6,6 +6,7 @@ import {
   projectBoard,
   shortenEnvironmentLabel,
   type BoardEnvironmentInfo,
+  type BoardOrdinaryThreadMode,
   type BoardProjectInfo,
   type BoardProjectionResult,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
@@ -36,6 +37,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjects, useQuietThreadShells, useThreadShells } from "../../state/entities";
@@ -147,7 +149,7 @@ interface BoardUiStoreState {
   readonly projectKey: string | null;
   readonly filterEnvironmentId: EnvironmentId | null;
   readonly layout: BoardLayoutMode;
-  readonly includeOrdinaryThreads: boolean;
+  readonly ordinaryThreadMode: BoardOrdinaryThreadMode;
   readonly searchQuery: string;
   readonly selectedCardKey: string | null;
   readonly createDialogOpen: boolean;
@@ -157,12 +159,29 @@ interface BoardUiStoreState {
   readonly setProjectKey: (projectKey: string | null) => void;
   readonly setFilterEnvironmentId: (environmentId: EnvironmentId | null) => void;
   readonly setLayout: (layout: BoardLayoutMode) => void;
-  readonly toggleIncludeOrdinaryThreads: () => void;
+  readonly setOrdinaryThreadMode: (mode: BoardOrdinaryThreadMode) => void;
   readonly setSearchQuery: (query: string) => void;
   readonly setSelectedCardKey: (key: string | null) => void;
   readonly openCreateDialog: (stage?: ForkBoardActiveStage) => void;
   readonly closeCreateDialog: () => void;
   readonly setArchiveSheetOpen: (open: boolean) => void;
+}
+
+function normalizePersistedOrdinaryMode(persisted: unknown): BoardOrdinaryThreadMode {
+  if (typeof persisted !== "object" || persisted === null) return "recent_24h";
+  const record = persisted as {
+    readonly ordinaryThreadMode?: unknown;
+    readonly includeOrdinaryThreads?: unknown;
+  };
+  if (
+    record.ordinaryThreadMode === "recent_24h" ||
+    record.ordinaryThreadMode === "running_only" ||
+    record.ordinaryThreadMode === "off"
+  ) {
+    return record.ordinaryThreadMode;
+  }
+  if (record.includeOrdinaryThreads === false) return "off";
+  return "recent_24h";
 }
 
 export const useBoardUiStore = create<BoardUiStoreState>()(
@@ -172,7 +191,7 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       projectKey: null,
       filterEnvironmentId: null,
       layout: "flat",
-      includeOrdinaryThreads: true,
+      ordinaryThreadMode: "recent_24h",
       searchQuery: "",
       selectedCardKey: null,
       createDialogOpen: false,
@@ -182,8 +201,7 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       setProjectKey: (projectKey) => set({ projectKey }),
       setFilterEnvironmentId: (filterEnvironmentId) => set({ filterEnvironmentId }),
       setLayout: (layout) => set({ layout }),
-      toggleIncludeOrdinaryThreads: () =>
-        set((state) => ({ includeOrdinaryThreads: !state.includeOrdinaryThreads })),
+      setOrdinaryThreadMode: (ordinaryThreadMode) => set({ ordinaryThreadMode }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
       setSelectedCardKey: (selectedCardKey) => set({ selectedCardKey }),
       openCreateDialog: (stage = "idea") =>
@@ -196,8 +214,19 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       partialize: (state) => ({
         masterEnvironmentId: state.masterEnvironmentId,
         layout: state.layout,
-        includeOrdinaryThreads: state.includeOrdinaryThreads,
+        ordinaryThreadMode: state.ordinaryThreadMode,
       }),
+      merge: (persistedState, currentState) => {
+        const persisted =
+          typeof persistedState === "object" && persistedState !== null
+            ? (persistedState as Partial<BoardUiStoreState>)
+            : {};
+        return {
+          ...currentState,
+          ...persisted,
+          ordinaryThreadMode: normalizePersistedOrdinaryMode(persistedState),
+        };
+      },
     },
   ),
 );
@@ -274,7 +303,7 @@ export function useBoardNeedsYouCount(): number {
   const { snapshot } = useForkBoardSnapshot(masterEnvironmentId);
   const rawProjects = useProjects();
   const threads = useQuietThreadShells();
-  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const ordinaryThreadMode = useBoardUiStore((state) => state.ordinaryThreadMode);
 
   const excludedBotProjects = collectExcludedBotProjects({
     masterEnvironmentId,
@@ -286,7 +315,7 @@ export function useBoardNeedsYouCount(): number {
     tasks: snapshot?.tasks ?? [],
     threads,
     excludedBotProjects,
-    includeOrdinaryThreads,
+    ordinaryThreadMode,
   });
 }
 
@@ -316,12 +345,13 @@ export function useProjectedBoard(): ProjectedBoardContext {
   const environments = useBoardEnvironments();
   const rawProjects = useProjects();
   const threads = useThreadShells();
+  const nowMinute = useNowMinute();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const canOperate = useEnvironmentScope(masterEnvironmentId, AuthOrchestrationOperateScope);
 
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
-  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const ordinaryThreadMode = useBoardUiStore((state) => state.ordinaryThreadMode);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
 
   const bots = snapshot?.bots ?? [];
@@ -359,16 +389,18 @@ export function useProjectedBoard(): ProjectedBoardContext {
     projectIds: value.projectIds,
   }));
 
+  const parsedNowMs = Date.parse(`${nowMinute}:00Z`);
   const projection = projectBoard({
     tasks: snapshot?.tasks ?? [],
     threads,
     environments,
     projects,
     excludedBotProjects,
+    nowMs: Number.isFinite(parsedNowMs) ? parsedNowMs : undefined,
     filters: {
       projectKey,
       environmentId: filterEnvironmentId,
-      includeOrdinaryThreads,
+      ordinaryThreadMode,
       query: searchQuery,
     },
   });

@@ -113,10 +113,14 @@ export interface BoardProjectionResult {
   readonly projectGroups: ReadonlyArray<BoardProjectGroup>;
 }
 
+export type BoardOrdinaryThreadMode = "recent_24h" | "running_only" | "off";
+
+const BOARD_RECENT_ORDINARY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export interface BoardFilterOptions {
   readonly projectKey: string | null;
   readonly environmentId: EnvironmentId | null;
-  readonly includeOrdinaryThreads: boolean;
+  readonly ordinaryThreadMode: BoardOrdinaryThreadMode;
   readonly query?: string | undefined;
 }
 
@@ -126,6 +130,7 @@ export interface ProjectBoardInput {
   readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly projects: ReadonlyArray<BoardProjectInfo>;
   readonly excludedBotProjects?: ReadonlySet<string> | undefined;
+  readonly nowMs?: number | undefined;
   readonly filters: BoardFilterOptions;
 }
 
@@ -342,7 +347,7 @@ export interface CountBoardNeedsYouInput {
   readonly tasks: ReadonlyArray<ForkBoardTask>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly excludedBotProjects?: ReadonlySet<string> | undefined;
-  readonly includeOrdinaryThreads: boolean;
+  readonly ordinaryThreadMode: BoardOrdinaryThreadMode;
 }
 
 /** Lightweight unfiltered Needs You count for persistent navigation badges. */
@@ -377,7 +382,7 @@ export function countBoardNeedsYou(input: CountBoardNeedsYouInput): number {
     if (taskNeedsYou) count += 1;
   }
 
-  if (input.includeOrdinaryThreads) {
+  if (input.ordinaryThreadMode !== "off") {
     const movedCopies = movedThreadCopyKeys(input.threads);
     for (const thread of input.threads) {
       if (
@@ -545,8 +550,13 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     });
   }
 
-  if (input.filters.includeOrdinaryThreads) {
+  if (input.filters.ordinaryThreadMode !== "off") {
+    const mode = input.filters.ordinaryThreadMode;
+    const recentCutoffMs =
+      input.nowMs !== undefined ? input.nowMs - BOARD_RECENT_ORDINARY_WINDOW_MS : null;
     const movedCopies = movedThreadCopyKeys(input.threads);
+    const ordinaryCards: Array<BoardCard> = [];
+
     for (const thread of input.threads) {
       const key = boardThreadKey(thread.environmentId, thread.id);
       if (linkedThreadKeys.has(key)) continue;
@@ -566,13 +576,23 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       };
       const linked = buildLinkedThreadView(syntheticLink, thread, envById);
       const blockers = collectBlockers([linked], false, null);
+      const isActivelyRunning = linked.isWorking || linked.hasBackgroundWait;
+
+      if (blockers.length === 0 && !isActivelyRunning) {
+        if (mode === "running_only") continue;
+        if (recentCutoffMs !== null) {
+          const updatedMs = Date.parse(thread.updatedAt);
+          if (!Number.isFinite(updatedMs) || updatedMs < recentCutoffMs) continue;
+        }
+      }
+
       const lane: BoardLaneId = blockers.length > 0 ? "needs" : "doing";
       const runStatus = deriveRunStatus([linked], blockers);
       const matchedProject = projectByMemberKey.get(
         boardProjectMemberKey(thread.environmentId, thread.projectId),
       );
 
-      allActiveCards.push({
+      ordinaryCards.push({
         key: `ordinary:${key}`,
         kind: "ordinary",
         lane,
@@ -595,6 +615,18 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         updatedAt: thread.updatedAt,
       });
     }
+
+    const ordinaryDoingRank = (status: BoardCardRunStatus): number => {
+      if (status === "working" || status === "waiting_bg") return 0;
+      if (status === "failed") return 1;
+      return 2;
+    };
+    ordinaryCards.sort(
+      (left, right) =>
+        ordinaryDoingRank(left.runStatus) - ordinaryDoingRank(right.runStatus) ||
+        compareIsoDesc(left.updatedAt, right.updatedAt),
+    );
+    allActiveCards.push(...ordinaryCards);
   }
 
   // Compute project filter options before applying project filter so the picker never hides siblings.

@@ -240,10 +240,11 @@ it("floats only real human blockers to Needs You and keeps CI/background waits i
     environments,
     projects,
     excludedBotProjects: new Set([boardProjectMemberKey(envMini, projBot)]),
+    nowMs: Date.parse("2026-12-19T12:00:00.000Z"),
     filters: {
       projectKey: null,
       environmentId: null,
-      includeOrdinaryThreads: true,
+      ordinaryThreadMode: "recent_24h",
     },
   });
 
@@ -263,20 +264,105 @@ it("floats only real human blockers to Needs You and keeps CI/background waits i
   // Archived card lives only in archived drawer, never in active lanes
   expect(result.archived.map((card) => card.code)).toEqual(["T3-4"]);
 
-  // Turning off ordinary threads hides virtual cards
+  // Tasks-only mode hides virtual cards
   const withoutOrdinary = projectBoard({
     tasks,
     threads,
     environments,
     projects,
     excludedBotProjects: new Set([boardProjectMemberKey(envMini, projBot)]),
+    nowMs: Date.parse("2026-12-19T12:00:00.000Z"),
     filters: {
       projectKey: null,
       environmentId: null,
-      includeOrdinaryThreads: false,
+      ordinaryThreadMode: "off",
     },
   });
   expect(withoutOrdinary.lanes.doing.map((card) => card.code)).toEqual(["T3-2"]);
+});
+
+it("filters idle ordinary threads by 24h activity window and supports running-only mode", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
+  const tRunningOld = ThreadId.make("t-running-old");
+  const tRecentIdle = ThreadId.make("t-recent-idle");
+  const tStaleIdle = ThreadId.make("t-stale-idle");
+  const tStaleApproval = ThreadId.make("t-stale-approval");
+
+  const threads: ReadonlyArray<EnvironmentThreadShell> = [
+    makeThread({
+      id: tStaleIdle,
+      environmentId: envMini,
+      title: "3-day-old idle chat",
+      updatedAt: "2026-12-17T08:00:00.000Z",
+    }),
+    makeThread({
+      id: tRecentIdle,
+      environmentId: envMini,
+      title: "Finished 2 hours ago",
+      updatedAt: "2026-12-20T10:00:00.000Z",
+    }),
+    makeThread({
+      id: tRunningOld,
+      environmentId: envMbp,
+      title: "Still running long build",
+      updatedAt: "2026-12-18T12:00:00.000Z",
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: "2026-12-20T11:59:00.000Z",
+      },
+    }),
+    makeThread({
+      id: tStaleApproval,
+      environmentId: envMbp,
+      title: "Old approval still waiting",
+      updatedAt: "2026-12-16T08:00:00.000Z",
+      hasPendingApprovals: true,
+    }),
+  ];
+
+  // recent_24h keeps running threads, recent (<24h) idle threads, and all blocked threads, while excluding >24h idle chats.
+  const recentView = projectBoard({
+    tasks: [],
+    threads,
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      ordinaryThreadMode: "recent_24h",
+    },
+  });
+  expect(recentView.lanes.doing.map((card) => card.ordinaryThread?.id)).toEqual([
+    tRunningOld,
+    tRecentIdle,
+  ]);
+  expect(recentView.lanes.needs.map((card) => card.ordinaryThread?.id)).toEqual([tStaleApproval]);
+
+  // running_only hides even recent idle threads, keeping only live running work and blockers.
+  const runningView = projectBoard({
+    tasks: [],
+    threads,
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      ordinaryThreadMode: "running_only",
+    },
+  });
+  expect(runningView.lanes.doing.map((card) => card.ordinaryThread?.id)).toEqual([tRunningOld]);
+  expect(runningView.lanes.needs.map((card) => card.ordinaryThread?.id)).toEqual([tStaleApproval]);
+
+  // off hides ordinary threads from both board and badge count.
+  expect(countBoardNeedsYou({ tasks: [], threads, ordinaryThreadMode: "recent_24h" })).toBe(1);
+  expect(countBoardNeedsYou({ tasks: [], threads, ordinaryThreadMode: "running_only" })).toBe(1);
+  expect(countBoardNeedsYou({ tasks: [], threads, ordinaryThreadMode: "off" })).toBe(0);
 });
 
 it("handles subagent user_input, departed handoff copies, archived thread revival, MCP projectId matching, and unfiltered badge count", () => {
@@ -373,10 +459,11 @@ it("handles subagent user_input, departed handoff copies, archived thread reviva
     threads,
     environments,
     projects: projectsWithRawIds,
+    nowMs: Date.parse("2026-12-19T12:00:00.000Z"),
     filters: {
       projectKey: null,
       environmentId: null,
-      includeOrdinaryThreads: true,
+      ordinaryThreadMode: "recent_24h",
     },
   });
 
@@ -399,7 +486,7 @@ it("handles subagent user_input, departed handoff copies, archived thread reviva
   const globalCount = countBoardNeedsYou({
     tasks,
     threads,
-    includeOrdinaryThreads: true,
+    ordinaryThreadMode: "recent_24h",
   });
   expect(globalCount).toBe(3);
 });
