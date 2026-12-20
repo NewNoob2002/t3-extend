@@ -8,6 +8,7 @@ import {
   type ForkBoardTask,
 } from "@t3tools/contracts";
 
+import { scopedThreadKey } from "../../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "../../state/models.ts";
 import {
   boardProjectMemberKey,
@@ -75,9 +76,9 @@ function makeThread(
       providerInstanceId: ProviderInstanceId.make("codex"),
       providerName: "Codex",
       lastError: null,
-      updatedAt: "2026-12-19T10:00:00.000Z",
+      updatedAt: "2026-12-20T10:00:00.000Z",
     },
-    latestUserMessageAt: "2026-12-19T10:00:00.000Z",
+    latestUserMessageAt: "2026-12-20T10:00:00.000Z",
     hasPendingApprovals: false,
     hasPendingUserInput: false,
     pendingSubagentRequest: null,
@@ -87,8 +88,9 @@ function makeThread(
     goal: null,
     itemCount: 1,
     visibleItemCount: 1,
-    createdAt: "2026-12-19T09:00:00.000Z",
-    updatedAt: "2026-12-19T10:00:00.000Z",
+    createdAt: "2026-12-20T09:00:00.000Z",
+    updatedAt: "2026-12-20T10:00:00.000Z",
+    lastVisitedAt: "2026-12-20T10:00:00.000Z",
     archivedAt: null,
     settledOverride: null,
     settledAt: null,
@@ -125,9 +127,12 @@ function makeTask(
     manualNeedsYouReason: null,
     sortOrder: 100,
     links: [],
-    createdAt: "2026-12-19T09:00:00.000Z",
-    updatedAt: "2026-12-19T10:00:00.000Z",
+    createdAt: "2026-12-20T09:00:00.000Z",
+    updatedAt: "2026-12-20T09:00:00.000Z",
+    completedAt: null,
     archivedAt: null,
+    sourceEnvironmentId: null,
+    sourceThreadId: null,
     ...overrides,
   };
 }
@@ -139,64 +144,65 @@ it("shortens common macOS environment host names cleanly", () => {
   expect(shortenEnvironmentLabel("prod-vps")).toBe("prod-vps");
 });
 
-it("floats only real human blockers to Needs You and keeps CI/background waits in Doing", () => {
+it("routes blockers, unseen completions, running work, and legacy idea tasks into Todo/Doing/Review/Done", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
   const tApproval = ThreadId.make("t-approval");
   const tBg = ThreadId.make("t-bg");
-  const tOrdinary = ThreadId.make("t-ordinary");
+  const tUnseenDone = ThreadId.make("t-unseen-done");
+  const tSeenDone = ThreadId.make("t-seen-done");
   const tBot = ThreadId.make("t-bot");
 
   const tasks: ReadonlyArray<ForkBoardTask> = [
     makeTask({
-      id: "task-1",
-      code: "T3-1",
+      id: "task-approval",
+      code: "TE-1",
       title: "Waiting on approval",
       stage: "doing",
       links: [
         {
-          taskId: "task-1",
+          taskId: "task-approval",
           environmentId: envMbp,
           threadId: tApproval,
           role: "primary",
-          createdAt: "2026-12-19T09:30:00.000Z",
-        },
-        {
-          taskId: "task-1",
-          environmentId: envMini,
-          threadId: tBg,
-          role: "subtask",
-          createdAt: "2026-12-19T09:35:00.000Z",
+          createdAt: "2026-12-20T09:30:00.000Z",
         },
       ],
     }),
     makeTask({
-      id: "task-2",
-      code: "T3-2",
-      title: "Background CI wait",
+      id: "task-bg",
+      code: "TE-2",
+      title: "CI waiting in background",
       stage: "doing",
       links: [
         {
-          taskId: "task-2",
+          taskId: "task-bg",
           environmentId: envMini,
           threadId: tBg,
           role: "primary",
-          createdAt: "2026-12-19T09:35:00.000Z",
+          createdAt: "2026-12-20T09:30:00.000Z",
         },
       ],
     }),
     makeTask({
-      id: "task-3",
-      code: "T3-3",
-      title: "Manual decision",
+      id: "task-legacy-idea",
+      code: "TE-3",
+      title: "Legacy idea task",
+      stage: "idea",
+    }),
+    makeTask({
+      id: "task-manual",
+      code: "TE-4",
+      title: "Manual decision required",
       stage: "todo",
       manualNeedsYou: true,
-      manualNeedsYouReason: "Choose release channel",
+      manualNeedsYouReason: "Need UX sign-off",
     }),
     makeTask({
       id: "task-archived",
-      code: "T3-4",
-      title: "Already done",
+      code: "TE-5",
+      title: "Archived task",
       stage: "archived",
-      archivedAt: "2026-12-19T09:50:00.000Z",
+      archivedAt: "2026-12-20T10:30:00.000Z",
     }),
   ];
 
@@ -204,289 +210,354 @@ it("floats only real human blockers to Needs You and keeps CI/background waits i
     makeThread({
       id: tApproval,
       environmentId: envMbp,
-      title: "Deploy PR",
+      title: "Approval thread",
       hasPendingApprovals: true,
+      updatedAt: "2026-12-20T11:30:00.000Z",
     }),
     makeThread({
       id: tBg,
       environmentId: envMini,
-      title: "Waiting CI",
-      blockedOnThreadWait: true,
+      title: "CI watch thread",
+      pendingBackgroundTasks: [
+        {
+          id: "bg-1",
+          kind: "process",
+          summary: "Waiting for CI",
+          startedAt: "2026-12-20T09:40:00.000Z",
+        } as never,
+      ],
     }),
     makeThread({
-      id: tOrdinary,
+      id: tUnseenDone,
       environmentId: envMbp,
-      title: "Ad-hoc chat",
-      runtime: {
-        status: "running",
-        activeRunId: null,
+      title: "Completed while away",
+      updatedAt: "2026-12-20T11:20:00.000Z",
+      lastVisitedAt: "2026-12-20T10:00:00.000Z",
+      latestRun: {
+        runId: "run-1" as never,
+        status: "completed",
+        requestedAt: "2026-12-20T11:00:00.000Z",
+        startedAt: "2026-12-20T11:00:00.000Z",
+        completedAt: "2026-12-20T11:20:00.000Z",
         providerInstanceId: ProviderInstanceId.make("codex"),
-        providerName: "Codex",
-        lastError: null,
-        updatedAt: "2026-12-19T10:05:00.000Z",
-      },
+        model: "gpt-6.3-astra",
+      } as never,
+    }),
+    makeThread({
+      id: tSeenDone,
+      environmentId: envMini,
+      title: "Already opened after completion",
+      updatedAt: "2026-12-20T11:10:00.000Z",
+      lastVisitedAt: "2026-12-20T11:15:00.000Z",
+      latestRun: {
+        runId: "run-2" as never,
+        status: "completed",
+        requestedAt: "2026-12-20T11:00:00.000Z",
+        startedAt: "2026-12-20T11:00:00.000Z",
+        completedAt: "2026-12-20T11:10:00.000Z",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+      } as never,
     }),
     makeThread({
       id: tBot,
       environmentId: envMini,
       projectId: projBot,
-      title: "Master Bot internal topic",
+      title: "Master Bot coordination",
+      hasPendingUserInput: true,
     }),
   ];
 
+  const excludedBotProjects = new Set([boardProjectMemberKey(envMini, projBot)]);
   const result = projectBoard({
     tasks,
     threads,
     environments,
     projects,
-    excludedBotProjects: new Set([boardProjectMemberKey(envMini, projBot)]),
-    nowMs: Date.parse("2026-12-19T12:00:00.000Z"),
-    filters: {
-      projectKey: null,
-      environmentId: null,
-      ordinaryThreadMode: "recent_24h",
-    },
-  });
-
-  expect(result.needsYouCount).toBe(2);
-  expect(result.lanes.needs.map((card) => card.code).toSorted()).toEqual(["T3-1", "T3-3"]);
-  // T3-1 links two hosts (MBP + Mini)
-  const t1Card = result.lanes.needs.find((card) => card.code === "T3-1")!;
-  expect(t1Card.hostShortLabels).toEqual(["MBP", "Mini"]);
-  expect(t1Card.runStatus).toBe("needs_approval");
-
-  // Background CI wait stays in doing, ordinary active thread is included, bot project thread is excluded
-  expect(result.lanes.doing.map((card) => card.kind)).toEqual(["task", "ordinary"]);
-  expect(result.lanes.doing[0]!.code).toBe("T3-2");
-  expect(result.lanes.doing[0]!.runStatus).toBe("waiting_bg");
-  expect(result.lanes.doing[1]!.title).toBe("Ad-hoc chat");
-
-  // Archived card lives only in archived drawer, never in active lanes
-  expect(result.archived.map((card) => card.code)).toEqual(["T3-4"]);
-
-  // Tasks-only mode hides virtual cards
-  const withoutOrdinary = projectBoard({
-    tasks,
-    threads,
-    environments,
-    projects,
-    excludedBotProjects: new Set([boardProjectMemberKey(envMini, projBot)]),
-    nowMs: Date.parse("2026-12-19T12:00:00.000Z"),
-    filters: {
-      projectKey: null,
-      environmentId: null,
-      ordinaryThreadMode: "off",
-    },
-  });
-  expect(withoutOrdinary.lanes.doing.map((card) => card.code)).toEqual(["T3-2"]);
-});
-
-it("filters idle ordinary threads by 24h activity window and supports running-only mode", () => {
-  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
-  const tRunningOld = ThreadId.make("t-running-old");
-  const tRecentIdle = ThreadId.make("t-recent-idle");
-  const tStaleIdle = ThreadId.make("t-stale-idle");
-  const tStaleApproval = ThreadId.make("t-stale-approval");
-
-  const threads: ReadonlyArray<EnvironmentThreadShell> = [
-    makeThread({
-      id: tStaleIdle,
-      environmentId: envMini,
-      title: "3-day-old idle chat",
-      updatedAt: "2026-12-17T08:00:00.000Z",
-    }),
-    makeThread({
-      id: tRecentIdle,
-      environmentId: envMini,
-      title: "Finished 2 hours ago",
-      updatedAt: "2026-12-20T10:00:00.000Z",
-    }),
-    makeThread({
-      id: tRunningOld,
-      environmentId: envMbp,
-      title: "Still running long build",
-      updatedAt: "2026-12-18T12:00:00.000Z",
-      runtime: {
-        status: "running",
-        activeRunId: null,
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        providerName: "Codex",
-        lastError: null,
-        updatedAt: "2026-12-20T11:59:00.000Z",
-      },
-    }),
-    makeThread({
-      id: tStaleApproval,
-      environmentId: envMbp,
-      title: "Old approval still waiting",
-      updatedAt: "2026-12-16T08:00:00.000Z",
-      hasPendingApprovals: true,
-    }),
-  ];
-
-  // recent_24h keeps running threads, recent (<24h) idle threads, and all blocked threads, while excluding >24h idle chats.
-  const recentView = projectBoard({
-    tasks: [],
-    threads,
-    environments,
-    projects,
+    excludedBotProjects,
     nowMs,
     filters: {
       projectKey: null,
       environmentId: null,
-      ordinaryThreadMode: "recent_24h",
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
     },
   });
-  expect(recentView.lanes.doing.map((card) => card.ordinaryThread?.id)).toEqual([
-    tRunningOld,
-    tRecentIdle,
+
+  expect(result.lanes.todo.map((c) => c.key)).toEqual(["task-legacy-idea"]);
+  expect(result.lanes.doing.map((c) => c.key)).toEqual(["task-bg"]);
+  // Review sorted: urgent approval -> manual decision -> unseen completed ordinary thread
+  expect(result.lanes.review.map((c) => c.key)).toEqual([
+    "task-approval",
+    "task-manual",
+    `ordinary:${envMbp}:${tUnseenDone}`,
   ]);
-  expect(recentView.lanes.needs.map((card) => card.ordinaryThread?.id)).toEqual([tStaleApproval]);
+  expect(result.lanes.review[2]?.runStatus).toBe("unseen_done");
+  expect(result.lanes.done.map((c) => c.key)).toEqual([`ordinary:${envMini}:${tSeenDone}`]);
+  expect(result.archived.map((c) => c.key)).toEqual(["task-archived"]);
+  expect(result.needsYouCount).toBe(3);
 
-  // running_only hides even recent idle threads, keeping only live running work and blockers.
-  const runningView = projectBoard({
-    tasks: [],
-    threads,
+  expect(
+    countBoardNeedsYou({
+      tasks,
+      threads,
+      excludedBotProjects,
+      includeOrdinaryThreads: true,
+    }),
+  ).toBe(3);
+  expect(
+    countBoardNeedsYou({
+      tasks,
+      threads,
+      excludedBotProjects,
+      includeOrdinaryThreads: false,
+    }),
+  ).toBe(2);
+});
+
+it("keeps finished formal tasks in Review even after peeking, and stops ping-pong when returned to Doing", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
+  const tTaskRun = ThreadId.make("t-task-run");
+  const finishedThread = makeThread({
+    id: tTaskRun,
+    environmentId: envMini,
+    title: "Formal task thread",
+    updatedAt: "2026-12-20T10:30:00.000Z",
+    // User already opened the thread at 10:35
+    lastVisitedAt: "2026-12-20T10:35:00.000Z",
+    latestRun: {
+      runId: "run-f1" as never,
+      status: "completed",
+      requestedAt: "2026-12-20T10:00:00.000Z",
+      startedAt: "2026-12-20T10:00:00.000Z",
+      completedAt: "2026-12-20T10:30:00.000Z",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-6.3-astra",
+    } as never,
+  });
+
+  const taskInReview = makeTask({
+    id: "task-formal",
+    code: "TE-10",
+    stage: "doing",
+    updatedAt: "2026-12-20T10:00:00.000Z",
+    links: [
+      {
+        taskId: "task-formal",
+        environmentId: envMini,
+        threadId: tTaskRun,
+        role: "primary",
+        createdAt: "2026-12-20T10:00:00.000Z",
+      },
+    ],
+  });
+
+  const awaitingConfirm = projectBoard({
+    tasks: [taskInReview],
+    threads: [finishedThread],
     environments,
     projects,
     nowMs,
     filters: {
       projectKey: null,
       environmentId: null,
-      ordinaryThreadMode: "running_only",
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
     },
   });
-  expect(runningView.lanes.doing.map((card) => card.ordinaryThread?.id)).toEqual([tRunningOld]);
-  expect(runningView.lanes.needs.map((card) => card.ordinaryThread?.id)).toEqual([tStaleApproval]);
+  expect(awaitingConfirm.lanes.review.map((c) => c.key)).toEqual(["task-formal"]);
+  expect(awaitingConfirm.lanes.review[0]?.runStatus).toBe("ready_for_review");
 
-  // off hides ordinary threads from both board and badge count.
-  expect(countBoardNeedsYou({ tasks: [], threads, ordinaryThreadMode: "recent_24h" })).toBe(1);
-  expect(countBoardNeedsYou({ tasks: [], threads, ordinaryThreadMode: "running_only" })).toBe(1);
-  expect(countBoardNeedsYou({ tasks: [], threads, ordinaryThreadMode: "off" })).toBe(0);
+  // User explicitly returns card to Doing (server bumps task.updatedAt past completedAt).
+  const returnedToDoing = projectBoard({
+    tasks: [{ ...taskInReview, updatedAt: "2026-12-20T10:40:00.000Z" }],
+    threads: [finishedThread],
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+  expect(returnedToDoing.lanes.doing.map((c) => c.key)).toEqual(["task-formal"]);
+  expect(returnedToDoing.lanes.review).toEqual([]);
+
+  // User clicks Confirm Done -> task moves cleanly to Done.
+  const confirmedDone = projectBoard({
+    tasks: [
+      {
+        ...taskInReview,
+        stage: "done",
+        completedAt: "2026-12-20T10:45:00.000Z",
+        updatedAt: "2026-12-20T10:45:00.000Z",
+      },
+    ],
+    threads: [finishedThread],
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+  expect(confirmedDone.lanes.done.map((c) => c.key)).toEqual(["task-formal"]);
+  expect(confirmedDone.lanes.review).toEqual([]);
 });
 
-it("handles subagent user_input, departed handoff copies, archived thread revival, MCP projectId matching, and unfiltered badge count", () => {
-  const tSubInput = ThreadId.make("t-sub-input");
-  const tDeparted = ThreadId.make("t-departed");
-  const tContinued = ThreadId.make("t-continued");
-  const tArchivedRevived = ThreadId.make("t-archived-revived");
+it("applies 6h / 24h / 3d / 7d done windows to Done lane and preserves older completed tasks in olderDone", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
+  const t2h = ThreadId.make("t-2h");
+  const t12h = ThreadId.make("t-12h");
+  const t2d = ThreadId.make("t-2d");
+  const t5d = ThreadId.make("t-5d");
+  const t10d = ThreadId.make("t-10d");
 
-  const projectsWithRawIds: ReadonlyArray<BoardProjectInfo> = [
-    {
-      projectKey: "logical:t3-extend",
-      label: "t3-extend",
-      memberKeys: new Set([
-        boardProjectMemberKey(envMini, projA),
-        boardProjectMemberKey(envMbp, projA),
-      ]),
-      projectIds: new Set([projA]),
-    },
+  const makeDoneThread = (id: ThreadId, completedAt: string) =>
+    makeThread({
+      id,
+      environmentId: envMini,
+      title: id,
+      updatedAt: completedAt,
+      lastVisitedAt: completedAt,
+      latestRun: {
+        runId: `run-${id}` as never,
+        status: "completed",
+        requestedAt: completedAt,
+        startedAt: completedAt,
+        completedAt,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+      } as never,
+    });
+
+  const threads = [
+    makeDoneThread(t2h, "2026-12-20T10:00:00.000Z"),
+    makeDoneThread(t12h, "2026-12-20T00:00:00.000Z"),
+    makeDoneThread(t2d, "2026-12-18T12:00:00.000Z"),
+    makeDoneThread(t5d, "2026-12-15T12:00:00.000Z"),
+    makeDoneThread(t10d, "2026-12-10T12:00:00.000Z"),
   ];
 
   const tasks: ReadonlyArray<ForkBoardTask> = [
     makeTask({
-      id: "task-sub",
-      code: "T3-10",
-      title: "Subagent question",
-      stage: "doing",
-      // Raw Project.id passed by MCP should normalize to logical:t3-extend without creating a duplicate option.
-      projectKey: projA,
-      projectLabel: null,
-      links: [
-        {
-          taskId: "task-sub",
-          environmentId: envMini,
-          threadId: tSubInput,
-          role: "primary",
-          createdAt: "2026-12-19T10:00:00.000Z",
-        },
-      ],
+      id: "done-recent",
+      code: "TE-20",
+      stage: "done",
+      completedAt: "2026-12-20T09:00:00.000Z",
+      updatedAt: "2026-12-20T09:00:00.000Z",
     }),
     makeTask({
-      id: "task-arch",
-      code: "T3-11",
-      title: "Archived with active thread",
-      stage: "archived",
-      archivedAt: "2026-12-19T09:00:00.000Z",
-      links: [
-        {
-          taskId: "task-arch",
-          environmentId: envMbp,
-          threadId: tArchivedRevived,
-          role: "primary",
-          createdAt: "2026-12-19T08:00:00.000Z",
-        },
-      ],
+      id: "done-old",
+      code: "TE-21",
+      stage: "done",
+      completedAt: "2026-12-16T09:00:00.000Z",
+      updatedAt: "2026-12-16T09:00:00.000Z",
     }),
   ];
 
-  const threads: ReadonlyArray<EnvironmentThreadShell> = [
-    makeThread({
-      id: tSubInput,
-      environmentId: envMini,
-      title: "Subagent asks user",
-      pendingSubagentRequest: "user_input",
-    }),
-    makeThread({
-      id: tDeparted,
-      environmentId: envMini,
-      title: "Moved chat",
-      hasPendingApprovals: true,
-      handoff: {
-        state: "departed",
-        handoffId: "ho-1",
-        environmentId: envMbp,
-        label: "MacBook Pro",
-        threadId: tContinued,
+  const runWindow = (doneWindow: "6h" | "24h" | "3d" | "7d") =>
+    projectBoard({
+      tasks,
+      threads,
+      environments,
+      projects,
+      nowMs,
+      filters: {
+        projectKey: null,
+        environmentId: null,
+        includeOrdinaryThreads: true,
+        doneWindow,
       },
-    }),
-    makeThread({
-      id: tContinued,
-      environmentId: envMbp,
-      title: "Moved chat",
-      hasPendingApprovals: true,
-    }),
-    makeThread({
-      id: tArchivedRevived,
-      environmentId: envMbp,
-      title: "Revived thread",
-      hasPendingApprovals: true,
-    }),
-  ];
+    });
 
-  const projected = projectBoard({
-    tasks,
-    threads,
+  const win6h = runWindow("6h");
+  expect(win6h.lanes.done.map((c) => c.key)).toEqual([`ordinary:${envMini}:${t2h}`, "done-recent"]);
+  expect(win6h.olderDone.map((c) => c.key)).toEqual(["done-old"]);
+
+  const win24h = runWindow("24h");
+  expect(win24h.lanes.done.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${t2h}`,
+    "done-recent",
+    `ordinary:${envMini}:${t12h}`,
+  ]);
+
+  const win3d = runWindow("3d");
+  expect(win3d.lanes.done.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${t2h}`,
+    "done-recent",
+    `ordinary:${envMini}:${t12h}`,
+    `ordinary:${envMini}:${t2d}`,
+  ]);
+
+  const win7d = runWindow("7d");
+  expect(win7d.lanes.done.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${t2h}`,
+    "done-recent",
+    `ordinary:${envMini}:${t12h}`,
+    `ordinary:${envMini}:${t2d}`,
+    "done-old",
+    `ordinary:${envMini}:${t5d}`,
+  ]);
+  expect(win7d.olderDone).toEqual([]);
+});
+
+it("uses localLastVisitedAtByKey fallback when server lastVisitedAt is undefined", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
+  const tLegacy = ThreadId.make("t-legacy");
+  const baseThread = makeThread({
+    id: tLegacy,
+    environmentId: envMini,
+    title: "Older server thread",
+    updatedAt: "2026-12-20T11:30:00.000Z",
+    latestRun: {
+      runId: "run-legacy" as never,
+      status: "completed",
+      requestedAt: "2026-12-20T11:00:00.000Z",
+      startedAt: "2026-12-20T11:00:00.000Z",
+      completedAt: "2026-12-20T11:30:00.000Z",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-6.3-astra",
+    } as never,
+  });
+  const { lastVisitedAt: _omitted, ...threadWithoutServerVisit } = baseThread;
+
+  const key = scopedThreadKey({ environmentId: envMini, threadId: tLegacy });
+  const unseen = projectBoard({
+    tasks: [],
+    threads: [threadWithoutServerVisit],
     environments,
-    projects: projectsWithRawIds,
-    nowMs: Date.parse("2026-12-19T12:00:00.000Z"),
+    projects,
+    localLastVisitedAtByKey: { [key]: "2026-12-20T11:00:00.000Z" },
+    nowMs,
     filters: {
       projectKey: null,
       environmentId: null,
-      ordinaryThreadMode: "recent_24h",
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
     },
   });
+  expect(unseen.lanes.review.map((c) => c.key)).toEqual([`ordinary:${envMini}:${tLegacy}`]);
 
-  // Subagent user_input is classified as needs_input, not needs_approval.
-  const subCard = projected.lanes.needs.find((card) => card.code === "T3-10")!;
-  expect(subCard.runStatus).toBe("needs_input");
-  expect(subCard.projectKey).toBe("logical:t3-extend");
-  expect(subCard.projectLabel).toBe("t3-extend");
-  expect(projected.projectOptions).toHaveLength(1);
-
-  // Departed handoff copy is deduplicated; revived thread from archived task stays visible in Needs You.
-  expect(projected.lanes.needs).toHaveLength(3);
-  expect(projected.lanes.needs.some((card) => card.ordinaryThread?.id === tDeparted)).toBe(false);
-  expect(projected.lanes.needs.some((card) => card.ordinaryThread?.id === tContinued)).toBe(true);
-  expect(projected.lanes.needs.some((card) => card.ordinaryThread?.id === tArchivedRevived)).toBe(
-    true,
-  );
-
-  // Unfiltered global badge count matches even when UI search/project filters would hide everything.
-  const globalCount = countBoardNeedsYou({
-    tasks,
-    threads,
-    ordinaryThreadMode: "recent_24h",
+  const seen = projectBoard({
+    tasks: [],
+    threads: [threadWithoutServerVisit],
+    environments,
+    projects,
+    localLastVisitedAtByKey: { [key]: "2026-12-20T11:35:00.000Z" },
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
   });
-  expect(globalCount).toBe(3);
+  expect(seen.lanes.review).toEqual([]);
+  expect(seen.lanes.done.map((c) => c.key)).toEqual([`ordinary:${envMini}:${tLegacy}`]);
 });

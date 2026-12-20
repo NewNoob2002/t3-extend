@@ -5,8 +5,8 @@ import {
   countBoardNeedsYou,
   projectBoard,
   shortenEnvironmentLabel,
+  type BoardDoneWindow,
   type BoardEnvironmentInfo,
-  type BoardOrdinaryThreadMode,
   type BoardProjectInfo,
   type BoardProjectionResult,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
@@ -43,6 +43,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjects, useQuietThreadShells, useThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
+import { useUiStateStore } from "../../uiStateStore";
 
 const forkBoardSnapshotAtom = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "environment-data:fork-board:subscribe",
@@ -149,7 +150,8 @@ interface BoardUiStoreState {
   readonly projectKey: string | null;
   readonly filterEnvironmentId: EnvironmentId | null;
   readonly layout: BoardLayoutMode;
-  readonly ordinaryThreadMode: BoardOrdinaryThreadMode;
+  readonly includeOrdinaryThreads: boolean;
+  readonly doneWindow: BoardDoneWindow;
   readonly searchQuery: string;
   readonly selectedCardKey: string | null;
   readonly createDialogOpen: boolean;
@@ -159,7 +161,8 @@ interface BoardUiStoreState {
   readonly setProjectKey: (projectKey: string | null) => void;
   readonly setFilterEnvironmentId: (environmentId: EnvironmentId | null) => void;
   readonly setLayout: (layout: BoardLayoutMode) => void;
-  readonly setOrdinaryThreadMode: (mode: BoardOrdinaryThreadMode) => void;
+  readonly setIncludeOrdinaryThreads: (include: boolean) => void;
+  readonly setDoneWindow: (doneWindow: BoardDoneWindow) => void;
   readonly setSearchQuery: (query: string) => void;
   readonly setSelectedCardKey: (key: string | null) => void;
   readonly openCreateDialog: (stage?: ForkBoardActiveStage) => void;
@@ -167,21 +170,31 @@ interface BoardUiStoreState {
   readonly setArchiveSheetOpen: (open: boolean) => void;
 }
 
-function normalizePersistedOrdinaryMode(persisted: unknown): BoardOrdinaryThreadMode {
-  if (typeof persisted !== "object" || persisted === null) return "recent_24h";
+function normalizePersistedIncludeOrdinary(persisted: unknown): boolean {
+  if (typeof persisted !== "object" || persisted === null) return true;
   const record = persisted as {
-    readonly ordinaryThreadMode?: unknown;
     readonly includeOrdinaryThreads?: unknown;
+    readonly ordinaryThreadMode?: unknown;
   };
-  if (
-    record.ordinaryThreadMode === "recent_24h" ||
-    record.ordinaryThreadMode === "running_only" ||
-    record.ordinaryThreadMode === "off"
-  ) {
-    return record.ordinaryThreadMode;
+  if (typeof record.includeOrdinaryThreads === "boolean") {
+    return record.includeOrdinaryThreads;
   }
-  if (record.includeOrdinaryThreads === false) return "off";
-  return "recent_24h";
+  if (record.ordinaryThreadMode === "off") return false;
+  return true;
+}
+
+function normalizePersistedDoneWindow(persisted: unknown): BoardDoneWindow {
+  if (typeof persisted !== "object" || persisted === null) return "24h";
+  const record = persisted as { readonly doneWindow?: unknown };
+  if (
+    record.doneWindow === "6h" ||
+    record.doneWindow === "24h" ||
+    record.doneWindow === "3d" ||
+    record.doneWindow === "7d"
+  ) {
+    return record.doneWindow;
+  }
+  return "24h";
 }
 
 export const useBoardUiStore = create<BoardUiStoreState>()(
@@ -191,20 +204,22 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       projectKey: null,
       filterEnvironmentId: null,
       layout: "flat",
-      ordinaryThreadMode: "recent_24h",
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
       searchQuery: "",
       selectedCardKey: null,
       createDialogOpen: false,
-      createDialogStage: "idea",
+      createDialogStage: "todo",
       archiveSheetOpen: false,
       setMasterEnvironmentId: (masterEnvironmentId) => set({ masterEnvironmentId }),
       setProjectKey: (projectKey) => set({ projectKey }),
       setFilterEnvironmentId: (filterEnvironmentId) => set({ filterEnvironmentId }),
       setLayout: (layout) => set({ layout }),
-      setOrdinaryThreadMode: (ordinaryThreadMode) => set({ ordinaryThreadMode }),
+      setIncludeOrdinaryThreads: (includeOrdinaryThreads) => set({ includeOrdinaryThreads }),
+      setDoneWindow: (doneWindow) => set({ doneWindow }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
       setSelectedCardKey: (selectedCardKey) => set({ selectedCardKey }),
-      openCreateDialog: (stage = "idea") =>
+      openCreateDialog: (stage = "todo") =>
         set({ createDialogOpen: true, createDialogStage: stage }),
       closeCreateDialog: () => set({ createDialogOpen: false }),
       setArchiveSheetOpen: (archiveSheetOpen) => set({ archiveSheetOpen }),
@@ -214,7 +229,8 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       partialize: (state) => ({
         masterEnvironmentId: state.masterEnvironmentId,
         layout: state.layout,
-        ordinaryThreadMode: state.ordinaryThreadMode,
+        includeOrdinaryThreads: state.includeOrdinaryThreads,
+        doneWindow: state.doneWindow,
       }),
       merge: (persistedState, currentState) => {
         const persisted =
@@ -224,7 +240,8 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
         return {
           ...currentState,
           ...persisted,
-          ordinaryThreadMode: normalizePersistedOrdinaryMode(persistedState),
+          includeOrdinaryThreads: normalizePersistedIncludeOrdinary(persistedState),
+          doneWindow: normalizePersistedDoneWindow(persistedState),
         };
       },
     },
@@ -297,13 +314,14 @@ function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
   return { snapshot, loading };
 }
 
-/** Unfiltered, streaming-quiet Needs You badge counter for global sidebar and BotPage. */
+/** Unfiltered, streaming-quiet Needs Review badge counter for global sidebar and BotPage. */
 export function useBoardNeedsYouCount(): number {
   const masterEnvironmentId = useMasterBoardEnvironmentId();
   const { snapshot } = useForkBoardSnapshot(masterEnvironmentId);
   const rawProjects = useProjects();
   const threads = useQuietThreadShells();
-  const ordinaryThreadMode = useBoardUiStore((state) => state.ordinaryThreadMode);
+  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const localLastVisitedAtByKey = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   const excludedBotProjects = collectExcludedBotProjects({
     masterEnvironmentId,
@@ -315,7 +333,8 @@ export function useBoardNeedsYouCount(): number {
     tasks: snapshot?.tasks ?? [],
     threads,
     excludedBotProjects,
-    ordinaryThreadMode,
+    localLastVisitedAtByKey,
+    includeOrdinaryThreads,
   });
 }
 
@@ -348,10 +367,12 @@ export function useProjectedBoard(): ProjectedBoardContext {
   const nowMinute = useNowMinute();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const canOperate = useEnvironmentScope(masterEnvironmentId, AuthOrchestrationOperateScope);
+  const localLastVisitedAtByKey = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
-  const ordinaryThreadMode = useBoardUiStore((state) => state.ordinaryThreadMode);
+  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const doneWindow = useBoardUiStore((state) => state.doneWindow);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
 
   const bots = snapshot?.bots ?? [];
@@ -396,11 +417,13 @@ export function useProjectedBoard(): ProjectedBoardContext {
     environments,
     projects,
     excludedBotProjects,
+    localLastVisitedAtByKey,
     nowMs: Number.isFinite(parsedNowMs) ? parsedNowMs : undefined,
     filters: {
       projectKey,
       environmentId: filterEnvironmentId,
-      ordinaryThreadMode,
+      includeOrdinaryThreads,
+      doneWindow,
       query: searchQuery,
     },
   });

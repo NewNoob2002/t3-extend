@@ -22,7 +22,9 @@ interface BoardLaneProps {
   readonly onSelectCard: (card: BoardCardModel) => void;
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onPromoteOrdinary: (card: BoardCardModel) => void;
-  readonly onQuickStart: (card: BoardCardModel) => void;
+  readonly onStartChat: (card: BoardCardModel) => void;
+  readonly onConfirmDone: (card: BoardCardModel) => void;
+  readonly onMarkThreadRead: (card: BoardCardModel) => void;
   readonly onQuickCreate?: (stage: ForkBoardActiveStage) => void;
   readonly onDropCard: (cardKey: string, targetLane: BoardLaneId) => void;
 }
@@ -36,7 +38,9 @@ export function BoardLane({
   onSelectCard,
   onJumpToThread,
   onPromoteOrdinary,
-  onQuickStart,
+  onStartChat,
+  onConfirmDone,
+  onMarkThreadRead,
   onQuickCreate,
   onDropCard,
 }: BoardLaneProps) {
@@ -44,13 +48,13 @@ export function BoardLane({
   const [dragOver, setDragOver] = useState(false);
 
   const laneLabel =
-    laneId === "idea"
-      ? t("Idea", undefined, "board")
-      : laneId === "todo"
-        ? t("To do", undefined, "board")
-        : laneId === "doing"
-          ? t("Doing", undefined, "board")
-          : t("Needs you", undefined, "board");
+    laneId === "todo"
+      ? t("To do", undefined, "board")
+      : laneId === "doing"
+        ? t("Doing", undefined, "board")
+        : laneId === "review"
+          ? t("Needs review", undefined, "board")
+          : t("Done", undefined, "board");
 
   const handleDragOver = (event: DragEvent<HTMLElement>) => {
     if (!canOperate) return;
@@ -87,13 +91,16 @@ export function BoardLane({
       {!compactHeader ? (
         <header className="group/lane flex h-9 shrink-0 items-center justify-between border-b border-border/60 px-1">
           <div className="flex items-center gap-2">
-            {laneId === "needs" ? (
+            {laneId === "review" ? (
               <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+            ) : null}
+            {laneId === "done" ? (
+              <span className="size-1.5 rounded-full bg-success/70" aria-hidden />
             ) : null}
             <h2
               className={cn(
                 "text-xs font-medium tracking-wide",
-                laneId === "needs" && cards.length > 0
+                laneId === "review" && cards.length > 0
                   ? "text-foreground"
                   : "text-muted-foreground",
               )}
@@ -103,7 +110,7 @@ export function BoardLane({
             <span className="font-mono text-2xs text-muted-foreground/75">{cards.length}</span>
           </div>
 
-          {laneId !== "needs" && canOperate && onQuickCreate ? (
+          {laneId !== "review" && canOperate && onQuickCreate ? (
             <div className="opacity-0 transition-opacity group-hover/lane:opacity-100 focus-within:opacity-100">
               <SharedTooltipTrigger
                 render={
@@ -136,7 +143,9 @@ export function BoardLane({
               onSelect={onSelectCard}
               onJumpToThread={onJumpToThread}
               onPromoteOrdinary={onPromoteOrdinary}
-              onQuickStart={onQuickStart}
+              onStartChat={onStartChat}
+              onConfirmDone={onConfirmDone}
+              onMarkThreadRead={onMarkThreadRead}
             />
           ))
         )}

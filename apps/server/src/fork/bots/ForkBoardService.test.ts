@@ -92,7 +92,8 @@ it.effect(
         ],
       });
       expect(first.code).toBe("TE-1");
-      expect(first.stage).toBe("idea");
+      expect(first.stage).toBe("todo");
+      expect(first.completedAt).toBeNull();
       expect(first.priority).toBe("high");
       expect(first.acceptance).toHaveLength(2);
 
@@ -106,6 +107,15 @@ it.effect(
 
       const moved = yield* board.moveStage({ taskId: first.id, stage: "doing" });
       expect(moved.stage).toBe("doing");
+      expect(moved.completedAt).toBeNull();
+
+      const doneTask = yield* board.moveStage({ taskId: first.id, stage: "done" });
+      expect(doneTask.stage).toBe("done");
+      expect(doneTask.completedAt).not.toBeNull();
+
+      const reopened = yield* board.moveStage({ taskId: first.id, stage: "doing" });
+      expect(reopened.stage).toBe("doing");
+      expect(reopened.completedAt).toBeNull();
 
       const envMini = EnvironmentId.make("env-mini");
       const envMbp = EnvironmentId.make("env-mbp");
@@ -170,6 +180,8 @@ it.effect(
         projectLabel: "mira",
       });
       expect(promoted1.code).toBe("MI-1");
+      expect(promoted1.sourceEnvironmentId).toBe(envMbp);
+      expect(promoted1.sourceThreadId).toBe(ThreadId.make("thread-ordinary"));
       expect(promoted2.id).toBe(promoted1.id);
       expect(promoted1.links).toHaveLength(1);
 

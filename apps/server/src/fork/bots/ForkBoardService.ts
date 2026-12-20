@@ -80,7 +80,10 @@ interface TaskRow {
   readonly sort_order: number;
   readonly created_at: string;
   readonly updated_at: string;
+  readonly completed_at: string | null;
   readonly archived_at: string | null;
+  readonly source_environment_id: string | null;
+  readonly source_thread_id: string | null;
 }
 
 interface TaskLinkRow {
@@ -123,11 +126,16 @@ function parseModelSelection(raw: string | null): ModelSelection | null {
   return decoded._tag === "Some" ? decoded.value : null;
 }
 
+function normalizeActiveStage(value: string): "todo" | "doing" | "done" {
+  if (value === "doing" || value === "done") return value;
+  return "todo";
+}
+
 function normalizeStage(value: string): ForkBoardStage {
-  if (value === "idea" || value === "todo" || value === "doing" || value === "archived") {
+  if (value === "todo" || value === "doing" || value === "done" || value === "archived") {
     return value;
   }
-  return "idea";
+  return "todo";
 }
 
 function normalizePriority(value: string): ForkBoardPriority {
@@ -196,7 +204,12 @@ function mapTaskRow(row: TaskRow, links: ReadonlyArray<ForkBoardTaskLink>): Fork
     links,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    completedAt: row.completed_at,
     archivedAt: row.archived_at,
+    sourceEnvironmentId: row.source_environment_id
+      ? EnvironmentId.make(row.source_environment_id)
+      : null,
+    sourceThreadId: row.source_thread_id ? ThreadId.make(row.source_thread_id) : null,
   };
 }
 
@@ -449,7 +462,7 @@ export const layer = Layer.effect(
       actorBotId?: string,
     ) {
       const now = yield* nowIso();
-      const stage: ForkBoardStage = input.stage ?? "idea";
+      const stage = normalizeActiveStage(input.stage ?? "todo");
       const projectKey = input.projectKey ?? null;
       const projectLabel = input.projectLabel ?? null;
       const id = `task:${yield* randomUuidV4}`;
@@ -459,8 +472,9 @@ export const layer = Layer.effect(
         Effect.mapError((error) => storageError("encode acceptance", error)),
       );
 
-      const manualNeedsYou = input.manualNeedsYou === true;
+      const manualNeedsYou = stage === "done" ? false : input.manualNeedsYou === true;
       const manualNeedsYouReason = manualNeedsYou ? (input.manualNeedsYouReason ?? null) : null;
+      const completedAt = stage === "done" ? now : null;
 
       yield* sql`
         INSERT INTO fork_board_tasks (
@@ -468,7 +482,8 @@ export const layer = Layer.effect(
           primary_bot_id, preferred_environment_id, priority,
           raw_input, confirmed_scope, constraints, acceptance_json,
           manual_needs_you, manual_needs_you_reason, sort_order,
-          created_at, updated_at, archived_at
+          created_at, updated_at, completed_at, archived_at,
+          source_environment_id, source_thread_id
         ) VALUES (
           ${id},
           ${code},
@@ -489,7 +504,10 @@ export const layer = Layer.effect(
           ${sortOrder},
           ${now},
           ${now},
-          ${null}
+          ${completedAt},
+          ${null},
+          ${input.sourceEnvironmentId ?? null},
+          ${input.sourceThreadId ?? null}
         )
       `.pipe(Effect.mapError((error) => storageError("create task", error)));
 
@@ -531,15 +549,21 @@ export const layer = Layer.effect(
       }),
       listTasks: Effect.fn("ForkBoardService.listTasks")(function* (options) {
         const snapshot = yield* SubscriptionRef.get(snapshotRef);
+        const targetStage =
+          options?.stage === undefined
+            ? undefined
+            : options.stage === "idea"
+              ? "todo"
+              : options.stage;
         return snapshot.tasks.filter((task) => {
           if (
             !options?.includeArchived &&
-            options?.stage !== "archived" &&
+            targetStage !== "archived" &&
             task.stage === "archived"
           ) {
             return false;
           }
-          if (options?.stage !== undefined && task.stage !== options.stage) return false;
+          if (targetStage !== undefined && task.stage !== targetStage) return false;
           if (options?.projectKey !== undefined && task.projectKey !== options.projectKey) {
             return false;
           }
@@ -632,17 +656,23 @@ export const layer = Layer.effect(
               Effect.gen(function* () {
                 const existing = yield* readTaskById(input.taskId);
                 const now = yield* nowIso();
+                const targetStage = normalizeActiveStage(input.stage);
                 const sortOrder =
                   input.sortOrder !== undefined
                     ? input.sortOrder
-                    : existing.stage === input.stage
+                    : existing.stage === targetStage
                       ? existing.sortOrder
-                      : yield* nextSortOrder(input.stage);
+                      : yield* nextSortOrder(targetStage);
+                const completedAt = targetStage === "done" ? (existing.completedAt ?? now) : null;
+                const clearManual = targetStage === "done";
 
                 yield* sql`
                   UPDATE fork_board_tasks
-                  SET stage = ${input.stage},
+                  SET stage = ${targetStage},
                       sort_order = ${sortOrder},
+                      manual_needs_you = ${clearManual ? 0 : existing.manualNeedsYou ? 1 : 0},
+                      manual_needs_you_reason = ${clearManual ? null : existing.manualNeedsYouReason},
+                      completed_at = ${completedAt},
                       archived_at = ${null},
                       updated_at = ${now}
                   WHERE id = ${input.taskId}
@@ -651,7 +681,7 @@ export const layer = Layer.effect(
                 yield* recordEvent(
                   input.taskId,
                   "task.stage_moved",
-                  { from: existing.stage, to: input.stage },
+                  { from: existing.stage, to: targetStage },
                   actorBotId,
                 );
                 return yield* readTaskById(input.taskId);
@@ -695,14 +725,16 @@ export const layer = Layer.effect(
             const task = yield* inTransaction(
               "restore task",
               Effect.gen(function* () {
-                yield* readTaskById(input.taskId);
+                const existing = yield* readTaskById(input.taskId);
                 const now = yield* nowIso();
-                const targetStage = input.stage ?? "todo";
+                const targetStage = normalizeActiveStage(input.stage ?? "todo");
                 const sortOrder = yield* nextSortOrder(targetStage);
+                const completedAt = targetStage === "done" ? (existing.completedAt ?? now) : null;
                 yield* sql`
                   UPDATE fork_board_tasks
                   SET stage = ${targetStage},
                       sort_order = ${sortOrder},
+                      completed_at = ${completedAt},
                       archived_at = ${null},
                       updated_at = ${now}
                   WHERE id = ${input.taskId}
@@ -804,12 +836,14 @@ export const layer = Layer.effect(
                     return { task: linkedTask, mutated: false } as const;
                   }
                   const now = yield* nowIso();
-                  const targetStage = input.stage ?? "doing";
+                  const targetStage = normalizeActiveStage(input.stage ?? "doing");
                   const sortOrder = yield* nextSortOrder(targetStage);
+                  const completedAt = targetStage === "done" ? now : null;
                   yield* sql`
                     UPDATE fork_board_tasks
                     SET stage = ${targetStage},
                         sort_order = ${sortOrder},
+                        completed_at = ${completedAt},
                         archived_at = ${null},
                         updated_at = ${now}
                     WHERE id = ${linkedTask.id}
@@ -827,12 +861,14 @@ export const layer = Layer.effect(
                   {
                     title: input.title,
                     ...(input.description === undefined ? {} : { description: input.description }),
-                    stage: input.stage ?? "doing",
+                    stage: normalizeActiveStage(input.stage ?? "doing"),
                     ...(input.projectKey === undefined ? {} : { projectKey: input.projectKey }),
                     ...(input.projectLabel === undefined
                       ? {}
                       : { projectLabel: input.projectLabel }),
                     preferredEnvironmentId: input.environmentId,
+                    sourceEnvironmentId: input.environmentId,
+                    sourceThreadId: input.threadId,
                   },
                   actorBotId,
                 );

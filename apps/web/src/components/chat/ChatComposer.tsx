@@ -18,6 +18,7 @@ import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useAtomValue } from "@effect/atom-react"; // fork: prompt shortcuts
 import { serverEnvironment } from "../../state/server"; // fork: prompt shortcuts
+import { useBoardDraftLinkStore } from "../../fork/board/boardDraftLinkStore"; // fork: board draft card link
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
@@ -1582,7 +1583,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     hiddenBlockCount: expandedControlsHiddenBlockCount,
     iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
   } = useRestingComposerControlsLayout(null, true);
-  const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
+  const hasAttachedBoardTask = useBoardDraftLinkStore(
+    (state) =>
+      // fork: board draft card link
+      draftId !== null && draftId in state.attachedByDraftId, // fork: board draft card link
+  ); // fork: board draft card link
+  const hasMessageToSend =
+    composerSendState.hasSendableContent || messageHasPreparingImages || hasAttachedBoardTask; // fork: board draft card link
   const showResumeAction =
     canResume &&
     !composerDraftHasUserContent(composerDraft) &&

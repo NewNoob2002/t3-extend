@@ -1,29 +1,46 @@
 import type {
   EnvironmentId,
   ForkBoardActiveStage,
+  ForkBoardStage,
   ForkBoardTask,
   ForkBoardTaskLink,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 
+import { scopedThreadKey } from "../../environment/scoped.ts";
 import { threadKey } from "../../state/entities.ts";
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "../../state/models.ts";
+import { hasUnseenRunFailure } from "../../state/threadSettled.ts";
 import { movedThreadCopyKeys } from "../../state/threadShell.ts";
+import { hasUnseenCompletion } from "../../state/threadStatus.ts";
 
-export type BoardLaneId = "idea" | "todo" | "doing" | "needs";
+export type BoardLaneId = "todo" | "doing" | "review" | "done";
 
-export type BoardBlockerKind = "approval" | "user_input" | "subagent" | "manual";
+export type BoardDoneWindow = "6h" | "24h" | "3d" | "7d";
+
+export type BoardBlockerKind = "approval" | "user_input" | "subagent" | "plan_ready" | "manual";
 
 export type BoardCardRunStatus =
   | "needs_approval"
   | "needs_input"
   | "needs_decision"
+  | "plan_ready"
+  | "unseen_failed"
+  | "unseen_done"
+  | "ready_for_review"
   | "working"
   | "waiting_bg"
   | "failed"
-  | "idle"
+  | "done"
   | "unstarted";
+
+const DONE_WINDOW_MS: Readonly<Record<BoardDoneWindow, number>> = {
+  "6h": 6 * 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "3d": 3 * 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+};
 
 export interface BoardEnvironmentInfo {
   readonly environmentId: EnvironmentId;
@@ -53,8 +70,12 @@ export interface BoardLinkedThreadView {
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly hasPendingSubagentRequest: boolean;
+  readonly hasPlanReady: boolean;
   readonly hasBackgroundWait: boolean;
+  readonly hasUnseenCompletion: boolean;
+  readonly hasUnseenFailure: boolean;
   readonly isFailed: boolean;
+  readonly completedAt: string | null;
   readonly updatedAt: string | null;
 }
 
@@ -88,6 +109,7 @@ export interface BoardCard {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
   } | null;
+  readonly completedAt: string | null;
   readonly updatedAt: string;
 }
 
@@ -107,20 +129,18 @@ export interface BoardProjectGroup {
 export interface BoardProjectionResult {
   readonly lanes: Readonly<Record<BoardLaneId, ReadonlyArray<BoardCard>>>;
   readonly archived: ReadonlyArray<BoardCard>;
+  readonly olderDone: ReadonlyArray<BoardCard>;
   readonly needsYouCount: number;
   readonly totalActiveCount: number;
   readonly projectOptions: ReadonlyArray<BoardProjectOption>;
   readonly projectGroups: ReadonlyArray<BoardProjectGroup>;
 }
 
-export type BoardOrdinaryThreadMode = "recent_24h" | "running_only" | "off";
-
-const BOARD_RECENT_ORDINARY_WINDOW_MS = 24 * 60 * 60 * 1000;
-
 export interface BoardFilterOptions {
   readonly projectKey: string | null;
   readonly environmentId: EnvironmentId | null;
-  readonly ordinaryThreadMode: BoardOrdinaryThreadMode;
+  readonly includeOrdinaryThreads: boolean;
+  readonly doneWindow: BoardDoneWindow;
   readonly query?: string | undefined;
 }
 
@@ -130,6 +150,7 @@ export interface ProjectBoardInput {
   readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly projects: ReadonlyArray<BoardProjectInfo>;
   readonly excludedBotProjects?: ReadonlySet<string> | undefined;
+  readonly localLastVisitedAtByKey?: Readonly<Record<string, string | undefined>> | undefined;
   readonly nowMs?: number | undefined;
   readonly filters: BoardFilterOptions;
 }
@@ -168,6 +189,28 @@ function compareIsoDesc(left: string, right: string): number {
   return left > right ? -1 : 1;
 }
 
+function normalizeActiveStage(stage: ForkBoardStage): ForkBoardActiveStage {
+  if (stage === "doing" || stage === "done") return stage;
+  return "todo";
+}
+
+function resolveEffectiveLastVisitedAt(
+  thread: EnvironmentThreadShell,
+  localLastVisitedAtByKey: Readonly<Record<string, string | undefined>> | undefined,
+): string | null {
+  if (thread.lastVisitedAt !== undefined) {
+    return thread.lastVisitedAt;
+  }
+  const key = scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
+  return localLastVisitedAtByKey?.[key] ?? null;
+}
+
+function isThreadPlanReady(thread: EnvironmentThreadShell, isWorking: boolean): boolean {
+  if (isWorking || thread.hasPendingUserInput) return false;
+  if (thread.interactionMode !== "plan" || !thread.hasActionableProposedPlan) return false;
+  return thread.latestRun?.completedAt != null;
+}
+
 function isOrdinaryThreadEligible(
   thread: EnvironmentThreadShell,
   excludedBotProjects: ReadonlySet<string> | undefined,
@@ -198,6 +241,7 @@ function buildLinkedThreadView(
   link: ForkBoardTaskLink,
   thread: EnvironmentThreadShell | null,
   envById: ReadonlyMap<EnvironmentId, BoardEnvironmentInfo>,
+  localLastVisitedAtByKey: Readonly<Record<string, string | undefined>> | undefined,
 ): BoardLinkedThreadView {
   const env = envById.get(link.environmentId);
   const envLabel = env?.label ?? link.environmentId;
@@ -211,6 +255,29 @@ function buildLinkedThreadView(
   const isWorking =
     thread !== null && (threadRuntimeIsActive(thread.runtime) || thread.remoteWorking === true);
   const isFailed = thread?.runtime?.status === "failed";
+  const hasPlanReady = thread !== null && isThreadPlanReady(thread, isWorking);
+
+  const effectiveLastVisitedAt =
+    thread !== null ? resolveEffectiveLastVisitedAt(thread, localLastVisitedAtByKey) : null;
+  const visitSnapshot =
+    thread !== null
+      ? {
+          latestRun: thread.latestRun,
+          lastVisitedAt: effectiveLastVisitedAt,
+        }
+      : null;
+
+  const unseenFailure =
+    visitSnapshot !== null &&
+    !isWorking &&
+    !hasBackgroundWait &&
+    hasUnseenRunFailure(visitSnapshot);
+  const unseenCompletion =
+    visitSnapshot !== null &&
+    !isWorking &&
+    !hasBackgroundWait &&
+    !unseenFailure &&
+    hasUnseenCompletion(visitSnapshot);
 
   return {
     environmentId: link.environmentId,
@@ -226,8 +293,12 @@ function buildLinkedThreadView(
     hasPendingApprovals,
     hasPendingUserInput,
     hasPendingSubagentRequest,
+    hasPlanReady,
     hasBackgroundWait,
+    hasUnseenCompletion: unseenCompletion,
+    hasUnseenFailure: unseenFailure,
     isFailed,
+    completedAt: thread?.latestRun?.completedAt ?? null,
     updatedAt: thread?.updatedAt ?? null,
   };
 }
@@ -263,6 +334,14 @@ function collectBlockers(
         reason: linked.thread?.pendingSubagentRequest ?? null,
       });
     }
+    if (linked.hasPlanReady) {
+      blockers.push({
+        kind: "plan_ready",
+        environmentId: linked.environmentId,
+        threadId: linked.threadId,
+        reason: null,
+      });
+    }
   }
   if (manualNeedsYou) {
     blockers.push({
@@ -275,10 +354,28 @@ function collectBlockers(
   return blockers;
 }
 
-function deriveRunStatus(
+function hasFormalTaskAwaitingReview(
+  task: ForkBoardTask,
   linkedThreads: ReadonlyArray<BoardLinkedThreadView>,
-  blockers: ReadonlyArray<BoardBlocker>,
-): BoardCardRunStatus {
+): boolean {
+  if (linkedThreads.length === 0) return false;
+  const taskUpdatedMs = Date.parse(task.updatedAt);
+  for (const linked of linkedThreads) {
+    if (linked.hasUnseenCompletion || linked.hasUnseenFailure) return true;
+    if (linked.completedAt !== null) {
+      const completedMs = Date.parse(linked.completedAt);
+      if (
+        Number.isFinite(completedMs) &&
+        (!Number.isFinite(taskUpdatedMs) || completedMs >= taskUpdatedMs)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function deriveBlockerStatus(blockers: ReadonlyArray<BoardBlocker>): BoardCardRunStatus | null {
   if (
     blockers.some(
       (blocker) =>
@@ -297,14 +394,44 @@ function deriveRunStatus(
   ) {
     return "needs_input";
   }
+  if (blockers.some((blocker) => blocker.kind === "plan_ready")) {
+    return "plan_ready";
+  }
   if (blockers.some((blocker) => blocker.kind === "manual")) {
     return "needs_decision";
   }
-  if (linkedThreads.length === 0) return "unstarted";
-  if (linkedThreads.some((linked) => linked.isWorking)) return "working";
-  if (linkedThreads.some((linked) => linked.hasBackgroundWait)) return "waiting_bg";
-  if (linkedThreads.some((linked) => linked.isFailed)) return "failed";
-  return "idle";
+  return null;
+}
+
+function isWithinCutoff(iso: string | null, cutoffMs: number | null): boolean {
+  if (cutoffMs === null) return true;
+  if (!iso) return false;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) && parsed >= cutoffMs;
+}
+
+function reviewRank(status: BoardCardRunStatus): number {
+  switch (status) {
+    case "needs_approval":
+    case "needs_input":
+    case "plan_ready":
+      return 0;
+    case "needs_decision":
+      return 1;
+    case "unseen_failed":
+      return 2;
+    case "ready_for_review":
+    case "unseen_done":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+function doingRank(status: BoardCardRunStatus): number {
+  if (status === "working" || status === "waiting_bg") return 0;
+  if (status === "failed") return 1;
+  return 2;
 }
 
 function matchesFilters(card: BoardCard, filters: BoardFilterOptions): boolean {
@@ -336,10 +463,10 @@ function matchesFilters(card: BoardCard, filters: BoardFilterOptions): boolean {
 
 function emptyLanes(): Record<BoardLaneId, Array<BoardCard>> {
   return {
-    idea: [],
     todo: [],
     doing: [],
-    needs: [],
+    review: [],
+    done: [],
   };
 }
 
@@ -347,11 +474,13 @@ export interface CountBoardNeedsYouInput {
   readonly tasks: ReadonlyArray<ForkBoardTask>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly excludedBotProjects?: ReadonlySet<string> | undefined;
-  readonly ordinaryThreadMode: BoardOrdinaryThreadMode;
+  readonly localLastVisitedAtByKey?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly includeOrdinaryThreads: boolean;
 }
 
-/** Lightweight unfiltered Needs You count for persistent navigation badges. */
+/** Lightweight unfiltered Needs Review count for persistent navigation badges. */
 export function countBoardNeedsYou(input: CountBoardNeedsYouInput): number {
+  const envById = new Map<EnvironmentId, BoardEnvironmentInfo>();
   const threadByKey = new Map<string, EnvironmentThreadShell>();
   for (const thread of input.threads) {
     if (thread.deletedAt === null) {
@@ -364,34 +493,36 @@ export function countBoardNeedsYou(input: CountBoardNeedsYouInput): number {
 
   for (const task of input.tasks) {
     if (task.stage === "archived") continue;
-    let taskNeedsYou = task.manualNeedsYou;
-    for (const link of task.links) {
+    const linkedThreads = task.links.map((link) => {
       const key = boardThreadKey(link.environmentId, link.threadId);
       activeLinkedThreadKeys.add(key);
-      if (taskNeedsYou) continue;
-      const thread = threadByKey.get(key);
-      if (
-        thread !== undefined &&
-        (thread.hasPendingApprovals ||
-          thread.hasPendingUserInput ||
-          thread.pendingSubagentRequest != null)
-      ) {
-        taskNeedsYou = true;
-      }
+      return buildLinkedThreadView(
+        link,
+        threadByKey.get(key) ?? null,
+        envById,
+        input.localLastVisitedAtByKey,
+      );
+    });
+    const blockers = collectBlockers(linkedThreads, task.manualNeedsYou, task.manualNeedsYouReason);
+    if (blockers.length > 0) {
+      count += 1;
+      continue;
     }
-    if (taskNeedsYou) count += 1;
+    const isActivelyRunning = linkedThreads.some(
+      (entry) => entry.isWorking || entry.hasBackgroundWait,
+    );
+    if (isActivelyRunning) continue;
+    if (
+      normalizeActiveStage(task.stage) === "doing" &&
+      hasFormalTaskAwaitingReview(task, linkedThreads)
+    ) {
+      count += 1;
+    }
   }
 
-  if (input.ordinaryThreadMode !== "off") {
+  if (input.includeOrdinaryThreads) {
     const movedCopies = movedThreadCopyKeys(input.threads);
     for (const thread of input.threads) {
-      if (
-        !thread.hasPendingApprovals &&
-        !thread.hasPendingUserInput &&
-        thread.pendingSubagentRequest == null
-      ) {
-        continue;
-      }
       const key = boardThreadKey(thread.environmentId, thread.id);
       if (activeLinkedThreadKeys.has(key)) continue;
       if (
@@ -400,7 +531,27 @@ export function countBoardNeedsYou(input: CountBoardNeedsYouInput): number {
         continue;
       }
       if (!isOrdinaryThreadEligible(thread, input.excludedBotProjects)) continue;
-      count += 1;
+      const linked = buildLinkedThreadView(
+        {
+          taskId: `ordinary:${key}`,
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          role: "primary",
+          createdAt: thread.createdAt,
+        },
+        thread,
+        envById,
+        input.localLastVisitedAtByKey,
+      );
+      const blockers = collectBlockers([linked], false, null);
+      if (blockers.length > 0) {
+        count += 1;
+        continue;
+      }
+      if (linked.isWorking || linked.hasBackgroundWait) continue;
+      if (linked.hasUnseenCompletion || linked.hasUnseenFailure) {
+        count += 1;
+      }
     }
   }
 
@@ -437,9 +588,13 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     }
   }
 
+  const doneCutoffMs =
+    input.nowMs !== undefined ? input.nowMs - DONE_WINDOW_MS[input.filters.doneWindow] : null;
+
   const linkedThreadKeys = new Set<string>();
   const allActiveCards: Array<BoardCard> = [];
   const archivedCards: Array<BoardCard> = [];
+  const olderDoneCards: Array<BoardCard> = [];
 
   for (const task of input.tasks) {
     const isArchived = task.stage === "archived";
@@ -448,15 +603,24 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       if (!isArchived) {
         linkedThreadKeys.add(key);
       }
-      return buildLinkedThreadView(link, threadByKey.get(key) ?? null, envById);
+      return buildLinkedThreadView(
+        link,
+        threadByKey.get(key) ?? null,
+        envById,
+        input.localLastVisitedAtByKey,
+      );
     });
 
     const primaryLinked =
       linkedThreads.find(
         (entry) =>
-          entry.hasPendingApprovals || entry.hasPendingUserInput || entry.hasPendingSubagentRequest,
+          entry.hasPendingApprovals ||
+          entry.hasPendingUserInput ||
+          entry.hasPendingSubagentRequest ||
+          entry.hasPlanReady,
       ) ??
-      linkedThreads.find((entry) => entry.isWorking) ??
+      linkedThreads.find((entry) => entry.isWorking || entry.hasBackgroundWait) ??
+      linkedThreads.find((entry) => entry.hasUnseenFailure || entry.hasUnseenCompletion) ??
       linkedThreads[0] ??
       null;
 
@@ -489,8 +653,8 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       archivedCards.push({
         key: task.id,
         kind: "task",
-        lane: "todo",
-        underlyingStage: "todo",
+        lane: "done",
+        underlyingStage: "done",
         code: task.code,
         title: task.title,
         description: task.description,
@@ -500,7 +664,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         ordinaryThread: null,
         linkedThreads,
         blockers: [],
-        runStatus: "idle",
+        runStatus: "done",
         providerInstanceId: primaryLinked?.providerInstanceId ?? null,
         modelLabel: formatShortModelName(primaryLinked?.model),
         hostShortLabels,
@@ -508,15 +672,19 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         primaryThreadRef: primaryLinked
           ? { environmentId: primaryLinked.environmentId, threadId: primaryLinked.threadId }
           : null,
+        completedAt: task.completedAt ?? task.archivedAt ?? task.updatedAt,
         updatedAt: task.updatedAt,
       });
       continue;
     }
 
+    const underlyingStage = normalizeActiveStage(task.stage);
     const blockers = collectBlockers(linkedThreads, task.manualNeedsYou, task.manualNeedsYouReason);
-    const underlyingStage: ForkBoardActiveStage = task.stage;
-    const lane: BoardLaneId = blockers.length > 0 ? "needs" : underlyingStage;
-    const runStatus = deriveRunStatus(linkedThreads, blockers);
+    const blockerStatus = deriveBlockerStatus(blockers);
+    const isWorking = linkedThreads.some((entry) => entry.isWorking);
+    const hasBackgroundWait = linkedThreads.some((entry) => entry.hasBackgroundWait);
+    const isActivelyRunning = isWorking || hasBackgroundWait;
+
     let latestUpdate = task.updatedAt;
     for (const entry of linkedThreads) {
       if (entry.updatedAt !== null && entry.updatedAt > latestUpdate) {
@@ -524,7 +692,33 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       }
     }
 
-    allActiveCards.push({
+    let lane: BoardLaneId;
+    let runStatus: BoardCardRunStatus;
+    const completedAt = task.completedAt ?? (underlyingStage === "done" ? task.updatedAt : null);
+
+    if (blockerStatus !== null) {
+      lane = "review";
+      runStatus = blockerStatus;
+    } else if (isActivelyRunning) {
+      lane = "doing";
+      runStatus = isWorking ? "working" : "waiting_bg";
+    } else if (underlyingStage === "done") {
+      lane = "done";
+      runStatus = "done";
+    } else if (underlyingStage === "doing" && hasFormalTaskAwaitingReview(task, linkedThreads)) {
+      lane = "review";
+      runStatus = linkedThreads.some((entry) => entry.hasUnseenFailure || entry.isFailed)
+        ? "unseen_failed"
+        : "ready_for_review";
+    } else if (underlyingStage === "doing") {
+      lane = "doing";
+      runStatus = linkedThreads.some((entry) => entry.isFailed) ? "failed" : "unstarted";
+    } else {
+      lane = "todo";
+      runStatus = "unstarted";
+    }
+
+    const card: BoardCard = {
       key: task.id,
       kind: "task",
       lane,
@@ -546,17 +740,19 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       primaryThreadRef: primaryLinked
         ? { environmentId: primaryLinked.environmentId, threadId: primaryLinked.threadId }
         : null,
+      completedAt,
       updatedAt: latestUpdate,
-    });
+    };
+
+    if (lane === "done" && !isWithinCutoff(completedAt ?? latestUpdate, doneCutoffMs)) {
+      olderDoneCards.push(card);
+    } else {
+      allActiveCards.push(card);
+    }
   }
 
-  if (input.filters.ordinaryThreadMode !== "off") {
-    const mode = input.filters.ordinaryThreadMode;
-    const recentCutoffMs =
-      input.nowMs !== undefined ? input.nowMs - BOARD_RECENT_ORDINARY_WINDOW_MS : null;
+  if (input.filters.includeOrdinaryThreads) {
     const movedCopies = movedThreadCopyKeys(input.threads);
-    const ordinaryCards: Array<BoardCard> = [];
-
     for (const thread of input.threads) {
       const key = boardThreadKey(thread.environmentId, thread.id);
       if (linkedThreadKeys.has(key)) continue;
@@ -574,29 +770,53 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         role: "primary",
         createdAt: thread.createdAt,
       };
-      const linked = buildLinkedThreadView(syntheticLink, thread, envById);
+      const linked = buildLinkedThreadView(
+        syntheticLink,
+        thread,
+        envById,
+        input.localLastVisitedAtByKey,
+      );
       const blockers = collectBlockers([linked], false, null);
+      const blockerStatus = deriveBlockerStatus(blockers);
       const isActivelyRunning = linked.isWorking || linked.hasBackgroundWait;
+      const finishedAt = linked.completedAt ?? thread.updatedAt;
 
-      if (blockers.length === 0 && !isActivelyRunning) {
-        if (mode === "running_only") continue;
-        if (recentCutoffMs !== null) {
-          const updatedMs = Date.parse(thread.updatedAt);
-          if (!Number.isFinite(updatedMs) || updatedMs < recentCutoffMs) continue;
-        }
+      let lane: BoardLaneId;
+      let runStatus: BoardCardRunStatus;
+      let underlyingStage: ForkBoardActiveStage;
+
+      if (blockerStatus !== null) {
+        lane = "review";
+        runStatus = blockerStatus;
+        underlyingStage = "doing";
+      } else if (isActivelyRunning) {
+        lane = "doing";
+        runStatus = linked.isWorking ? "working" : "waiting_bg";
+        underlyingStage = "doing";
+      } else if (linked.hasUnseenFailure) {
+        lane = "review";
+        runStatus = "unseen_failed";
+        underlyingStage = "doing";
+      } else if (linked.hasUnseenCompletion) {
+        lane = "review";
+        runStatus = "unseen_done";
+        underlyingStage = "done";
+      } else {
+        if (!isWithinCutoff(finishedAt, doneCutoffMs)) continue;
+        lane = "done";
+        runStatus = linked.isFailed ? "failed" : "done";
+        underlyingStage = "done";
       }
 
-      const lane: BoardLaneId = blockers.length > 0 ? "needs" : "doing";
-      const runStatus = deriveRunStatus([linked], blockers);
       const matchedProject = projectByMemberKey.get(
         boardProjectMemberKey(thread.environmentId, thread.projectId),
       );
 
-      ordinaryCards.push({
+      allActiveCards.push({
         key: `ordinary:${key}`,
         kind: "ordinary",
         lane,
-        underlyingStage: "doing",
+        underlyingStage,
         code: "",
         title: thread.title,
         description: thread.branch ?? "",
@@ -612,21 +832,10 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         hostShortLabels: [linked.environmentShortLabel],
         hostEnvironmentIds: [thread.environmentId],
         primaryThreadRef: { environmentId: thread.environmentId, threadId: thread.id },
+        completedAt: lane === "done" || runStatus === "unseen_done" ? finishedAt : null,
         updatedAt: thread.updatedAt,
       });
     }
-
-    const ordinaryDoingRank = (status: BoardCardRunStatus): number => {
-      if (status === "working" || status === "waiting_bg") return 0;
-      if (status === "failed") return 1;
-      return 2;
-    };
-    ordinaryCards.sort(
-      (left, right) =>
-        ordinaryDoingRank(left.runStatus) - ordinaryDoingRank(right.runStatus) ||
-        compareIsoDesc(left.updatedAt, right.updatedAt),
-    );
-    allActiveCards.push(...ordinaryCards);
   }
 
   // Compute project filter options before applying project filter so the picker never hides siblings.
@@ -654,12 +863,51 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
   const filteredArchived = archivedCards
     .filter((card) => matchesFilters(card, input.filters))
     .sort((left, right) => compareIsoDesc(left.updatedAt, right.updatedAt));
+  const filteredOlderDone = olderDoneCards
+    .filter((card) => matchesFilters(card, input.filters))
+    .sort((left, right) =>
+      compareIsoDesc(left.completedAt ?? left.updatedAt, right.completedAt ?? right.updatedAt),
+    );
+
+  const sortLaneCards = (laneId: BoardLaneId, cards: Array<BoardCard>) => {
+    if (laneId === "todo") {
+      cards.sort(
+        (left, right) =>
+          (left.task?.sortOrder ?? Number.MAX_SAFE_INTEGER) -
+            (right.task?.sortOrder ?? Number.MAX_SAFE_INTEGER) ||
+          compareIsoDesc(left.updatedAt, right.updatedAt),
+      );
+      return;
+    }
+    if (laneId === "doing") {
+      cards.sort(
+        (left, right) =>
+          doingRank(left.runStatus) - doingRank(right.runStatus) ||
+          compareIsoDesc(left.updatedAt, right.updatedAt),
+      );
+      return;
+    }
+    if (laneId === "review") {
+      cards.sort(
+        (left, right) =>
+          reviewRank(left.runStatus) - reviewRank(right.runStatus) ||
+          compareIsoDesc(left.updatedAt, right.updatedAt),
+      );
+      return;
+    }
+    cards.sort((left, right) =>
+      compareIsoDesc(left.completedAt ?? left.updatedAt, right.completedAt ?? right.updatedAt),
+    );
+  };
 
   const lanes = emptyLanes();
   for (const card of filteredActive) {
     lanes[card.lane].push(card);
   }
-  lanes.needs.sort((left, right) => compareIsoDesc(left.updatedAt, right.updatedAt));
+  sortLaneCards("todo", lanes.todo);
+  sortLaneCards("doing", lanes.doing);
+  sortLaneCards("review", lanes.review);
+  sortLaneCards("done", lanes.done);
 
   const groupsMap = new Map<
     string,
@@ -685,17 +933,24 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     group.lanes[card.lane].push(card);
     group.count += 1;
   }
+  for (const group of groupsMap.values()) {
+    sortLaneCards("todo", group.lanes.todo);
+    sortLaneCards("doing", group.lanes.doing);
+    sortLaneCards("review", group.lanes.review);
+    sortLaneCards("done", group.lanes.done);
+  }
 
   const projectGroups: Array<BoardProjectGroup> = [...groupsMap.values()].sort((left, right) => {
     if (left.projectKey === null && right.projectKey !== null) return 1;
     if (left.projectKey !== null && right.projectKey === null) return -1;
-    return right.lanes.needs.length - left.lanes.needs.length || right.count - left.count;
+    return right.lanes.review.length - left.lanes.review.length || right.count - left.count;
   });
 
   return {
     lanes,
     archived: filteredArchived,
-    needsYouCount: lanes.needs.length,
+    olderDone: filteredOlderDone,
+    needsYouCount: lanes.review.length,
     totalActiveCount: filteredActive.length,
     projectOptions,
     projectGroups,
