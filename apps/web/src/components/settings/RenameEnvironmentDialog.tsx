@@ -182,6 +182,7 @@ function RenameEnvironmentForm({
           </Label>
           <Input
             id="environment-label"
+            dir="auto"
             value={name}
             onChange={(event) => {
               const next =

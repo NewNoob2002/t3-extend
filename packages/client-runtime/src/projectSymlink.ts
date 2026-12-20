@@ -1,5 +1,5 @@
 import type { ProjectEntry, ProjectEntrySymlink } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 type Entry = Pick<ProjectEntry, "kind" | "symlink">;
@@ -28,7 +28,7 @@ export function isOpenableEntry(entry: Entry): boolean {
 }
 
 /** Describes a link; `target` is the link's own text, a path, so it stays as is. */
-export function projectSymlinkTitle(symlink: ProjectEntrySymlink, resolve: M = mFallback): string {
+export function projectSymlinkTitle(symlink: ProjectEntrySymlink, resolve: M = mSource): string {
   const { target } = symlink;
   // The server leaves the text off ignored links, and off the links of a folder that has too many.
   if (target === undefined) return resolve(msg("Symbolic link"));

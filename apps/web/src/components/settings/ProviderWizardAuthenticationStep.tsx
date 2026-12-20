@@ -4,7 +4,7 @@ import { serverNoticeText } from "@t3tools/client-runtime/fork/antigravityAccoun
 import { T, useGT, useMessages } from "gt-react";
 
 import { useEnvironmentQuery } from "../../state/query";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
@@ -24,9 +24,9 @@ export function ProviderWizardAuthenticationStep({
   readonly onFinish: () => void;
 }) {
   const gt = useGT();
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+  const provider = useAtomValue(providersIgnoringCheckedAtAtom(environmentId), (providers) =>
+    providers.find((candidate) => candidate.instanceId === instanceId),
+  );
   const resolveMessage = useMessages();
   const query = useEnvironmentQuery(
     serverEnvironment.providerAuthState({ environmentId, input: { instanceId } }),

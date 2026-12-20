@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { antigravityAccountRows } from "@t3tools/client-runtime/fork/antigravityAccounts/accounts"; // fork:
 import { serverNoticeText } from "@t3tools/client-runtime/fork/antigravityAccounts/notices"; // fork:
-import { m } from "~/i18n/messages";
+
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -48,10 +48,10 @@ export function ProviderAuthenticationSection({
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
 }) {
+  const m = useMessages();
   const gt = useGT();
-  const resolveMessage = useMessages(); // fork:
   const target = { environmentId, input: { instanceId } };
-  const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
+  const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), m);
   const commands = { reportFailure: false, reportDefect: false };
   const start = useAtomCommand(serverEnvironment.startProviderAuth, commands);
   const respond = useAtomCommand(serverEnvironment.respondProviderAuth, commands);
@@ -67,8 +67,7 @@ export function ProviderAuthenticationSection({
   const terminalSending = useRef(false);
   const auth = query.data;
   // fork: the sign-in sentence the server coded, in the UI language.
-  const authMessage =
-    auth?.message == null ? null : serverNoticeText(auth.i18n, auth.message, resolveMessage);
+  const authMessage = auth?.message == null ? null : serverNoticeText(auth.i18n, auth.message, m);
   const interaction = auth?.interaction;
   const active =
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
@@ -224,7 +223,7 @@ export function ProviderAuthenticationSection({
               disabled={disabled}
               onValueChange={(value) => setMethodId(value ?? "")}
             >
-              <SelectTrigger size="sm" aria-label={gt`Sign-in method`} className="w-44">
+              <SelectTrigger size="sm" aria-label={gt`Sign-in method`} className="w-auto min-w-44!">
                 <SelectValue>
                   {auth?.methods?.find((method) => method.id === methodId)?.name ??
                     gt`Provider default`}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId, ProviderSetupError } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 
 import overrides from "../i18n/gt-zh-overrides.json" with { type: "json" };
 import { errorDisplayMessage, thrownErrorMessage } from "./translatable.ts";
@@ -32,7 +32,7 @@ describe("a setup error with a code", () => {
             .join("");
     const values: Record<string, unknown> = typeof message === "string" ? {} : message.values;
     const target = (overrides.messages as Record<string, string>)[source];
-    if (target === undefined) return mFallback(message);
+    if (target === undefined) return mSource(message);
     return target.replace(/\{(\w+)\}/gu, (match, name: string) =>
       name in values ? String(values[name]) : match,
     );

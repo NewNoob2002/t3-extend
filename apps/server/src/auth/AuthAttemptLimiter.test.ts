@@ -234,17 +234,9 @@ describe("AuthAttemptLimiter middleware", () => {
   it.effect("answers 429 after rejected codes without touching other auth routes", () =>
     Effect.gen(function* () {
       const digest = yield* Digest.Digest;
+      const secretStore = yield* ServerSecretStore.ServerSecretStore;
       const context = Context.make(Digest.Digest, digest).pipe(
-        Context.add(
-          ServerSecretStore.ServerSecretStore,
-          ServerSecretStore.ServerSecretStore.of({
-            get: () => Effect.succeedNone,
-            set: () => Effect.void,
-            create: () => Effect.void,
-            getOrCreateRandom: () => Effect.die("Not used by these routes."),
-            remove: () => Effect.void,
-          }),
-        ),
+        Context.add(ServerSecretStore.ServerSecretStore, secretStore),
       );
       return yield* Effect.acquireUseRelease(
         Effect.sync(() =>
@@ -299,6 +291,13 @@ describe("AuthAttemptLimiter middleware", () => {
           }),
         (web) => Effect.promise(() => web.dispose()),
       );
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(
+      Effect.provide(
+        ServerSecretStore.layer.pipe(
+          Layer.provide(layerConfig),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
   );
 });

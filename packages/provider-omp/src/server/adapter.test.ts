@@ -52,7 +52,7 @@ const SESSION_ID = ProviderSessionId.make("provider-session-omp-test");
 const modelSelection = (model = "default"): ModelSelection => ({ instanceId: INSTANCE_ID, model });
 
 const runtimePolicy = (runtimeMode: RuntimeMode) =>
-  ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode,
     interactionMode: "default",
     cwd: null,
@@ -93,12 +93,12 @@ const openRuntime = Effect.fnUntraced(function* (
     runtimePolicy: runtimePolicy(runtimeMode),
     ...(initialNativeThreadId === undefined ? {} : { initialNativeThreadId }),
   });
-  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
   yield* runtime.events.pipe(
     Stream.runForEach((event) => Queue.offer(emitted, event)),
     Effect.forkScoped,
   );
-  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
     Effect.gen(function* () {
       while (true) {
         const event = yield* Queue.take(emitted);
@@ -114,7 +114,7 @@ const openRuntime = Effect.fnUntraced(function* (
 });
 
 const startTurn = Effect.fnUntraced(function* (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
   providerThread: OrchestrationV2ProviderThread,
   runtimeMode: RuntimeMode,
 ) {
@@ -300,7 +300,7 @@ describe("OmpAdapterV2", () => {
         readonly completedAt: number | null;
       }> = [];
       // takeEvent discards what it skips, so every event passes through here to be recorded.
-      const record = (event: ProviderAdapter.ProviderAdapterV2Event) => {
+      const record = (event: ProviderAdapter.ProviderAdapterEvent) => {
         if (event.type !== "turn_item.updated") return;
         const item = event.turnItem;
         if (item.type !== "assistant_message" && item.type !== "reasoning") return;
@@ -517,8 +517,8 @@ describe("OmpAdapterV2", () => {
 
   const pendingApproval = (
     takeEvent: (
-      predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean,
-    ) => Effect.Effect<ProviderAdapter.ProviderAdapterV2Event>,
+      predicate: (event: ProviderAdapter.ProviderAdapterEvent) => boolean,
+    ) => Effect.Effect<ProviderAdapter.ProviderAdapterEvent>,
   ) =>
     Effect.gen(function* () {
       const event = yield* takeEvent(

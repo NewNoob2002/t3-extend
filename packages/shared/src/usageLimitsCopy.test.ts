@@ -1,11 +1,11 @@
 import type { ServerProviderUsageLimits } from "@t3tools/contracts";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { antigravityQuotaGroupLabel, limitsNotice, usageWindowLabel } from "./usageLimitsCopy.ts";
 
 // Marks every message it is asked to translate, so a test sees which text went through it.
-const marked = ((message: string | Msg) => `«${mFallback(message)}»`) as unknown as M;
+const marked = ((message: string | Msg) => `«${mSource(message)}»`) as unknown as M;
 
 const limits = (unavailable: ServerProviderUsageLimits["unavailable"]) =>
   ({

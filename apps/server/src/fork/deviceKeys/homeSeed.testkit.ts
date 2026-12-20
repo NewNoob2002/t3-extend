@@ -15,6 +15,7 @@ import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as DeviceDirectory from "./DeviceDirectory.ts";
 import * as DeviceIdentity from "./DeviceIdentity.ts";
 import * as DeviceKeysService from "./DeviceKeysService.ts";
@@ -33,17 +34,18 @@ const layerSeed = (baseDir: string) => {
     Layer.provide(config),
     Layer.provide(platform),
   );
+  const sessions = SessionStore.layer.pipe(
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(secrets),
+    Layer.provide(environment),
+    Layer.provide(config),
+    Layer.provide(platform),
+  );
   return DeviceKeysService.layer.pipe(
     Layer.provideMerge(DeviceDirectory.layer),
     Layer.provideMerge(DeviceIdentity.layer),
     Layer.provideMerge(layerFakeRegistry),
-    Layer.provideMerge(
-      Layer.succeed(SessionStore.SessionStore, {
-        listActive: () => Effect.succeed([]),
-        revoke: () => Effect.succeed(false),
-        announceRevoked: () => Effect.succeed(0),
-      } as unknown as SessionStore.SessionStore["Service"]),
-    ),
+    Layer.provideMerge(sessions),
     Layer.provideMerge(environment),
     Layer.provideMerge(secrets),
   );

@@ -4,6 +4,7 @@ import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
   providerInstanceInitials,
+  providerInstanceTabMetrics,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
 import { ProviderDriverKind } from "@t3tools/contracts";
@@ -77,7 +78,14 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
   showBadge?: boolean;
+  badgeText?: string | undefined;
   badgeContent?: "initials" | "none";
+  /**
+   * "overlap" sets the tab on the logo's corner and keeps the logo's slot; "corner" hangs it
+   * outside, for round avatar slots; "inline" puts it beside the logo and takes its own room.
+   * Compact logos default to "inline": a 12px tab on a 14-16px logo would cover most of it.
+   */
+  badgePlacement?: "overlap" | "corner" | "inline";
   size?: "default" | "compact";
   className?: string;
   iconClassName?: string;
@@ -95,7 +103,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       } as CSSProperties)
     : undefined;
   const badgeContent = props.badgeContent ?? "initials";
-  const badgeInitials = resolveBadgeInitials(providerInstanceInitials(props.displayName)); // fork: Han initial
+  const badgeInitials = resolveBadgeInitials(
+    props.badgeText ?? providerInstanceInitials(props.displayName),
+  ); // fork: Han initial
   const hanBadge = badgeContent === "initials" && badgeInitials.han;
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
   const isAcpRegistry = props.driverKind === "acpRegistry";
@@ -104,6 +114,49 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     agentId: props.acpRegistryAgentId,
     iconUrl: props.acpRegistryIconUrl,
   });
+
+  const compact = props.size === "compact";
+  const tab = providerInstanceTabMetrics(compact ? 14 : 20);
+  const rem = (px: number) => `${px / 16}rem`;
+  const placement = props.badgePlacement ?? (compact ? "inline" : "overlap");
+  const corner = placement === "corner";
+  const inline = placement === "inline";
+  const initialsTab =
+    props.showBadge && badgeContent === "initials" ? (
+      <span
+        className={cn(
+          "pointer-events-none z-30 flex shrink-0 items-center justify-center font-bold leading-none tracking-wide whitespace-nowrap",
+          inline ? "relative self-end" : "absolute",
+          accentColor
+            ? "bg-(--provider-accent) text-(--provider-accent-foreground)"
+            : "text-foreground",
+        )}
+        style={{
+          height: rem(tab.height),
+          ...(corner
+            ? { width: rem(tab.cornerWidth) }
+            : { padding: `0 ${rem(compact ? 2.5 : tab.paddingHorizontal)}` }),
+          borderRadius: rem(tab.borderRadius),
+          // fork: a Han initial takes at least 10px so the glyph stays legible inside the badge
+          fontSize: rem(hanBadge ? Math.max(tab.fontSize, 10) : tab.fontSize),
+          boxShadow: `0 0 0 ${rem(tab.ring)} ${indicatorBackground}`,
+          ...(accentColor
+            ? {}
+            : {
+                background:
+                  "light-dark(color-mix(in srgb, var(--foreground) 10%, var(--background)), color-mix(in srgb, var(--foreground) 24%, var(--background)))",
+              }),
+          ...(inline
+            ? { marginLeft: rem(-tab.overlap), marginBottom: rem(-tab.drop) }
+            : corner
+              ? { left: `calc(100% - ${rem(tab.overlap)})`, bottom: rem(-tab.drop) }
+              : { right: rem(-2), bottom: rem(-4) }),
+        }}
+        aria-hidden
+      >
+        {badgeInitials.text}
+      </span>
+    ) : null;
 
   return (
     <span
@@ -135,27 +188,21 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
             iconClassName,
           )}
         >
-          {providerInstanceInitials(props.displayName)}
+          {props.badgeText ?? providerInstanceInitials(props.displayName)}
         </span>
       )}
-      {props.showBadge ? (
+      {initialsTab}
+      {props.showBadge && badgeContent === "none" ? (
         <span
           className={cn(
-            "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",
-            accentColor
-              ? "bg-(--provider-accent) text-(--provider-accent-foreground)"
-              : "bg-card text-muted-foreground",
-            props.size === "compact" &&
-              "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3 px-0.5 text-5xs",
+            "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 rounded-full border shadow-sm",
+            accentColor ? "bg-(--provider-accent)" : "bg-card",
+            props.size === "compact" && "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3",
             props.badgeClassName,
-            // fork: a Han initial takes the largest size the 12px badge holds, geometry unchanged
-            hanBadge && "px-0 text-3xs",
           )}
           style={{ borderColor: indicatorBackground }}
           aria-hidden
-        >
-          {badgeContent === "initials" ? badgeInitials.text : null}
-        </span>
+        />
       ) : null}
     </span>
   );

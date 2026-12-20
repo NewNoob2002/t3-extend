@@ -1,6 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 
 import { createKeybindingShortcutMatcher } from "@t3tools/shared/keybindings";
+import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
@@ -8,7 +9,6 @@ import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { OPEN_LAYER } from "../components/chat/useChatShortcuts";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isContextMenuOpen } from "../contextMenuFallback";
-import { getKeyboardLayoutMap } from "../keyboardLayout";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isRightPanelOpen } from "../rightPanelStore";
 import { primaryServerKeybindingsAtom } from "../state/server";

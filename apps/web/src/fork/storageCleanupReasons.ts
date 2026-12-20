@@ -75,6 +75,7 @@ const REASON_TEMPLATES = [
   "Contains a nested Git repository",
   "No thread uses this folder",
   "Thread has no branch",
+  "Branch ref is missing",
   "Could not read a worktree directory.",
   "Hidden tracked files exceed the inspection limit",
   "Folder is a symbolic link",

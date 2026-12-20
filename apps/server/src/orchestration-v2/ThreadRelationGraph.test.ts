@@ -35,12 +35,12 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as WorkflowStore from "../workflows/WorkflowStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadRelationGraph from "./ThreadRelationGraph.ts";
 
@@ -54,10 +54,10 @@ const projectId = ProjectId.make("project:thread-relation-graph");
 const adapter = {
   instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in graph tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
 function makeLayer(
   name: string,
@@ -111,13 +111,11 @@ function makeLayer(
         getProviders: Effect.succeed([{ instanceId, driver } as unknown as ServerProvider]),
       }),
     ),
+    Layer.provide(WorkflowStore.layer),
     Layer.provide(layerDatabase),
   );
-  return Layer.mergeAll(
-    layerGraph,
-    layerOrchestrator,
-    layerDatabase,
-    WorkflowStore.layer.pipe(Layer.provide(layerDatabase)),
+  return Layer.mergeAll(layerGraph, layerOrchestrator, WorkflowStore.layer).pipe(
+    Layer.provideMerge(layerDatabase),
   );
 }
 

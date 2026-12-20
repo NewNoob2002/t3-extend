@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   ScheduledTaskId,
   ServerSettingsPatch,
-  ClientSettingsPatch,
+  ClientSettingsSchema,
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ScheduledTaskUpsertSchedule,
@@ -51,8 +51,12 @@ import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionMana
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { checkpointRefForScopeOrdinal } from "../orchestration-v2/CheckpointService.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
-import { migrationManifest, runMigrations } from "../persistence/Migrations.ts";
+import { recordedMigrations } from "../persistence/databaseMigrationHead.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  migrationManifest,
+  runMigrations,
+} from "../persistence/Migrations.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -93,6 +97,10 @@ const EXCLUDED_TABLES: ReadonlySet<string> = new Set([
   "orchestration_v2_projection_turn_item_counts",
   // The same, one level up: triggers on the table above keep it. It is WITHOUT ROWID too.
   "orchestration_v2_projection_thread_item_counts",
+  // Maintained by triggers on turn items (migration 161); WITHOUT ROWID too.
+  "orchestration_v2_projection_turn_item_ordinal_buckets",
+  // App-level home dashboard widgets (migration 148), not per-thread projection rows.
+  "home_widgets",
   // The source's unfinished workflow runs and its agent feedback reports, which the fork hides.
   "workflow_steps",
   "agent_feedback",
@@ -311,7 +319,7 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
 
   const compatibility = (sourcePath: string): Compatibility | "unreadable" => {
     const recorded = recordedMigrations(sourcePath);
-    if (recorded === null || recorded.length === 0) return "unreadable";
+    if (recorded === null || "message" in recorded || recorded.length === 0) return "unreadable";
     const known = new Map<number, string>(migrationManifest);
     if (recorded.some(({ id, name }) => known.has(id) && known.get(id) !== name)) return "diverged";
     if (recorded.some(({ id }) => !known.has(id) || id > BUILD_MIGRATION_HEAD)) return "newer";
@@ -440,9 +448,19 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
     sourcePath: string,
     src: SqlClient.SqlClient,
   ) {
+    // Older official databases lack the newer INDEXED BY indexes that ProjectionStore's recovery queries require.
+    const olderSchema = compatibility(sourcePath) === "older";
     const recovery = yield* Effect.forEach(RECOVERY_KINDS, (kind) =>
       Effect.flatMap(ProjectionStore.ProjectionStoreV2, (store) =>
-        store.getRecoveryThreadIds(kind).pipe(Effect.map((ids) => [kind, ids] as const)),
+        store.getRecoveryThreadIds(kind).pipe(
+          Effect.map((ids) => [kind, ids] as const),
+          Effect.catchTags({
+            ProjectionStoreSetupError: (error) =>
+              olderSchema
+                ? Effect.succeed([kind, [] as ReadonlyArray<ThreadId>] as const)
+                : Effect.fail(error),
+          }),
+        ),
       ),
     ).pipe(
       Effect.provide(
@@ -459,6 +477,13 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
     );
     const loadedIds = new Set(loaded.map((row) => row.thread_id));
     const busy = new Set<string>(yield* directBusyThreadIds(src));
+    if (olderSchema) {
+      const pendingEffects = yield* src.unsafe<{ readonly thread_id: string }>(
+        `SELECT thread_id FROM orchestration_v2_effect_outbox
+         WHERE thread_id IS NOT NULL AND status IN ('pending', 'running')`,
+      );
+      for (const row of pendingEffects) busy.add(row.thread_id);
+    }
     for (const [kind, ids] of recovery) {
       for (const threadId of ids)
         if (kind !== "runtime" || !loadedIds.has(threadId)) busy.add(threadId);
@@ -932,10 +957,8 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
     if (wants.has("clientSettings")) {
       const raw = yield* readJson(path.join(sourceStateDir, "client-settings.json"));
       if (Option.isSome(raw) && typeof raw.value === "object" && raw.value !== null) {
-        const fields = new Set(
-          Object.keys((ClientSettingsPatch as unknown as { fields: object }).fields),
-        );
-        const decodePatch = Schema.decodeUnknownOption(ClientSettingsPatch);
+        const fields = new Set(Object.keys(ClientSettingsSchema.fields));
+        const decodeSetting = Schema.decodeUnknownOption(ClientSettingsSchema);
         const accepted: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(raw.value as Record<string, unknown>)) {
           // Upstream removed the legacy sidebar; an older official app may still have it on.
@@ -943,7 +966,7 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
             if (value === true) attention.push({ code: "sidebar-settings", subject: key });
             continue;
           }
-          if (!fields.has(key) || Option.isNone(decodePatch({ [key]: value }))) {
+          if (!fields.has(key) || Option.isNone(decodeSetting({ [key]: value }))) {
             skipped.push({ code: "client-setting-rejected", subject: key });
           } else accepted[key] = toFork(value);
         }
@@ -2688,8 +2711,9 @@ const make = Effect.fn("T3CodeImport.make")(function* (options: {
       prefix: "t3-import-",
     });
     const stagingPath = path.join(tempDir, "statev2.sqlite");
+    const recorded = recordedMigrations(located.sourcePath);
     const sourceVersion = Math.max(
-      ...(recordedMigrations(located.sourcePath) ?? []).map(({ id }) => id),
+      ...(recorded === null || "message" in recorded ? [] : recorded).map(({ id }) => id),
     );
     const analysis = yield* withSource(located.sourcePath, (src) =>
       inReadTransaction(

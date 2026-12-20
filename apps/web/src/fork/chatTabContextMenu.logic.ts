@@ -1,8 +1,8 @@
 import type { ContextMenuItem } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
 import { joinMenuGroups } from "../components/threadActionMenu.logic";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 export type ChatTabContextMenuAction =
   | "rename"
@@ -40,7 +40,7 @@ export interface ChatTabContextMenuState {
  */
 export function buildChatTabContextMenuItems(
   state: ChatTabContextMenuState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ChatTabContextMenuAction>> {
   const titleGroup: ReadonlyArray<ContextMenuItem<ChatTabContextMenuAction>> = state.isServerThread
     ? [

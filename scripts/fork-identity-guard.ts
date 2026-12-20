@@ -188,7 +188,7 @@ const ALLOWED: ReadonlyArray<Allowed> = [
     reason: "Mock agent fixture output.",
   },
   {
-    path: "apps/web/src/components/GitHubStarPrompt.tsx",
+    path: "packages/client-runtime/src/githubStarPrompt.ts",
     reason: "Credits the upstream project.",
   },
   {
@@ -317,6 +317,14 @@ const ALLOWED_BRAND: ReadonlyArray<Allowed> = [
     reason: "Feedback tool description agents read; upstream's evals cover it.",
   },
   {
+    path: "apps/server/src/mcp/toolkits/homeWidgets/handlers.ts",
+    reason: "Home widget tool reply agents read; upstream's evals cover it.",
+  },
+  {
+    path: "apps/server/src/mcp/toolkits/homeWidgets/tools.ts",
+    reason: "Home widget tool description agents read; upstream's evals cover it.",
+  },
+  {
     path: "apps/server/src/mcp/toolkits/issues/tools.ts",
     reason: "Issue tool description agents read; upstream's evals cover it.",
   },
@@ -390,6 +398,14 @@ const ALLOWED_BRAND: ReadonlyArray<Allowed> = [
     reason: "Footer of README files created in managed folders, shared with official T3 Code.",
   },
   {
+    path: "apps/server/src/orchestration-v2/Adapters/CodexFakeClient.ts",
+    reason: "Test-only fake Codex client fixture.",
+  },
+  {
+    path: "apps/server/src/orchestration-v2/RestartBackgroundNote.ts",
+    reason: "Note addressed to the agent.",
+  },
+  {
     path: "apps/server/src/orchestration-v2/pullRequestWatch.ts",
     reason: "Prompts addressed to the agent.",
   },
@@ -404,6 +420,18 @@ const ALLOWED_BRAND: ReadonlyArray<Allowed> = [
   {
     path: "apps/server/src/feedback/FeedbackReport.ts",
     reason: "Hidden in the fork (capabilities.agentFeedback is false).",
+  },
+  {
+    path: "apps/server/src/binCli.ts",
+    line: "Send feedback about T3 Code",
+    reason:
+      "Stub description for the hidden feedback subcommand; binCli.test.ts requires it to match cli/feedback.ts.",
+  },
+  {
+    path: "apps/server/src/binCli.ts",
+    line: "Investigate a T3 Code problem",
+    reason:
+      "Stub description for the triage subcommand; binCli.test.ts requires it to match cli/triage.ts.",
   },
   {
     path: "apps/server/src/cli/feedback.ts",
@@ -490,13 +518,13 @@ const ALLOWED_BRAND: ReadonlyArray<Allowed> = [
       "T3 Connect onboarding, which the fork never shows (it ships no relay URL); the traces go to the upstream team it names.",
   },
   {
-    path: "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+    path: "apps/web/src/components/settings/SettingsPanels.tsx",
     line: "T3 Code",
     reason:
       "Hidden in the fork (capabilities.agentFeedback is false); the copy names the upstream team it reports to.",
   },
   {
-    path: "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
+    path: "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
     line: "T3 Code problems",
     reason:
       "Hidden in the fork (capabilities.agentFeedback is false); the copy names the upstream team it reports to.",

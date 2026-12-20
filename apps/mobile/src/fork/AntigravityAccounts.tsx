@@ -19,6 +19,7 @@ import {
 import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
+import { useMessages } from "gt-react-native";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
@@ -29,7 +30,6 @@ import { AppText as Text } from "../components/ui/AppText";
 import { ControlPill } from "../components/ui/ControlPill";
 import { Menu } from "../components/ui/Menu";
 import { useT, useUiLocale } from "../hooks/useT";
-import { m } from "../i18n/messages";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -44,6 +44,7 @@ export function AntigravityAccounts({
   readonly provider: ServerProvider;
 }) {
   const t = useT();
+  const m = useMessages();
   const locale = useUiLocale();
   const now = Date.parse(
     `${useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot, minuteTick.getSnapshot)}Z`,

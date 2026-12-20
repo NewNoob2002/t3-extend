@@ -193,6 +193,7 @@ export function BoardInlinePendingActions({
           ) : null}
           <div className="flex flex-wrap gap-1.5">
             <ComposerPendingApprovalActions
+              environmentId={environmentId}
               requestId={approval.requestId}
               isResponding={respondingIds.includes(approval.requestId)}
               canRespond={approval.responseCapability === "live"}

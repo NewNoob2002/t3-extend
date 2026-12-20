@@ -31,7 +31,7 @@ import {
 } from "@t3tools/provider-core/server/snapshotSettings";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { enrichPiSnapshot } from "@t3tools/provider-pi/server/status";
-import type { PiAdapterV2DriverEnv } from "@t3tools/provider-pi/server/adapter";
+import type { PiAdapterDriverEnv } from "@t3tools/provider-pi/server/adapter";
 
 import { OmpSettings } from "../settings.ts";
 import { OmpAdapterV2Driver } from "./adapter.ts";
@@ -76,7 +76,7 @@ const makeUnsupportedTextGeneration = (): ProviderTextGeneration => {
 };
 
 export type OmpDriverEnv =
-  | PiAdapterV2DriverEnv
+  | PiAdapterDriverEnv
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem

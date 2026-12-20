@@ -50,7 +50,7 @@ const layerTest = Layer.mergeAll(
 const INSTANCE_ID = ProviderInstanceId.make("omp");
 const modelSelection = (): ModelSelection => ({ instanceId: INSTANCE_ID, model: "default" });
 const runtimePolicy = (runtimeMode: RuntimeMode) =>
-  ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode,
     interactionMode: "default",
     cwd: null,
@@ -162,14 +162,14 @@ const openRuntime = Effect.fnUntraced(function* (
     modelSelection: modelSelection(),
     runtimePolicy: runtimePolicy(runtimeMode),
   });
-  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
   yield* runtime.events.pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => log(event)).pipe(Effect.andThen(Queue.offer(emitted, event))),
     ),
     Effect.forkScoped,
   );
-  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
     Effect.gen(function* () {
       while (true) {
         const event = yield* Queue.take(emitted);
@@ -185,7 +185,7 @@ const openRuntime = Effect.fnUntraced(function* (
 });
 
 const startTurn = Effect.fnUntraced(function* (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
   providerThread: OrchestrationV2ProviderThread,
   threadId: ThreadId,
   runtimeMode: RuntimeMode,
@@ -237,7 +237,7 @@ const startTurn = Effect.fnUntraced(function* (
   });
 });
 
-const turnDone = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+const turnDone = (event: ProviderAdapter.ProviderAdapterEvent) =>
   event.type === "provider_turn.updated" &&
   event.providerTurn.status !== "running" &&
   event.providerTurn.status !== "pending";

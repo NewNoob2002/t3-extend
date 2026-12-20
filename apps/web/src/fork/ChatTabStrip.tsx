@@ -32,7 +32,6 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "../composerD
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { isElectron } from "../env";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { m } from "../i18n/messages";
 import { shortcutLabelForCommand } from "../keybindings";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { cn } from "../lib/utils";
@@ -405,7 +404,7 @@ function ChatTabStripBar(props: ChatTabStripProps) {
           stackedThreadToast({
             type: "error",
             title: gt`Failed to rename thread`,
-            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+            description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
       }
@@ -425,7 +424,7 @@ function ChatTabStripBar(props: ChatTabStripProps) {
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId },
     }).then((result) => {
-      const toast = titleRegenerationToast([result]);
+      const toast = titleRegenerationToast([result], messages);
       if (toast) toastManager.add(toast);
     });
   };

@@ -25,6 +25,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
@@ -121,13 +122,27 @@ const expectedCommands = [
   { name: "logout", description: "Sign out of Google" },
 ];
 
+const makeBackgroundPolicyLayer = (runBackgroundWork: boolean) =>
+  runBackgroundWork
+    ? Layer.effect(
+        BackgroundPolicy.BackgroundPolicy,
+        Effect.gen(function* () {
+          const policy = yield* BackgroundPolicy.make();
+          return BackgroundPolicy.BackgroundPolicy.of({
+            ...policy,
+            shouldRunScopeWork: () => Effect.succeed(true),
+          });
+        }),
+      ).pipe(
+        Layer.provide(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
+      )
+    : BackgroundPolicy.layer.pipe(
+        Layer.provide(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
+      );
+
 const makeLayerTest = (runBackgroundWork: boolean) =>
   ProviderHostLive.layer.pipe(
-    Layer.provideMerge(
-      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
-        shouldRunScopeWork: () => Effect.succeed(runBackgroundWork),
-      }),
-    ),
+    Layer.provideMerge(makeBackgroundPolicyLayer(runBackgroundWork)),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provide(
@@ -572,13 +587,10 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
   it.effect("treats initialize as installation proof, not account or model discovery", () =>
     Effect.gen(function* () {
       for (const auth of [
-        undefined,
         { type: "oauth-personal", label: "Google account" },
-        { type: "oauth-business", label: "Gemini Enterprise" },
         { type: "gemini-api-key", label: "Gemini API key" },
-        { type: "agent-platform", label: "Agent Platform" },
       ]) {
-        const harness = yield* makeHarness(auth ? { auth } : {});
+        const harness = yield* makeHarness({ auth });
         expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
           installed: false,
           status: "warning",
@@ -591,9 +603,9 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
           installed: true,
           status: "warning",
           version: "1.5.12",
-          auth: { status: "unknown", ...(auth ? { type: auth.type } : {}) },
+          auth: { status: "unknown", type: auth.type },
           message:
-            auth?.type === "gemini-api-key" || auth?.type === "agent-platform"
+            auth.type === "gemini-api-key"
               ? `Antigravity is installed. Connect with ${auth.label} to load models.`
               : "Antigravity is installed. Google account access is not checked yet.",
           models: [],
@@ -808,7 +820,11 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         auth: { status: "authenticated", type: "oauth-personal" },
         supportsTextGeneration: true,
       });
-      expect(snapshot.models).toEqual(buildAntigravityModelsFromSession(sessionSetupResult));
+      expect(snapshot.models).toEqual(
+        buildAntigravityModelsFromSession(sessionSetupResult, undefined, {
+          supportsAudioInput: true,
+        }),
+      );
       expect(snapshot.slashCommands).toEqual(expectedCommands);
       expect((yield* harness.provider.snapshotForCwd("/workspace")).slashCommands).toEqual(
         expectedCommands,
@@ -1357,26 +1373,24 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       const auth = { type: "gemini-api-key", label: "Gemini API key" };
       const harness = yield* makeHarness({ auth });
       yield* harness.initialize;
-      for (const clear of [harness.provider.onSignedOut, harness.provider.onAuthRequired]) {
-        yield* harness.provider.onSessionStarted(started, "/workspace");
-        yield* harness.provider.onAvailableCommands(commands, "/workspace");
-        yield* clear;
-        expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
-          installed: true,
-          status: "warning",
-          auth: { status: "unauthenticated", type: auth.type, label: auth.label },
-          message: "Connect with Gemini API key to use Antigravity and load models.",
-          models: [],
-          slashCommands: [],
-          skills: [],
-          workspaceSnapshots: [],
-          supportsTextGeneration: false,
-        });
-        yield* harness.provider.onAvailableCommands(commands, "/workspace");
-        yield* harness.provider.onConfigOptionsUpdated([modelConfig]);
-        expect((yield* harness.provider.snapshotForCwd("/workspace")).slashCommands).toEqual([]);
-        expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
-      }
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      yield* harness.provider.onAvailableCommands(commands, "/workspace");
+      yield* harness.provider.onAuthRequired;
+      expect(yield* harness.provider.snapshot.getSnapshot).toMatchObject({
+        installed: true,
+        status: "warning",
+        auth: { status: "unauthenticated", type: auth.type, label: auth.label },
+        message: "Connect with Gemini API key to use Antigravity and load models.",
+        models: [],
+        slashCommands: [],
+        skills: [],
+        workspaceSnapshots: [],
+        supportsTextGeneration: false,
+      });
+      yield* harness.provider.onAvailableCommands(commands, "/workspace");
+      yield* harness.provider.onConfigOptionsUpdated([modelConfig]);
+      expect((yield* harness.provider.snapshotForCwd("/workspace")).slashCommands).toEqual([]);
+      expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
       const refreshed = yield* harness.provider.snapshot.refresh;
       expect(refreshed.auth).toEqual({
         status: "unauthenticated",
@@ -1411,13 +1425,24 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       );
       yield* harness.provider.onConfigOptionsUpdated(configOptions);
       expect((yield* nextSnapshot)[0]).toMatchObject({
-        models: buildAntigravityModelsFromSession({ configOptions }),
+        models: buildAntigravityModelsFromSession({ configOptions }).map((model) => ({
+          ...model,
+          supportsAudioInput: true,
+        })),
         auth: before.auth,
         workspaceSnapshots: before.workspaceSnapshots,
         slashCommands: expectedCommands,
       });
       yield* harness.provider.onConfigOptionsUpdated([]);
       expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
+      yield* harness.provider.onSessionStarted({
+        ...started,
+        initializeResult: { ...initializeResult, agentCapabilities: {} },
+      });
+      const nextRefresh = yield* harness.nextPublish((snapshot) => snapshot.models.length === 3);
+      yield* harness.provider.onConfigOptionsUpdated(configOptions);
+      const refreshed = yield* nextRefresh;
+      expect(refreshed.models.some((model) => model.supportsAudioInput)).toBe(false);
     }),
   );
 
@@ -1618,7 +1643,11 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         status: "error",
         auth: { status: "authenticated" },
       });
-      expect(snapshot.models).toEqual(buildAntigravityModelsFromSession(sessionSetupResult));
+      expect(snapshot.models).toEqual(
+        buildAntigravityModelsFromSession(sessionSetupResult, undefined, {
+          supportsAudioInput: true,
+        }),
+      );
       expect(snapshot.slashCommands).toEqual(expectedCommands);
       expect(snapshot.workspaceSnapshots?.[0]?.cwd).toBe("/workspace");
     }),
@@ -1642,15 +1671,6 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
             instanceId,
             operation: "resolve",
             detail: "Antigravity is not installed.",
-          }),
-          installed: false,
-        },
-        {
-          error: new ProviderSetupError({
-            instanceId,
-            operation: "resolve",
-            detail:
-              "The managed Antigravity runtime changed on disk. Reinstall it in Antigravity setup.",
           }),
           installed: false,
         },
@@ -1706,6 +1726,38 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
           (entry) => entry.cwd === "/workspace",
         )?.skills,
       ).toEqual(rescanned);
+    }),
+  );
+
+  it.effect("offers only the bundled skills agy lists as commands", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* harness.initialize;
+      const personal = { name: "deploy", path: "/home/.gemini/skills/deploy", enabled: true };
+      const listed = {
+        name: "plan",
+        path: "/profile/builtin/plan",
+        scope: "system",
+        enabled: true,
+      };
+      const inactive = {
+        name: "theme",
+        path: "/profile/builtin/theme",
+        scope: "system",
+        enabled: true,
+      };
+      yield* harness.provider.snapshotForCwd("/workspace", [personal, listed, inactive]);
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      yield* harness.provider.onAvailableCommands(commands, "/workspace");
+
+      const snapshot = yield* harness.provider.snapshot.getSnapshot;
+      expect(
+        snapshot.workspaceSnapshots?.find((entry) => entry.cwd === "/workspace")?.skills,
+      ).toEqual([personal, listed]);
+      expect((yield* harness.provider.snapshotForCwd("/workspace")).skills).toEqual([
+        personal,
+        listed,
+      ]);
     }),
   );
 
@@ -1875,9 +1927,8 @@ it.layer(makeLayerTest(true))("Antigravity periodic health checks", (it) => {
       const published = yield* Ref.make<ReadonlyArray<ServerProvider>>([]);
       yield* harness.provider.snapshot.streamChanges.pipe(
         Stream.runForEach((snapshot) => Ref.update(published, (all) => [...all, snapshot])),
-        Effect.forkChild,
+        Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
       yield* Ref.set(
         harness.probe,
         Effect.fail(EffectAcpErrors.AcpRequestError.internalError("probe failed")),

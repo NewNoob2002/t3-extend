@@ -30,11 +30,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const promptEditor = () =>
   (document.querySelector("[role=dialog] .tiptap") as (HTMLElement & { editor: Editor }) | null)!
     .editor;

@@ -143,10 +143,17 @@ export function FontFamilyPicker({
     enumeration.status === "granted" ? enumeration.families : (fallbackFamilies ?? NO_FAMILIES);
   const families = acceptFamily ? listed.filter(acceptFamily) : listed;
 
+  const defaultBadgeLabel = gt({ context: "marks the default font" })`default`;
+  const defaultOptionLabel = defaultLabel ?? defaultFamily;
   const items = (() => {
     const trimmedQuery = query.trim().toLowerCase();
     const result: string[] = [];
-    if (trimmedQuery.length === 0) result.push(DEFAULT_FONT_VALUE);
+    if (
+      defaultOptionLabel.toLowerCase().includes(trimmedQuery) ||
+      (defaultLabel === undefined && defaultBadgeLabel.toLowerCase().includes(trimmedQuery))
+    ) {
+      result.push(DEFAULT_FONT_VALUE);
+    }
     result.push(
       ...families.filter(
         (family) => trimmedQuery.length === 0 || family.toLowerCase().includes(trimmedQuery),
@@ -190,9 +197,7 @@ export function FontFamilyPicker({
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
             {isDefault && defaultLabel === undefined ? (
-              <span className="text-3xs text-muted-foreground/60">
-                {gt({ context: "marks the default font" })`default`}
-              </span>
+              <span className="text-3xs text-muted-foreground/60">{defaultBadgeLabel}</span>
             ) : null}
             {item === selectedValue ? (
               <CheckIcon className="size-3.5 text-muted-foreground" />

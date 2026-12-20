@@ -2,8 +2,10 @@ import { bookmarkCitation } from "@t3tools/client-runtime/state/thread-bookmarks
 import type { ScopedThreadRef, ThreadBookmark } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 
-import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
-import { useQuietThreadShell } from "../../state/entities";
+import {
+  assistantCitationNavigation,
+  useSideChatParentId,
+} from "../../lib/assistantCitationNavigation";
 
 /**
  * Opens the thread at a bookmark. It rides on citation navigation, which pages in older history,
@@ -11,7 +13,7 @@ import { useQuietThreadShell } from "../../state/entities";
  */
 export function useRevealBookmark(threadRef: ScopedThreadRef) {
   const navigate = useNavigate();
-  const sourceThread = useQuietThreadShell(threadRef)?.source ?? null;
+  const parentThreadId = useSideChatParentId(threadRef);
   return (bookmark: ThreadBookmark) =>
-    navigate(assistantCitationNavigation(bookmarkCitation(bookmark, threadRef), sourceThread));
+    navigate(assistantCitationNavigation(bookmarkCitation(bookmark, threadRef), parentThreadId));
 }

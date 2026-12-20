@@ -1,4 +1,10 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
+import { FORK } from "@t3tools/shared/forkIdentity"; // fork: scheme
+
+const SCHEME_ONLY_URL = new RegExp(`^(?:${FORK.scheme}|t3code)(?:-dev|-preview)?:/*$`); // fork: scheme
+const CACHED_NOTIFICATION_THREAD_PATH = new RegExp(
+  `^(?:${FORK.scheme}|t3code)(?:-dev|-preview)?://(threads/[^/?#]+/[^/?#]+)$`,
+); // fork: scheme
 
 /**
  * The Expo dev client launches the app via
@@ -12,7 +18,7 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
+    !SCHEME_ONLY_URL.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
   );
 }
@@ -53,6 +59,24 @@ export async function consumeInitialAppURL(input: {
  */
 const CLOUD_ONLY_LINK_PATH =
   /^[a-z][\w+.-]*:\/*(?:[^/]*\/--\/)?(?:connect-onboarding|settings\/(?:auth|waitlist))\/*$/i;
+
+/** Converts the cached Android notification URL to an app-relative thread path. */
+export function takeCachedAndroidNotificationPath(
+  linking: { getLinkingURL(): string | null; clearInitialURL(): void },
+  receivedURL?: string,
+): string | undefined {
+  const url = linking.getLinkingURL();
+  if (!url || (receivedURL !== undefined && receivedURL !== url)) return undefined;
+  const path = CACHED_NOTIFICATION_THREAD_PATH.exec(url)?.[1];
+  if (!path) return undefined;
+  linking.clearInitialURL();
+  try {
+    decodeURI(path);
+    return `/${path}`;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * A file path param spanning every remaining segment. React Navigation 7 has no `:param*`

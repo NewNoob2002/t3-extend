@@ -29,11 +29,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const shortcut = (name: string, content: string, title: string | null = null) => ({
   id: `shortcut-${name}`,
   name,

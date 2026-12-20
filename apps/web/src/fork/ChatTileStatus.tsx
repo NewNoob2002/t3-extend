@@ -1,13 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
 import { resolveThreadLastVisitedAt, resolveThreadStatusPill } from "../components/Sidebar.logic";
-import { resolveThreadRowTopStatus, TopStatusIcon } from "../components/sidebar/threadRowStatus";
+import { resolveSidebarThreadStatus, TopStatusIcon } from "../components/sidebar/SidebarThreadRow";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { ThreadStatusLabel } from "../components/ThreadStatusIndicators";
 import { cn } from "../lib/utils";
@@ -41,21 +37,16 @@ function useChatTabTopStatus(threadRef: ScopedThreadRef) {
     (state) => state.threadLastVisitedAtById[scopedThreadKey(threadRef)],
   );
   if (shell === null) return null;
-  const thread = {
-    ...shell,
-    lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
-  };
-  const status = resolveThreadListRowStatus(thread);
-  const top = resolveThreadRowTopStatus(gt, {
-    status,
-    isUnread: hasUnseenCompletion(thread),
-    // A wake-up belongs to the sidebar's snooze list, which a tab has no part in.
-    isWoke: false,
-    goalActive: shell.goal?.status === "active",
-  });
-  if (top === null) return null;
+  // A wake-up belongs to the sidebar's snooze list, which a tab has no part in.
+  const { status, topStatus } = resolveSidebarThreadStatus(
+    shell,
+    resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
+    null,
+    gt,
+  );
+  if (topStatus === null) return null;
   return {
-    ...top,
+    ...topStatus,
     pulse: status === "preparing" || status === "working",
   };
 }

@@ -4,7 +4,7 @@ import { FORK } from "@t3tools/shared/forkIdentity";
 import { T, Var } from "gt-react";
 import { InfoIcon } from "lucide-react";
 
-import { serverEnvironment } from "../../state/server";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { Alert, AlertDescription } from "../ui/alert";
 
 // fork: the FAQ in this fork's repository, which keeps the same section.
@@ -23,13 +23,15 @@ export function MultipleAccountsNote({
   readonly environmentId: EnvironmentId;
   readonly driver: ProviderDriverKind;
 }) {
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const providerName = PROVIDER_NAMES.get(driver);
-  const hasSignedInAccount =
-    providerName !== undefined &&
-    providers?.some(
-      (provider) => provider.driver === driver && provider.auth.status === "authenticated",
-    );
+  const hasSignedInAccount = useAtomValue(
+    providersIgnoringCheckedAtAtom(environmentId),
+    (providers) =>
+      providerName !== undefined &&
+      providers.some(
+        (provider) => provider.driver === driver && provider.auth.status === "authenticated",
+      ),
+  );
   if (!hasSignedInAccount) return null;
   return (
     <Alert variant="info" role="note">

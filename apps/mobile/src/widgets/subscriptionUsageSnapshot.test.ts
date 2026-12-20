@@ -10,7 +10,7 @@ import {
   type ServerProvider,
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
-import { mFallback, type Msg } from "gt-react-native";
+import { mSource, type Msg } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -73,7 +73,7 @@ describe("subscription widget snapshots", () => {
     const resolve = ((message: string | Msg) =>
       (typeof message === "string" ? message : message.tree) === "Weekly"
         ? "每周"
-        : mFallback(message)) as unknown as MessageResolver;
+        : mSource(message)) as unknown as MessageResolver;
     const snapshot = buildSubscriptionUsageSnapshot(
       presentations([
         provider({

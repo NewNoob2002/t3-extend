@@ -10,12 +10,15 @@ import { BearerConnectionProfile, type ConnectionCatalogEntry } from "../../conn
 import * as ConnectionDriver from "../../connection/driver.ts";
 import {
   BearerConnectionTarget,
+  ConnectionTransientError,
   RelayConnectionTarget,
   type PreparedConnection,
 } from "../../connection/model.ts";
 import * as ConnectionResolver from "../../connection/resolver.ts";
 import * as RpcHttp from "../../rpc/http.ts";
 import * as RpcSession from "../../rpc/session.ts";
+import { makeFakePlatform } from "../../../testkit/FakePlatform.ts";
+import { makeFakeDpopSigner, makeFakeRelay } from "../../../testkit/FakeRelay.ts";
 import { DeviceKeyAuthorization, blockedDeviceKeyAuthorization } from "./DeviceKeyAuthorization.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-mac");
@@ -62,6 +65,32 @@ const connectWith = Effect.fn("connectWith")(function* (
     ready: Effect.void,
     closed: Effect.never,
   } as unknown as RpcSession.RpcSession;
+  const platform = yield* makeFakePlatform();
+  const dpopSigner = makeFakeDpopSigner();
+  const relay = yield* makeFakeRelay();
+  const layerHttp = RpcHttp.layerRemoteHttpClient(() => Promise.reject(new Error("no network")));
+  const baseAuthDeps = Layer.mergeAll(
+    platform.makeLayer(),
+    layerHttp,
+    dpopSigner.layer,
+    relay.layerClient.pipe(Layer.provide(Layer.mergeAll(layerHttp, dpopSigner.layer))),
+  );
+  const authLayer = Layer.effect(
+    RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+    Effect.map(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, (base) =>
+      RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
+        ...base,
+        renewDpopBeforeExpiry: (input) =>
+          Effect.sync(() => void relayRenewals.push(input.expectedEnvironmentId)).pipe(
+            Effect.andThen(Deferred.succeed(renewed, "relay")),
+            Effect.asVoid,
+          ),
+      }),
+    ),
+  ).pipe(
+    Layer.provide(RemoteEnvironmentAuthorization.layerWithOptions()),
+    Layer.provide(baseAuthDeps),
+  );
   const layer = ConnectionDriver.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -69,30 +98,16 @@ const connectWith = Effect.fn("connectWith")(function* (
           ConnectionResolver.ConnectionResolver,
           ConnectionResolver.ConnectionResolver.of({
             prepare: () => Effect.succeed(preparedConnection),
-            prepareForUpdate: () => Effect.die("unused"),
+            prepareForUpdate: () =>
+              Effect.fail(new ConnectionTransientError({ reason: "network", detail: "unused" })),
           }),
         ),
         Layer.succeed(
           RpcSession.RpcSessionFactory,
           RpcSession.RpcSessionFactory.of({ connect: () => Effect.succeed(session) }),
         ),
-        Layer.succeed(
-          RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
-          RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
-            authorizeBearer: () => Effect.die("unused"),
-            authorizeDpop: () => Effect.die("unused"),
-            authorizeDpopHttp: () => Effect.die("unused"),
-            authorizeDirectDpop: () => Effect.die("unused"),
-            authorizeDirectDpopHttp: () => Effect.die("unused"),
-            rememberCheckedDescriptor: () => Effect.void,
-            renewDpopBeforeExpiry: (input) =>
-              Effect.sync(() => void relayRenewals.push(input.expectedEnvironmentId)).pipe(
-                Effect.andThen(Deferred.succeed(renewed, "relay")),
-                Effect.asVoid,
-              ),
-          }),
-        ),
-        RpcHttp.layerRemoteHttpClient(() => Promise.reject(new Error("no network"))),
+        authLayer,
+        layerHttp,
       ),
     ),
   );

@@ -7,7 +7,7 @@ import {
   type LocalizedNotice,
 } from "@t3tools/contracts";
 import { antigravityNoticeText } from "@t3tools/shared/fork/antigravityNoticeCopy";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import overrides from "../../i18n/gt-zh-overrides.json" with { type: "json" };
@@ -23,7 +23,7 @@ const zh = ((message: string | Msg) => {
   const source = typeof message === "string" ? message : sourceOf(message);
   const values: Record<string, unknown> = typeof message === "string" ? {} : message.values;
   const target = (overrides.messages as Record<string, string>)[source];
-  if (target === undefined) return mFallback(message);
+  if (target === undefined) return mSource(message);
   return target.replace(/\{(\w+)\}/gu, (match, name: string) =>
     name in values ? String(values[name]) : match,
   );

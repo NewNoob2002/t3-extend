@@ -90,4 +90,5 @@ export default {
     "无法读取遗留 git 元数据的记录：{detail}",
   "Holds a repository that was kept": "包含一个被保留的仓库",
   "Has files that exist only in this folder": "有只存在于这个文件夹里的文件",
+  "Branch ref is missing": "分支引用缺失",
 };

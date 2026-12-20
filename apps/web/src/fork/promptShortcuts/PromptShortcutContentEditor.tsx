@@ -49,6 +49,7 @@ export function PromptShortcutContentEditor(props: {
   const gt = useGT();
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
+  const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
   const [cursor, setCursor] = useState(() => collapseExpandedComposerCursor(value, value.length));
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
@@ -146,7 +147,10 @@ export function PromptShortcutContentEditor(props: {
         openPullRequest: noop,
       }}
     >
-      <div className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs/5 focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/24 dark:bg-input/32">
+      <div
+        ref={containerRef}
+        className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs/5 focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/24 dark:bg-input/32"
+      >
         <ComposerPromptEditorTiptap
           editorRef={editorRef}
           value={value}
@@ -192,6 +196,7 @@ export function PromptShortcutContentEditor(props: {
         <div className="mt-2 w-0 min-w-full">
           <ComposerCommandMenu
             listId="prompt-shortcut-editor-suggestions"
+            composerFormRef={containerRef}
             items={items}
             resolvedTheme={resolvedTheme}
             isLoading={false}
@@ -199,6 +204,7 @@ export function PromptShortcutContentEditor(props: {
             activeItemId={activeItem?.id ?? null}
             onHighlightedItemChange={setHighlightedItemId}
             onSelect={select}
+            onDismiss={() => dismissTrigger(activeTrigger)}
           />
         </div>
       ) : null}

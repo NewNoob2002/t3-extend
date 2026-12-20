@@ -16,6 +16,7 @@ import { encodeInvite, redemptionOf } from "@t3tools/shared/forkDeviceKeys/invit
 import type { DeviceKeyPair } from "@t3tools/shared/forkDeviceKeys/jws";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -493,41 +494,53 @@ export const exchangeBootstrap = Effect.fn("exchangeBootstrap")(function* (input
   });
 });
 
-const memorySecrets = Layer.unwrap(
-  Effect.sync(() => {
+const memorySecrets = Layer.effect(
+  ServerSecretStore.ServerSecretStore,
+  Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
     const files = new Map<string, Uint8Array>();
-    return Layer.succeed(
-      ServerSecretStore.ServerSecretStore,
-      ServerSecretStore.ServerSecretStore.of({
-        get: (name) => Effect.sync(() => Option.fromNullishOr(files.get(name))),
-        set: (name, value) => Effect.sync(() => void files.set(name, value)),
-        create: (name, value) => Effect.sync(() => void files.set(name, value)),
-        getOrCreateRandom: () => Effect.die("unused"),
-        remove: (name) => Effect.sync(() => void files.delete(name)),
-      }),
-    );
+    return ServerSecretStore.ServerSecretStore.of({
+      get: (name) => Effect.sync(() => Option.fromNullishOr(files.get(name))),
+      set: (name, value) => Effect.sync(() => void files.set(name, value)),
+      create: (name, value) => Effect.sync(() => void files.set(name, value)),
+      getOrCreateRandom: (name, bytes) =>
+        Effect.suspend(() => {
+          const existing = files.get(name);
+          if (existing !== undefined) return Effect.succeed(existing);
+          return random.randomBytes(bytes).pipe(
+            Effect.orDie,
+            Effect.tap((generated) => Effect.sync(() => void files.set(name, generated))),
+          );
+        }),
+      remove: (name) => Effect.sync(() => void files.delete(name)),
+    });
   }),
 );
 
-const baseMemory = <ROut, E, R>(registry: Layer.Layer<ROut, E, R>) =>
-  DeviceDirectory.layer.pipe(
+const baseMemory = <ROut, E, R>(registry: Layer.Layer<ROut, E, R>) => {
+  const platform = Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer);
+  const config = ServerConfig.layerTest(process.cwd(), { prefix: "t3x-device-mem-" }).pipe(
+    Layer.provide(platform),
+  );
+  const environment = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("env-memory")),
+  });
+  const secrets = memorySecrets.pipe(Layer.provide(platform));
+  const sessions = SessionStore.layer.pipe(
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(secrets),
+    Layer.provide(environment),
+    Layer.provide(config),
+    Layer.provide(platform),
+  );
+  return DeviceDirectory.layer.pipe(
     Layer.provideMerge(DeviceIdentity.layer),
     Layer.provideMerge(registry),
-    Layer.provideMerge(memorySecrets),
-    Layer.provideMerge(
-      // Only the two calls the directory makes on it.
-      Layer.succeed(SessionStore.SessionStore, {
-        listActive: () => Effect.succeed([]),
-        revoke: () => Effect.succeed(false),
-        announceRevoked: () => Effect.succeed(0),
-      } as unknown as SessionStore.SessionStore["Service"]),
-    ),
-    Layer.provideMerge(
-      Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-        getEnvironmentId: Effect.succeed(EnvironmentId.make("env-memory")),
-      }),
-    ),
+    Layer.provideMerge(secrets),
+    Layer.provideMerge(sessions),
+    Layer.provideMerge(environment),
   );
+};
 
 /**
  * The device services over in-memory storage and the given registry layer, without HTTP or sessions.

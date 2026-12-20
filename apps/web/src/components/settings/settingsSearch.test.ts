@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { mFallback, type Msg } from "gt-react";
+import { mSource, type Msg } from "gt-react";
 
 import {
   filterAvailableSettingsSearchItems,
@@ -68,7 +68,7 @@ describe("searchSettings", () => {
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     const spanish = (message: string | Msg) =>
-      message === "Word wrap" ? "Ajuste de línea" : mFallback(message);
+      message === "Word wrap" ? "Ajuste de línea" : mSource(message);
     expect(searchSettings("ajuste", ITEMS, spanish).map((item) => item.id)).toEqual(["word-wrap"]);
     const sourceControlItems: ReadonlyArray<SettingsSearchItem> = [
       { id: "commit-style", title: "Commit style", to: "/settings/source-control" },
@@ -82,7 +82,7 @@ describe("searchSettings", () => {
           ? nav
           : message === SETTINGS_SECTION_LABELS["/settings/source-control"]
             ? section
-            : mFallback(message);
+            : mSource(message);
       for (const query of [section, nav]) {
         expect(
           searchSettings(query, sourceControlItems, translate).map((item) => item.id),
@@ -234,7 +234,7 @@ describe("searchSettings", () => {
       expect(searchSettings(query)[0]?.id, query).toBe("language");
     }
     const t = (message: string | Msg) => {
-      const source = mFallback(message);
+      const source = mSource(message);
       return source === "Chat width" ? "聊天宽度" : source;
     };
     expect(searchSettings("聊天宽度", SETTINGS_SEARCH_ITEMS, t)[0]?.id).toBe("chat-width");
@@ -257,8 +257,8 @@ describe("searchSettings", () => {
   it("finds the background service switch from either language", () => {
     const item = SETTINGS_SEARCH_ITEMS.find((entry) => entry.id === "keep-running-in-background")!;
     const t = (message: string | Msg) => {
-      const source = mFallback(message);
-      return source === mFallback(item.title) ? "在后台保持运行" : source;
+      const source = mSource(message);
+      return source === mSource(item.title) ? "在后台保持运行" : source;
     };
     for (const query of ["background service", "keep running"]) {
       expect(searchSettings(query, [{ ...item, desktopOnly: false }], t)[0]?.id, query).toBe(

@@ -32,3 +32,30 @@ it("targets this app's bundle id, not official T3 Code's", () => {
   assert.include(profile.profile, `<string>${FORK.appId}.policy</string>`);
   assert.notInclude(profile.profile, ["com.t3tools", "t3code"].join("."));
 });
+
+// Shipped Group Policy registry keys: renaming or removing one breaks deployed GPOs.
+it("keeps shipped Windows Group Policy registry names intact", () => {
+  assert.includeMembers(Object.keys(WINDOWS_POLICY_VALUES), [
+    "Organization",
+    "SupportUrl",
+    "Settings",
+    "MaxRuntimeMode",
+    "Connect",
+    "WebhookTasks",
+    "Telemetry",
+    "BrowserCookieImport",
+    "PreviewTunnel",
+    "WorktreeLayoutCommands",
+    "LinkedEnvironments",
+    "ProviderInstances",
+    "UpdatesMode",
+    "UpdatesFeedUrl",
+    "AllowNightly",
+  ]);
+  assert.includeMembers(Object.keys(WINDOWS_POLICY_LISTS), ["Clients", "AllowedDrivers"]);
+  assert.includeMembers(Object.keys(WINDOWS_POLICY_GROUPS), [
+    "Clients",
+    "AllowedDrivers",
+    "Updates",
+  ]);
+});

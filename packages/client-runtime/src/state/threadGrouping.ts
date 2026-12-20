@@ -301,7 +301,7 @@ export type SidebarFolderDot = "attention" | "failed" | "unread" | "working";
 
 /**
  * The dot on a closed folder or worktree header: the most urgent state among its threads.
- * Same rule as upstream's `resolveProjectFolderDot` in `threadListV2.ts`, which cannot be
+ * Same rule as upstream's `resolveProjectFolderDot` in `threadListLayout.ts`, which cannot be
  * imported here: that module is half of a require cycle, and reaching into it from a module
  * the app loads first reads its exports before they exist (dev bundling does exactly that).
  */
@@ -313,11 +313,18 @@ export function resolveSidebarFolderDot(
   let hasWorking = false;
   for (const thread of threads) {
     const status = resolveThreadListRowStatus(thread);
-    if (status === "input" || status === "approval" || status === "request" || status === "limited")
+    if (
+      status === "input" ||
+      status === "action" ||
+      status === "approval" ||
+      status === "request" ||
+      status === "limited"
+    )
       return "attention";
     if (status === "failed") hasFailed = true;
     else if (status === "ready" && hasUnseenCompletion(thread)) hasUnread = true;
-    else if (status === "working" || status === "preparing") hasWorking = true;
+    else if (status === "working" || status === "preparing" || status === "waiting")
+      hasWorking = true;
   }
-  return hasFailed ? "failed" : hasUnread ? "unread" : hasWorking ? "working" : null;
+  return hasFailed ? "failed" : hasWorking ? "working" : hasUnread ? "unread" : null;
 }

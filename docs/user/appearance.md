@@ -125,7 +125,10 @@ An agent on the same machine as the server can restyle T3 Code for you. Ask it t
 for example "make T3 Code's chat header taller" or "give T3 Code a solarized theme". It publishes
 an [environment theme](#environment-themes) with colors, CSS and a look, and web and desktop clients of that
 server switch to it. It can also switch them to light, dark, or system mode. The thread must run
-in Full access. Ask the agent to set a built-in theme to undo it.
+in Full access. Ask the agent to set a built-in theme to undo it. It can also arrange thread rows
+in the sidebar and the mobile thread list (for example, "put the branch on the top line and hide
+the project name"). Each device applies the layout once; your own later edits in
+**Settings → Appearance** (mobile: **Settings → Thread rows**) win.
 
 ## Environment themes
 

@@ -6,7 +6,7 @@ import { AppText as Text } from "../components/ui/AppText";
 import { SymbolView } from "../components/ui/AppSymbol";
 import { cn } from "../lib/cn";
 import { useT } from "../hooks/useT";
-import type { ThreadListV2GroupHeaderListItem } from "../features/threads/threadListV2";
+import type { ThreadListV2GroupHeaderListItem } from "../features/threads/threadList";
 
 const DOT_LABEL = {
   attention: ", needs you",

@@ -20,7 +20,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.simpleeve.t3extend.dev.${devBundleIdSuffix || "local"}`
   : "com.simpleeve.t3extend";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3extend-dev"] : ["t3extend"];
-const LAUNCHER_VERSION = 20;
+const LAUNCHER_VERSION = 22;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",

@@ -58,8 +58,8 @@ const CLASSIFIED: ReadonlyArray<{ readonly match: RegExp; readonly why: string }
   },
   {
     match:
-      /^(?:changes|finalChanges|blocked|blockedWhileMeasuring|blockedTaskFolder|blockedSinceLease|pathReason|hidden)$/,
-    why: "the result of localChangesReason, blockedSinceCheck, scratchKeepReason, worktreePathReason or hiddenTrackedChange, whose returns are evaluated below",
+      /^(?:changes|finalChanges|dirtyReason|dirtyWorktrees\.get\(checkoutKey\)|blocked|blockedWhileMeasuring|blockedTaskFolder|blockedSinceLease|pathReason|hidden)$/,
+    why: "the result of localChangesReason (or its per-checkout cache), blockedSinceCheck, scratchKeepReason, worktreePathReason or hiddenTrackedChange, whose returns are evaluated below",
   },
   {
     match: /^measureReason$/,
@@ -221,7 +221,10 @@ function serverReasons(): { reasons: string[]; unrecognised: Unrecognised[] } {
     if (node.type === "Property" && node.key?.name === "reason") roots.push(node.value);
     if (node.type === "VariableDeclarator" && /Reason$/.test(node.id?.name ?? ""))
       roots.push(node.init);
-    if (node.type === "AssignmentExpression" && node.left?.name === "removalReason")
+    if (
+      node.type === "AssignmentExpression" &&
+      (node.left?.name === "removalReason" || node.left?.name === "overflow")
+    )
       roots.push(node.right);
     if (node.type === "ReturnStatement" && node.argument) returns.push(node.argument);
   });
@@ -272,6 +275,8 @@ function serverReasons(): { reasons: string[]; unrecognised: Unrecognised[] } {
   for (const node of returns) for (const text of evaluate(node, code, samples, [])) found.add(text);
   const reasons = [...found]
     .filter((text) => /^[A-Za-z]/.test(text))
+    // `unborn` is a branchChanged status tag, not a report reason (keep() gets "branch ref is missing").
+    .filter((text) => text !== "unborn")
     // `1 files` and `7 file` are cross products of the samples above, not server output.
     .filter((text) => !/\b1 files|\b7 file\b/.test(text))
     // keep() and the removal reasons go through the server's `sentence`, which capitalises.

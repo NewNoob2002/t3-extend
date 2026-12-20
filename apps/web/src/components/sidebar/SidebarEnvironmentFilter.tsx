@@ -1,84 +1,96 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { ChevronDownIcon, ChevronUpIcon, ServerIcon } from "lucide-react";
+import { useId, useState } from "react";
 
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { Checkbox } from "../ui/checkbox";
 
-const ALL_ENVIRONMENTS = "all";
-
-/** Environment picker at the top of the sidebar's project filter; hidden with one environment. */
-export function SidebarEnvironmentSelect({
-  environments,
-  connectedEnvironmentIds,
-  environmentId,
-  onEnvironmentChange,
-}: {
-  environments: readonly { environmentId: EnvironmentId; label: string }[];
-  connectedEnvironmentIds: readonly EnvironmentId[];
-  environmentId: EnvironmentId | null;
-  onEnvironmentChange: (id: EnvironmentId | null) => void;
+export function SidebarEnvironmentFilter(props: {
+  readonly label: string;
+  readonly selectedCount: number;
+  readonly environments: readonly {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }[];
+  readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly machineByEnvironmentId: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
+  readonly primaryEnvironmentId: EnvironmentId | null;
+  readonly onChange: (excludedIds: ReadonlySet<EnvironmentId>) => void;
 }) {
   const gt = useGT();
-  if (environments.length < 2) return null;
-
-  const sorted = environments.toSorted((a, b) => a.label.localeCompare(b.label));
-  const items: Record<string, string> = { [ALL_ENVIRONMENTS]: gt`All environments` };
-  for (const entry of sorted) items[entry.environmentId] = entry.label;
+  const allSelected = props.selectedCount === props.environments.length;
+  const [expanded, setExpanded] = useState(!allSelected);
+  const panelId = useId();
 
   return (
-    <div className="flex items-center gap-2 border-b px-3 py-1.5">
-      <span className="shrink-0 text-xs text-muted-foreground">
-        <T>Environment</T>
-      </span>
-      <Select
-        value={environmentId ?? ALL_ENVIRONMENTS}
-        items={items}
-        onValueChange={(value) => {
-          if (value === ALL_ENVIRONMENTS) onEnvironmentChange(null);
-          else {
-            const entry = environments.find((candidate) => candidate.environmentId === value);
-            if (entry) onEnvironmentChange(entry.environmentId);
-          }
-        }}
+    <div className="shrink-0 border-t border-border/70 p-1">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-base outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-7 sm:text-sm"
       >
-        <SelectTrigger
-          size="xs"
-          variant="ghost"
-          aria-label={gt`Filter threads by environment`}
-          className="ml-auto min-w-0 max-w-48"
+        <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{props.label}</span>
+        {expanded ? (
+          <ChevronUpIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
+      </button>
+      {expanded ? (
+        <div
+          id={panelId}
+          role="group"
+          aria-label={gt`Filter environments`}
+          className="max-h-[min(14rem,calc(var(--available-height)-10rem))] overflow-y-auto"
         >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectPopup>
-          <SelectItem value={ALL_ENVIRONMENTS}>
-            <T>All environments</T>
-          </SelectItem>
-          {sorted.map((entry) => {
-            const duplicateName = environments.some(
-              (other) => other !== entry && other.label === entry.label,
-            );
-            const offline = !connectedEnvironmentIds.includes(entry.environmentId);
-            return (
-              <SelectItem key={entry.environmentId} value={entry.environmentId}>
-                <span className="flex min-w-0 flex-col">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 truncate">{entry.label}</span>
-                    {offline ? (
-                      <span className="shrink-0 text-2xs text-muted-foreground">
-                        <T>Offline</T>
-                      </span>
-                    ) : null}
-                  </span>
-                  {duplicateName ? (
-                    <span className="max-w-56 truncate text-2xs text-muted-foreground">
-                      {entry.environmentId}
-                    </span>
-                  ) : null}
-                </span>
-              </SelectItem>
-            );
-          })}
-        </SelectPopup>
-      </Select>
+          <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
+            <Checkbox
+              checked={allSelected}
+              indeterminate={!allSelected && props.selectedCount > 0}
+              onCheckedChange={(checked) =>
+                props.onChange(
+                  checked
+                    ? new Set()
+                    : new Set([
+                        ...props.excludedEnvironmentIds,
+                        ...props.environments.map((environment) => environment.environmentId),
+                      ]),
+                )
+              }
+            />
+            <span>{gt`All environments`}</span>
+          </label>
+          {props.environments.map((environment) => (
+            <label
+              key={environment.environmentId}
+              className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm"
+            >
+              <Checkbox
+                checked={!props.excludedEnvironmentIds.has(environment.environmentId)}
+                onCheckedChange={(checked) => {
+                  const next = new Set(props.excludedEnvironmentIds);
+                  if (checked) next.delete(environment.environmentId);
+                  else next.add(environment.environmentId);
+                  props.onChange(next);
+                }}
+              />
+              <EnvironmentMachineIcon
+                aria-hidden
+                kind={props.machineByEnvironmentId.get(environment.environmentId) ?? "server"}
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+              <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+              {environment.environmentId === props.primaryEnvironmentId ? (
+                <span className="text-xs text-muted-foreground">{gt`This machine`}</span>
+              ) : null}
+            </label>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

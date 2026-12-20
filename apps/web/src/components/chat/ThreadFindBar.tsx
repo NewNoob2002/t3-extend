@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type Ref,
+} from "react";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react";
 // fork: thread search scope
@@ -17,11 +24,11 @@ import { THREAD_DETAILS_CARD_GAP } from "./threadDetailsCardLayout";
 
 interface ThreadFindBarProps {
   // fork: thread search scope
-  readonly tools: boolean;
-  readonly toolSource: ThreadFindState["toolSource"];
-  readonly submitted: boolean;
-  readonly onSourceChange: (source: ThreadFindState["toolSource"]) => void;
-  readonly onSubmit: () => void;
+  readonly tools?: boolean;
+  readonly toolSource?: ThreadFindState["toolSource"];
+  readonly submitted?: boolean;
+  readonly onSourceChange?: (source: ThreadFindState["toolSource"]) => void;
+  readonly onSubmit?: () => void;
   readonly open: boolean;
   readonly query: string;
   readonly matchCount: number;
@@ -35,8 +42,8 @@ interface ThreadFindBarProps {
   readonly settled: boolean;
   readonly focusRequestId: number;
   readonly onQueryChange: (query: string) => void;
-  readonly onNext: () => void;
-  readonly onPrevious: () => void;
+  readonly stepRef: Ref<(delta: 1 | -1) => void>;
+  readonly onStep: (delta: 1 | -1) => void;
   readonly onClose: () => void;
 }
 
@@ -53,6 +60,7 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
         ? t("Tool results")
         : t("Messages");
   const needsSubmit = !!props.toolSource && !props.submitted;
+  useImperativeHandle(props.open ? props.stepRef : null, () => props.onStep, [props.onStep]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses and selects the input DOM node when the bar opens or a find shortcut fires
   useEffect(() => {
@@ -88,13 +96,11 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
     props.matchCount === 0 || props.status === "loading" || props.counting === true;
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      event.stopPropagation();
-      if (needsSubmit && props.query.trim()) props.onSubmit();
-      else if (event.shiftKey) props.onPrevious();
-      else props.onNext();
-    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (needsSubmit && props.query.trim()) props.onSubmit?.();
+    else props.onStep(event.shiftKey ? -1 : 1);
   };
 
   return (
@@ -126,7 +132,7 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
                 <MenuRadioGroup
                   value={props.toolSource ?? "message"}
                   onValueChange={(source) =>
-                    props.onSourceChange(
+                    props.onSourceChange?.(
                       source === "command" || source === "result" ? source : undefined,
                     )
                   }
@@ -194,7 +200,7 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
             variant="ghost"
             aria-label={gt`Previous match`}
             disabled={navigationDisabled}
-            onClick={props.onPrevious}
+            onClick={() => props.onStep(-1)}
           >
             <ChevronUpIcon />
           </Button>
@@ -203,7 +209,7 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
             variant="ghost"
             aria-label={gt`Next match`}
             disabled={navigationDisabled}
-            onClick={props.onNext}
+            onClick={() => props.onStep(1)}
           >
             <ChevronDownIcon />
           </Button>

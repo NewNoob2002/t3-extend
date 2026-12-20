@@ -51,11 +51,13 @@ describe("buildThreadFindInput", () => {
       skills,
       serverSkills: true,
       providerInstanceId,
+      noneSelectedLabel: "Nichts ausgewählt",
     });
     expect(input).toEqual({
       threadId,
       query: "File PR",
       theme: "dark",
+      noneSelectedLabel: "Nichts ausgewählt",
       providerInstanceId,
     });
     expect("skills" in input).toBe(false);
@@ -74,6 +76,7 @@ describe("buildThreadFindInput", () => {
         offset: -1,
         skills: [],
         serverSkills: false,
+        noneSelectedLabel: "None selected",
       }),
     ).toMatchObject({ toolSource: "result", start, offset: -1 });
   });
@@ -88,11 +91,13 @@ describe("buildThreadFindInput", () => {
       skills,
       serverSkills: false,
       providerInstanceId,
+      noneSelectedLabel: "Nichts ausgewählt",
     });
     expect(input).toEqual({
       threadId,
       query: "File PR",
       theme: "light",
+      noneSelectedLabel: "Nichts ausgewählt",
       start: { entryId: "entry-1", occurrence: 2 },
       offset: 1,
       skills,

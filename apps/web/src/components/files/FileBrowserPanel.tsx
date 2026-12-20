@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { m } from "~/i18n/messages";
+
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type {
   ContextMenuItem as TreeContextMenuItem,
@@ -283,6 +283,7 @@ export default function FileBrowserPanel({
     directoryPaths,
     expandableDirectoryPaths,
   } = buildTreeEntries(directoryEntries, pathSearch.entries, pathSearch.isPending, query);
+  const messagesRef = useRef(messages);
   const entryKindsRef = useRef(entryKinds);
   const openableFilesRef = useRef(openableFiles);
   const symlinksRef = useRef(symlinks);
@@ -331,15 +332,17 @@ export default function FileBrowserPanel({
         symlinkState === "broken" || symlinkState === "unresolved"
           ? []
           : fileContextMenu.buildItems(fileTarget);
-      const canOpenPreview =
-        onOpenFilePreview !== undefined &&
+      const isFile =
         entryKindsRef.current.get(relativePath) === "file" &&
-        isMarkdownPreviewFile(relativePath);
+        openableFilesRef.current.has(relativePath);
+      const canOpenPreview =
+        onOpenFilePreview !== undefined && isFile && isMarkdownPreviewFile(relativePath);
       // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
       context.close({ restoreFocus: !pointerIsFresh });
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
           [
+            ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
             ...(downloadFile && item.kind !== "directory"
@@ -360,6 +363,10 @@ export default function FileBrowserPanel({
           await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
           return;
         }
+        if (clicked === "open-in-new-tab") {
+          onOpenFile(panelPath(relativePath), "kept");
+          return;
+        }
         if (clicked === "open-preview") {
           onOpenFilePreview?.(panelPath(relativePath));
           return;
@@ -376,7 +383,7 @@ export default function FileBrowserPanel({
             toastManager.add({
               type: "error",
               title: copyingPath ? gt`Failed to copy path` : gt`Failed to copy mention`,
-              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+              description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
             });
           }
           return;
@@ -455,8 +462,8 @@ export default function FileBrowserPanel({
       if (!symlink) return null;
       return {
         icon: SYMLINK_TREE_ICONS[projectSymlinkState(symlink)],
-        // Pierre calls this outside React's render, so the resolver reads the active language.
-        title: projectSymlinkTitle(symlink, m),
+        // Pierre calls this outside React's render, so the ref keeps the active language current.
+        title: projectSymlinkTitle(symlink, messagesRef.current),
       };
     },
     search: false,
@@ -474,13 +481,15 @@ export default function FileBrowserPanel({
   }, [loadingDirectories, model]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- makes the Pierre tree model re-render row decorations and keeps the click handlers' link state current when listings change
   useEffect(() => {
+    const messagesChanged = messagesRef.current !== messages;
+    messagesRef.current = messages;
     entryKindsRef.current = entryKinds;
     openableFilesRef.current = openableFiles;
-    // Every listing builds a new map; the tree only needs redrawing when a link in it changed.
-    if (haveSameSymlinks(symlinksRef.current, symlinks)) return;
+    // Every listing builds a new map; the tree only needs redrawing when a link or locale changed.
+    if (!messagesChanged && haveSameSymlinks(symlinksRef.current, symlinks)) return;
     symlinksRef.current = symlinks;
     model.setComposition(model.getComposition());
-  }, [entryKinds, model, openableFiles, symlinks]);
+  }, [entryKinds, messages, model, openableFiles, symlinks]);
   const search = useFileTreeSearch(model);
   // Pierre restores the unfiltered tree when a search has no matches.
   const hasNoSearchMatches = search.value.trim().length > 0 && search.matchingPaths.length === 0;

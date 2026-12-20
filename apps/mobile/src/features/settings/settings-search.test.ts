@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { localNotificationsRows, notificationsRow } from "../../fork/push/notificationsRow"; // fork: UnifiedPush
 import { loadUiCatalog, translatorFor } from "@t3tools/client-runtime/i18n"; // fork: notifications rows
-import { mFallback, type Msg } from "gt-react-native";
+import { mSource, type Msg } from "gt-react-native";
 
 import en from "../../i18n/translations/en.json";
 import zh from "../../i18n/translations/zh.json";
@@ -78,7 +78,7 @@ const zhBySource = new Map(
   }),
 );
 const resolveZh = ((message: string | Msg) => {
-  const text = mFallback(message);
+  const text = mSource(message);
   return zhBySource.get(text) ?? text;
 }) as MessageResolver;
 

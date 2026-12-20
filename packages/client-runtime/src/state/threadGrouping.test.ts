@@ -381,17 +381,17 @@ describe("resolveSidebarFolderDot", () => {
     };
 
     expect(resolveSidebarFolderDot([idle])).toBeNull();
-    // A waiting thread stays quiet even with an unread completion, like its row.
+    // Waiting now counts as active work, and working outranks unread (matching upstream resolveProjectFolderDot).
     expect(
       resolveSidebarFolderDot([{ ...unread, runtime: { ...runtime, status: "idle" as const } }]),
-    ).toBeNull();
+    ).toBe("working");
     expect(resolveSidebarFolderDot([idle, working])).toBe("working");
-    expect(resolveSidebarFolderDot([working, unread])).toBe("unread");
+    expect(resolveSidebarFolderDot([working, unread])).toBe("working");
     expect(resolveSidebarFolderDot([unread, limited])).toBe("attention");
   });
 
   it("agrees with upstream's folder dot, which lives in the thread-list cycle", async () => {
-    const upstream = await import("./threadListV2.ts");
+    const upstream = await import("./threadList.ts");
     const idle = {
       hasActionableProposedPlan: false,
       hasPendingApprovals: false,

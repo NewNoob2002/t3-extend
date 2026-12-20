@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 
 const threadId = ThreadId.make("thread:idle-breakdown");
 const providerThread = {
@@ -30,7 +30,7 @@ const providerThread = {
   providerSessionId: "session:idle-breakdown",
 } as unknown as OrchestrationV2ProviderThread;
 const modelSelection = {
-  instanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
+  instanceId: ProviderInstanceId.make(ClaudeAdapter.CLAUDE_PROVIDER),
   model: "claude-haiku-4-5-20251001",
 };
 
@@ -57,7 +57,7 @@ const usage = {
 const withAdapter = <A, E>(
   getContextUsage: Effect.Effect<typeof usage, never>,
   run: (input: {
-    readonly adapter: ProviderAdapter.ProviderAdapterV2["Service"];
+    readonly adapter: ProviderAdapter.ProviderAdapter["Service"];
     readonly closed: () => number;
     readonly opened: () => ReadonlyArray<Record<string, unknown>>;
   }) => Effect.Effect<A, E>,
@@ -67,8 +67,8 @@ const withAdapter = <A, E>(
     const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-idle-claude-" });
     let closed = 0;
     const opened: Array<Record<string, unknown>> = [];
-    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
-      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+    const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
+      instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
       settings: settingsWithLaunchArgs,
       environment: {},
       attachmentsDir,
@@ -106,7 +106,7 @@ const withAdapter = <A, E>(
       ),
     ),
   );
-const ask = (adapter: ProviderAdapter.ProviderAdapterV2["Service"]) =>
+const ask = (adapter: ProviderAdapter.ProviderAdapter["Service"]) =>
   adapter.contextBreakdown!({ threadId, providerThread, modelSelection, cwd: "/workspace" });
 
 describe("the short-lived Claude process that counts an idle thread's context", () => {

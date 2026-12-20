@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { mFallback, type M, type Msg } from "gt-i18n";
+import { mSource, type M, type Msg } from "gt-i18n";
 
 import { translatorFor } from "../../i18n/index.ts";
 import type { AntigravityAccountRow } from "./accounts.ts";
@@ -8,7 +8,7 @@ import { antigravityAccountStatusLine } from "./statusLine.ts";
 const now = Date.parse("2026-12-02T12:00:00.000Z");
 const t = translatorFor("en");
 // Marks every message that went through the UI-language resolver.
-const m = ((message: string | Msg) => `«${mFallback(message)}»`) as unknown as M;
+const m = ((message: string | Msg) => `«${mSource(message)}»`) as unknown as M;
 const line = (row: Partial<AntigravityAccountRow>) =>
   antigravityAccountStatusLine(
     {

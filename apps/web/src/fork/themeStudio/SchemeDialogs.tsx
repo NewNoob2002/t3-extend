@@ -52,6 +52,7 @@ function SchemeNameField({
       <Label htmlFor="theme-scheme-name">{t("Scheme name")}</Label>
       <Input
         autoFocus
+        dir="auto"
         id="theme-scheme-name"
         maxLength={MAX_NAME_LENGTH}
         onChange={(event) => onChange(event.currentTarget.value)}

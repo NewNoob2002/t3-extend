@@ -23,7 +23,7 @@ vi.mock("gt-react-native", async (importOriginal) => {
   const translate = (message: unknown, ...values: unknown[]) =>
     Array.isArray(message)
       ? `${mocks.locale}:${message.map((part, index) => `${part}${String(values[index] ?? "")}`).join("")}`
-      : `${mocks.locale}:${gt.mFallback(message as never)}`;
+      : `${mocks.locale}:${gt.mSource(message as never)}`;
   return { ...gt, useGT: () => translate, useMessages: () => translate };
 });
 vi.mock("./navigation-tabs", () => ({

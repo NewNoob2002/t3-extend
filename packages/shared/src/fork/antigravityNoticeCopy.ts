@@ -1,5 +1,5 @@
 import type { LocalizedNotice } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 import { antigravityQuotaGroupLabel } from "../usageLimitsCopy.ts";
@@ -332,7 +332,7 @@ export function antigravityNoticeText(
   options: { readonly resolve?: M; readonly locale?: string | undefined } = {},
 ): string {
   if (notice === undefined || !Object.hasOwn(COPY, notice.code)) return fallback;
-  const resolve = options.resolve ?? mFallback;
+  const resolve = options.resolve ?? mSource;
   const sentence = COPY[notice.code]!({
     resolve,
     locale: options.locale,

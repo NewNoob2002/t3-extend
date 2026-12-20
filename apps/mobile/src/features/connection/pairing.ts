@@ -3,9 +3,10 @@ import { APP_LINK_PROTOCOL } from "@t3tools/shared/forkIdentity"; // fork: ident
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
-import { m } from "../../i18n/messages";
+import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
+const MOBILE_NITRO_PAIRING_PROTOCOLS = new Set(["t3nitro:", "t3nitro-dev:"]);
 
 function isIpLiteral(host: string): boolean {
   try {
@@ -27,7 +28,11 @@ export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayl
   {},
 ) {
   override get message(): string {
-    return m(msg("Scanned QR code did not contain a pairing URL."));
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Scanned QR code did not contain a pairing URL.")];
   }
 }
 
@@ -84,8 +89,8 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
 
   try {
     const url = new URL(trimmed);
-    if (APP_LINK_PROTOCOL.test(url.protocol)) {
-      // fork: fork and official QR codes
+    if (APP_LINK_PROTOCOL.test(url.protocol) || MOBILE_NITRO_PAIRING_PROTOCOLS.has(url.protocol)) {
+      // fork: fork, official, and nitro QR codes
       const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
       if (pairingUrl.length > 0) {
         return pairingUrl;
