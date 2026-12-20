@@ -33,6 +33,7 @@ import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
+import { ForkBoardChatActionsButton } from "../../fork/board/ForkBoardChatActionsButton"; // fork: board chat extract and split
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -483,6 +484,9 @@ export const ChatHeader = memo(function ChatHeader({
       ) : null}
       {isServerThread && !compact ? ( // fork: chat tabs. A pane keeps outputs in its menu.
         <ThreadOutputsButton threadRef={activeThreadRef} workspaceRoot={workspaceRoot} />
+      ) : null}
+      {isServerThread && !compact ? ( // fork: board chat extract and split
+        <ForkBoardChatActionsButton threadRef={activeThreadRef} />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

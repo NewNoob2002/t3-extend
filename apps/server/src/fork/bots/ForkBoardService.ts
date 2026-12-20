@@ -7,6 +7,7 @@ import {
   ProjectId,
   ThreadId,
   type ForkBoardCreateTaskInput,
+  type ForkBoardIntakeSettings,
   type ForkBoardLinkRole,
   type ForkBoardLinkThreadInput,
   type ForkBoardMoveStageInput,
@@ -16,9 +17,12 @@ import {
   type ForkBoardSetManualNeedsYouInput,
   type ForkBoardSnapshot,
   type ForkBoardStage,
+  type ForkBoardSuggestion,
+  type ForkBoardSuggestionStatus,
   type ForkBoardTask,
   type ForkBoardTaskLink,
   type ForkBoardUnlinkThreadInput,
+  type ForkBoardUpdateIntakeSettingsInput,
   type ForkBoardUpdateTaskInput,
   type ForkBotKind,
   type ForkBotRecord,
@@ -44,6 +48,7 @@ import {
   ensureForkBoardTables,
   slugifyBotId,
 } from "./schema.ts";
+import { buildSuggestionFingerprint, normalizeSuggestionTitleKey } from "./forkBoardIntakeLogic.ts";
 
 interface BotRow {
   readonly id: string;
@@ -92,6 +97,50 @@ interface TaskLinkRow {
   readonly thread_id: string;
   readonly role: string;
   readonly created_at: string;
+}
+
+interface SuggestionRow {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly project_key: string | null;
+  readonly project_label: string | null;
+  readonly priority: string;
+  readonly raw_input: string;
+  readonly confirmed_scope: string;
+  readonly constraints: string;
+  readonly acceptance_json: string;
+  readonly source_environment_id: string;
+  readonly source_thread_id: string;
+  readonly source_thread_title: string;
+  readonly source_run_id: string | null;
+  readonly fingerprint: string;
+  readonly status: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+interface IntakeSettingsRow {
+  readonly id: string;
+  readonly auto_extract_enabled: number;
+  readonly helper_model_selection_json: string | null;
+  readonly updated_at: string;
+}
+
+export interface CreateBoardSuggestionInput {
+  readonly title: string;
+  readonly description?: string | undefined;
+  readonly projectKey?: string | null | undefined;
+  readonly projectLabel?: string | null | undefined;
+  readonly priority?: ForkBoardPriority | undefined;
+  readonly rawInput?: string | undefined;
+  readonly confirmedScope?: string | undefined;
+  readonly constraints?: string | undefined;
+  readonly acceptance?: ReadonlyArray<ForkBoardAcceptanceItem> | undefined;
+  readonly sourceEnvironmentId: EnvironmentId;
+  readonly sourceThreadId: ThreadId;
+  readonly sourceThreadTitle?: string | undefined;
+  readonly sourceRunId?: string | null | undefined;
 }
 
 export interface BotRowPatch {
@@ -151,6 +200,32 @@ function normalizeBotKind(value: string): ForkBotKind {
 function normalizeLinkRole(value: string): ForkBoardLinkRole {
   if (value === "primary" || value === "subtask" || value === "review") return value;
   return "primary";
+}
+
+function normalizeSuggestionStatus(value: string): ForkBoardSuggestionStatus {
+  if (value === "accepted" || value === "dismissed") return value;
+  return "pending";
+}
+
+function mapSuggestionRow(row: SuggestionRow): ForkBoardSuggestion {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    projectKey: row.project_key,
+    projectLabel: row.project_label,
+    priority: normalizePriority(row.priority),
+    rawInput: row.raw_input,
+    confirmedScope: row.confirmed_scope,
+    constraints: row.constraints,
+    acceptance: parseAcceptance(row.acceptance_json),
+    sourceEnvironmentId: EnvironmentId.make(row.source_environment_id),
+    sourceThreadId: ThreadId.make(row.source_thread_id),
+    sourceThreadTitle: row.source_thread_title,
+    status: normalizeSuggestionStatus(row.status),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 function mapBotRow(row: BotRow, workspacePath: string): ForkBotRecord {
@@ -234,6 +309,31 @@ export class ForkBoardService extends Context.Service<
       input: ForkBoardCreateTaskInput,
       actorBotId?: string,
     ) => Effect.Effect<ForkBoardTask, ForkBoardError>;
+    readonly batchCreateTasks: (
+      inputs: ReadonlyArray<ForkBoardCreateTaskInput>,
+      actorBotId?: string,
+    ) => Effect.Effect<ReadonlyArray<ForkBoardTask>, ForkBoardError>;
+    readonly createSuggestion: (
+      input: CreateBoardSuggestionInput,
+    ) => Effect.Effect<ForkBoardSuggestion | null, ForkBoardError>;
+    readonly acceptSuggestion: (
+      suggestionId: string,
+      actorBotId?: string,
+    ) => Effect.Effect<ForkBoardTask, ForkBoardError>;
+    readonly dismissSuggestion: (suggestionId: string) => Effect.Effect<void, ForkBoardError>;
+    readonly dismissAllSuggestions: Effect.Effect<void, ForkBoardError>;
+    readonly getIntakeSettings: Effect.Effect<ForkBoardIntakeSettings, ForkBoardError>;
+    readonly updateIntakeSettings: (
+      input: ForkBoardUpdateIntakeSettingsInput,
+    ) => Effect.Effect<ForkBoardIntakeSettings, ForkBoardError>;
+    readonly hasScannedRun: (
+      threadId: ThreadId,
+      runId: string,
+    ) => Effect.Effect<boolean, ForkBoardError>;
+    readonly markRunScanned: (
+      threadId: ThreadId,
+      runId: string,
+    ) => Effect.Effect<void, ForkBoardError>;
     readonly updateTask: (
       input: ForkBoardUpdateTaskInput,
       actorBotId?: string,
@@ -377,14 +477,50 @@ export const layer = Layer.effect(
       return rows.map(toBotRecord);
     });
 
+    const readPendingSuggestions = Effect.fn("ForkBoardService.readPendingSuggestions")(
+      function* () {
+        const rows = yield* sql<SuggestionRow>`
+          SELECT * FROM fork_board_suggestions
+          WHERE status = 'pending'
+          ORDER BY created_at DESC
+          LIMIT 50
+        `.pipe(Effect.mapError((error) => storageError("read suggestions", error)));
+        return rows.map(mapSuggestionRow);
+      },
+    );
+
+    const readIntakeSettings = Effect.fn("ForkBoardService.readIntakeSettings")(function* () {
+      const rows = yield* sql<IntakeSettingsRow>`
+        SELECT * FROM fork_board_intake_settings WHERE id = 'default' LIMIT 1
+      `.pipe(Effect.mapError((error) => storageError("read intake settings", error)));
+      if (rows.length === 0) {
+        return {
+          autoExtractEnabled: true,
+          helperModelSelection: null,
+        } satisfies ForkBoardIntakeSettings;
+      }
+      const row = rows[0]!;
+      return {
+        autoExtractEnabled: row.auto_extract_enabled !== 0,
+        helperModelSelection: parseModelSelection(row.helper_model_selection_json),
+      } satisfies ForkBoardIntakeSettings;
+    });
+
     const readSnapshot = Effect.fn("ForkBoardService.readSnapshot")(function* (
       targetRevision: number,
     ) {
-      const [tasks, bots] = yield* Effect.all([readAllTasks(), readAllBots()]);
+      const [tasks, bots, suggestions, intakeSettings] = yield* Effect.all([
+        readAllTasks(),
+        readAllBots(),
+        readPendingSuggestions(),
+        readIntakeSettings(),
+      ]);
       return {
         revision: targetRevision,
         tasks,
         bots,
+        suggestions,
+        intakeSettings,
       } satisfies ForkBoardSnapshot;
     });
 
@@ -578,6 +714,246 @@ export const layer = Layer.effect(
             return task;
           }),
         );
+      }),
+      batchCreateTasks: Effect.fn("ForkBoardService.batchCreateTasks")(
+        function* (inputs, actorBotId) {
+          return yield* writeLock.withPermits(1)(
+            Effect.gen(function* () {
+              const tasks = yield* inTransaction(
+                "batch create tasks",
+                Effect.forEach(inputs, (item) => createTaskSql(item, actorBotId)),
+              );
+              yield* publishSnapshot();
+              return tasks;
+            }),
+          );
+        },
+      ),
+      createSuggestion: Effect.fn("ForkBoardService.createSuggestion")(function* (input) {
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            const title = input.title.trim();
+            if (!title) return null;
+            const currentSnapshot = yield* SubscriptionRef.get(snapshotRef);
+            const titleKey = normalizeSuggestionTitleKey(title);
+            if (
+              titleKey &&
+              currentSnapshot.tasks.some(
+                (task) =>
+                  task.stage !== "archived" && normalizeSuggestionTitleKey(task.title) === titleKey,
+              )
+            ) {
+              return null;
+            }
+            const fingerprint = buildSuggestionFingerprint(
+              input.sourceEnvironmentId,
+              input.sourceThreadId,
+              title,
+            );
+            const created = yield* inTransaction(
+              "create suggestion",
+              Effect.gen(function* () {
+                const existing = yield* sql<{ readonly id: string }>`
+                  SELECT id FROM fork_board_suggestions WHERE fingerprint = ${fingerprint} LIMIT 1
+                `.pipe(
+                  Effect.mapError((error) => storageError("check suggestion fingerprint", error)),
+                );
+                if (existing.length > 0) return null;
+
+                const now = yield* nowIso();
+                const id = `suggestion:${yield* randomUuidV4}`;
+                const acceptanceJson = yield* encodeAcceptanceListJson(input.acceptance ?? []).pipe(
+                  Effect.mapError((error) => storageError("encode suggestion acceptance", error)),
+                );
+                yield* sql`
+                  INSERT INTO fork_board_suggestions (
+                    id, title, description, project_key, project_label, priority,
+                    raw_input, confirmed_scope, constraints, acceptance_json,
+                    source_environment_id, source_thread_id, source_thread_title,
+                    source_run_id, fingerprint, status, created_at, updated_at
+                  ) VALUES (
+                    ${id},
+                    ${title},
+                    ${input.description ?? ""},
+                    ${input.projectKey ?? null},
+                    ${input.projectLabel ?? null},
+                    ${input.priority ?? "medium"},
+                    ${input.rawInput ?? ""},
+                    ${input.confirmedScope ?? ""},
+                    ${input.constraints ?? ""},
+                    ${acceptanceJson},
+                    ${input.sourceEnvironmentId},
+                    ${input.sourceThreadId},
+                    ${input.sourceThreadTitle ?? ""},
+                    ${input.sourceRunId ?? null},
+                    ${fingerprint},
+                    ${"pending"},
+                    ${now},
+                    ${now}
+                  )
+                `.pipe(Effect.mapError((error) => storageError("insert suggestion", error)));
+
+                const rows = yield* sql<SuggestionRow>`
+                  SELECT * FROM fork_board_suggestions WHERE id = ${id} LIMIT 1
+                `.pipe(Effect.mapError((error) => storageError("read created suggestion", error)));
+                return rows[0] ? mapSuggestionRow(rows[0]) : null;
+              }),
+            );
+            if (created !== null) {
+              yield* publishSnapshot();
+            }
+            return created;
+          }),
+        );
+      }),
+      acceptSuggestion: Effect.fn("ForkBoardService.acceptSuggestion")(
+        function* (suggestionId, actorBotId) {
+          return yield* writeLock.withPermits(1)(
+            Effect.gen(function* () {
+              const task = yield* inTransaction(
+                "accept suggestion",
+                Effect.gen(function* () {
+                  const rows = yield* sql<SuggestionRow>`
+                    SELECT * FROM fork_board_suggestions WHERE id = ${suggestionId} LIMIT 1
+                  `.pipe(Effect.mapError((error) => storageError("read suggestion", error)));
+                  if (rows.length === 0) {
+                    return yield* new ForkBoardError({
+                      reason: "not_found",
+                      message: `Board suggestion ${suggestionId} was not found.`,
+                    });
+                  }
+                  const suggestion = mapSuggestionRow(rows[0]!);
+                  const created = yield* createTaskSql(
+                    {
+                      title: suggestion.title,
+                      description: suggestion.description,
+                      stage: "todo",
+                      projectKey: suggestion.projectKey,
+                      projectLabel: suggestion.projectLabel,
+                      preferredEnvironmentId: suggestion.sourceEnvironmentId,
+                      priority: suggestion.priority,
+                      rawInput: suggestion.rawInput,
+                      confirmedScope: suggestion.confirmedScope,
+                      constraints: suggestion.constraints,
+                      acceptance: suggestion.acceptance,
+                      sourceEnvironmentId: suggestion.sourceEnvironmentId,
+                      sourceThreadId: suggestion.sourceThreadId,
+                    },
+                    actorBotId,
+                  );
+                  const now = yield* nowIso();
+                  yield* sql`
+                    UPDATE fork_board_suggestions
+                    SET status = 'accepted', updated_at = ${now}
+                    WHERE id = ${suggestionId}
+                  `.pipe(
+                    Effect.mapError((error) => storageError("accept suggestion status", error)),
+                  );
+                  return created;
+                }),
+              );
+              yield* publishSnapshot();
+              return task;
+            }),
+          );
+        },
+      ),
+      dismissSuggestion: Effect.fn("ForkBoardService.dismissSuggestion")(function* (suggestionId) {
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            yield* inTransaction(
+              "dismiss suggestion",
+              Effect.gen(function* () {
+                const now = yield* nowIso();
+                yield* sql`
+                  UPDATE fork_board_suggestions
+                  SET status = 'dismissed', updated_at = ${now}
+                  WHERE id = ${suggestionId}
+                `.pipe(Effect.mapError((error) => storageError("dismiss suggestion", error)));
+              }),
+            );
+            yield* publishSnapshot();
+          }),
+        );
+      }),
+      dismissAllSuggestions: writeLock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            yield* inTransaction(
+              "dismiss all suggestions",
+              Effect.gen(function* () {
+                const now = yield* nowIso();
+                yield* sql`
+                  UPDATE fork_board_suggestions
+                  SET status = 'dismissed', updated_at = ${now}
+                  WHERE status = 'pending'
+                `.pipe(Effect.mapError((error) => storageError("dismiss all suggestions", error)));
+              }),
+            );
+            yield* publishSnapshot();
+          }),
+        )
+        .pipe(Effect.withSpan("ForkBoardService.dismissAllSuggestions")),
+      getIntakeSettings: readIntakeSettings(),
+      updateIntakeSettings: Effect.fn("ForkBoardService.updateIntakeSettings")(function* (input) {
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            const updated = yield* inTransaction(
+              "update intake settings",
+              Effect.gen(function* () {
+                const current = yield* readIntakeSettings();
+                const autoExtractEnabled =
+                  input.autoExtractEnabled === undefined
+                    ? current.autoExtractEnabled
+                    : input.autoExtractEnabled;
+                const helperModelSelection =
+                  input.helperModelSelection === undefined
+                    ? current.helperModelSelection
+                    : input.helperModelSelection;
+                const modelJson =
+                  helperModelSelection === null
+                    ? null
+                    : yield* encodeModelSelectionJson(helperModelSelection).pipe(
+                        Effect.mapError((error) => storageError("encode helper model", error)),
+                      );
+                const now = yield* nowIso();
+                yield* sql`
+                  INSERT INTO fork_board_intake_settings (
+                    id, auto_extract_enabled, helper_model_selection_json, updated_at
+                  ) VALUES (
+                    'default', ${autoExtractEnabled ? 1 : 0}, ${modelJson}, ${now}
+                  )
+                  ON CONFLICT(id) DO UPDATE SET
+                    auto_extract_enabled = excluded.auto_extract_enabled,
+                    helper_model_selection_json = excluded.helper_model_selection_json,
+                    updated_at = excluded.updated_at
+                `.pipe(Effect.mapError((error) => storageError("save intake settings", error)));
+                return {
+                  autoExtractEnabled,
+                  helperModelSelection,
+                } satisfies ForkBoardIntakeSettings;
+              }),
+            );
+            yield* publishSnapshot();
+            return updated;
+          }),
+        );
+      }),
+      hasScannedRun: Effect.fn("ForkBoardService.hasScannedRun")(function* (threadId, runId) {
+        const rows = yield* sql<{ readonly last_run_id: string }>`
+          SELECT last_run_id FROM fork_board_scanned_runs WHERE thread_id = ${threadId} LIMIT 1
+        `.pipe(Effect.mapError((error) => storageError("check scanned run", error)));
+        return rows[0]?.last_run_id === runId;
+      }),
+      markRunScanned: Effect.fn("ForkBoardService.markRunScanned")(function* (threadId, runId) {
+        const now = yield* nowIso();
+        yield* sql`
+          INSERT INTO fork_board_scanned_runs (thread_id, last_run_id, scanned_at)
+          VALUES (${threadId}, ${runId}, ${now})
+          ON CONFLICT(thread_id) DO UPDATE SET
+            last_run_id = excluded.last_run_id,
+            scanned_at = excluded.scanned_at
+        `.pipe(Effect.mapError((error) => storageError("mark run scanned", error)));
       }),
       updateTask: Effect.fn("ForkBoardService.updateTask")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(

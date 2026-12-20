@@ -118,4 +118,38 @@ export default {
   "Reason (optional)": "待确认原因（可选）",
   "Board is read-only on this connection.": "当前连接对看板仅有只读权限。",
   "Filter tasks…": "筛选任务…",
+  "Jot down a task, press Enter to organize…": "随手记个待办，回车自动整理归类…",
+  "Auto-match project": "自动归类项目",
+  Capture: "记下来",
+  "Added to Todo, organizing in background…": "已记入待办，正在后台整理…",
+  "{count} suggested tasks from your chats": "从日常对话发现 {count} 个待办建议",
+  Review: "查看",
+  "board|Hide": "收起",
+  "Dismiss all": "全部忽略",
+  "Add to Todo": "收进待办",
+  "Added to Todo": "已收进待办",
+  Dismiss: "忽略",
+  "Board smart intake": "智能建卡设置",
+  "Auto-extract todos from chats": "日常对话自动捞待办",
+  "Filters locally with zero tokens first, and only uses a lightweight model when a turn mentions deferred follow-up ideas.":
+    "每轮对话结束后先用本地规则零消耗初筛，只在聊到后续想法或待办事项时调用轻量模型提炼，绝不重复扫描。",
+  "Helper model": "轻量整理模型",
+  "Auto pick fastest model": "自动选择最轻快的可用模型",
+  "Used for quick-capture organizing and chat todo extraction.":
+    "用于看板速记自动归类与对话待办提炼。",
+  "Board actions": "看板操作",
+  "Extract todos from chat": "提炼待办",
+  "Split into tasks": "拆成子任务",
+  "Open Project Board ({count} suggestions)": "打开项目看板（{count} 条建议）",
+  "Analyzing this chat…": "正在分析当前对话…",
+  "Could not find a splittable plan or requirement in this chat.":
+    "当前对话里暂时没有找到可拆分的需求或方案。",
+  "No unimplemented follow-up todos were found in this chat.":
+    "当前对话里没有发现尚未落地的后续待办。",
+  "Add to Todo ({count})": "加入待办（{count}）",
+  "Added {count} tasks to Todo": "已添加 {count} 张待办卡",
+  "Open a draft chat in the project so the project agent can inspect code and propose subtasks for confirmation.":
+    "在对应项目里打开新对话，让懂代码的 AI 先结合仓库列出拆分方案等你确认，不会自动发送",
+  "Please read this project's codebase and split this task into 2 to 5 independent subtasks. List the proposed titles, scopes, and acceptance criteria for my confirmation first before creating board cards.":
+    "请结合本项目代码结构，帮我把这张任务卡拆成 2 到 5 张可独立执行的小任务，先列出标题、范围和验收标准给我确认，我同意后再调用看板工具批量建卡。",
 } as const;

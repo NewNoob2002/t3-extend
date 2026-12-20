@@ -8,6 +8,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -19,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../config.ts";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
@@ -30,9 +32,11 @@ import { ThreadManagementService } from "../../orchestration-v2/ThreadManagement
 import { ProjectService } from "../../project/ProjectService.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { TextGeneration } from "../../textGeneration/TextGeneration.ts";
+import * as ForkBoardIntakeService from "./ForkBoardIntakeService.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
 import * as ForkBotService from "./ForkBotService.ts";
-import * as ForkBotsLayer from "./layer.ts";
+import { hasFollowUpTodoSignal } from "./forkBoardIntakeLogic.ts";
 import { deriveProjectCodePrefix } from "./schema.ts";
 
 const makeBoardLayer = () =>
@@ -396,7 +400,10 @@ it.effect(
         Layer.succeed(ServerSettingsService, stubSettings),
       ).pipe(Layer.provideMerge(NodeServices.layer));
 
-      const botLayer = ForkBotsLayer.layer.pipe(Layer.provideMerge(deps));
+      const botLayer = ForkBotService.layer.pipe(
+        Layer.provideMerge(ForkBoardService.layer),
+        Layer.provideMerge(deps),
+      );
 
       yield* Effect.gen(function* () {
         const botService = yield* ForkBotService.ForkBotService;
@@ -563,5 +570,288 @@ it.effect(
           tasks: [expect.objectContaining({ title: "Allowed on full-access link" })],
         });
       }).pipe(Effect.provide(toolkitLayer));
+    }),
+);
+
+it("gates auto-extract locally with zero tokens on ordinary coding turns and matches genuine follow-ups", () => {
+  expect(hasFollowUpTodoSignal("Fixed the button padding and ran unit tests, all 12 pass.")).toBe(
+    false,
+  );
+  expect(hasFollowUpTodoSignal("已修复深色模式下的边框颜色，测试全部通过。")).toBe(false);
+  expect(hasFollowUpTodoSignal("这个导出功能我们先放到下个版本再做，先记一下。")).toBe(true);
+  expect(hasFollowUpTodoSignal("Good catch, let's defer pagination to a follow-up task.")).toBe(
+    true,
+  );
+});
+
+it.effect(
+  "runs quick-capture immediate create + async enrichment, two-gate auto-extract, and suggestion accept/dismiss",
+  () =>
+    Effect.gen(function* () {
+      const envId = EnvironmentId.make("env-intake-test");
+      const projId = ProjectId.make("proj-t3x");
+      const ordinaryThreadId = ThreadId.make("thread-ordinary-chat");
+      const noisyThreadId = ThreadId.make("thread-no-signal");
+      const helperPrompts: Array<string> = [];
+
+      const messagesByThread = new Map<
+        ThreadId,
+        ReadonlyArray<{
+          readonly role: "user" | "assistant";
+          readonly text: string;
+          readonly runId: string | null;
+          readonly streaming: boolean;
+        }>
+      >([
+        [
+          noisyThreadId,
+          [
+            { role: "user", text: "Fix typo in README", runId: null, streaming: false },
+            {
+              role: "assistant",
+              text: "Fixed the typo and verified diff.",
+              runId: "run-quiet",
+              streaming: false,
+            },
+          ],
+        ],
+        [
+          ordinaryThreadId,
+          [
+            {
+              role: "user",
+              text: "先只做列表页，CSV 导出我们以后再做，先记一下放到下个版本",
+              runId: null,
+              streaming: false,
+            },
+            {
+              role: "assistant",
+              text: "好的，列表页已经完成，CSV 导出留到后续版本处理。",
+              runId: "run-followup",
+              streaming: false,
+            },
+          ],
+        ],
+      ]);
+
+      const shellsByThread = new Map<ThreadId, Record<string, unknown>>([
+        [
+          noisyThreadId,
+          {
+            id: noisyThreadId,
+            projectId: projId,
+            title: "Fix typo",
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: noisyThreadId,
+            },
+            latestRunId: "run-quiet",
+            activeRunId: null,
+            status: "completed",
+            deletedAt: null,
+            archivedAt: null,
+          },
+        ],
+        [
+          ordinaryThreadId,
+          {
+            id: ordinaryThreadId,
+            projectId: projId,
+            title: "实现列表页",
+            lineage: {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: ordinaryThreadId,
+            },
+            latestRunId: "run-followup",
+            activeRunId: null,
+            status: "completed",
+            deletedAt: null,
+            archivedAt: null,
+          },
+        ],
+      ]);
+
+      const eventsPulled = yield* Deferred.make<void>();
+      const domainEvents = Stream.fromIterable([
+        { type: "run.updated", threadId: noisyThreadId },
+        { type: "run.updated", threadId: ordinaryThreadId },
+        { type: "run.updated", threadId: ordinaryThreadId },
+      ]).pipe(Stream.ensuring(Deferred.succeed(eventsPulled, undefined).pipe(Effect.asVoid)));
+
+      const stubTextGen = {
+        generateTranscriptionPostProcessing: (input: { readonly prompt: string }) =>
+          Effect.sync(() => {
+            helperPrompts.push(input.prompt);
+            if (input.prompt.includes("User Quick Note:")) {
+              return {
+                transcription: JSON.stringify({
+                  title: "深色模式优化按钮对比度",
+                  description: "修复登录按钮在深色主题下文字看不清的问题。",
+                  projectKey: "logical:t3-extend",
+                  priority: "high",
+                  confirmedScope: "仅调整登录页主按钮深色态对比度",
+                  constraints: "",
+                  acceptance: ["深色模式下按钮清晰可读"],
+                }),
+              };
+            }
+            return {
+              transcription: JSON.stringify({
+                items: [
+                  {
+                    title: "支持列表页 CSV 导出",
+                    description: "用户希望在后续版本补齐列表页数据导出为 CSV 文件。",
+                    priority: "medium",
+                    rawInput: "CSV 导出我们以后再做，先记一下放到下个版本",
+                    confirmedScope: "导出当前筛选后的列表数据为 CSV",
+                    constraints: "暂不阻塞当前列表页上线",
+                    acceptance: ["支持一键导出 CSV 文件"],
+                  },
+                ],
+              }),
+            };
+          }),
+      } as unknown as TextGeneration["Service"];
+
+      const stubThreads = {
+        streamDomainEvents: domainEvents,
+        getThreadShell: (threadId: ThreadId) =>
+          Effect.succeed((shellsByThread.get(threadId) ?? null) as never),
+        getThreadRecords: (threadId: ThreadId) =>
+          Effect.succeed({ messages: messagesByThread.get(threadId) ?? [] } as never),
+      } as unknown as ThreadManagementService["Service"];
+
+      const stubProjects = {
+        snapshot: Effect.succeed({
+          projects: [
+            {
+              id: projId,
+              title: "t3-extend",
+              workspaceRoot: "/tmp/t3-extend",
+              deletedAt: null,
+            },
+          ],
+        }),
+        getById: (id: ProjectId) =>
+          Effect.succeed(
+            id === projId
+              ? Option.some({ id: projId, title: "t3-extend", workspaceRoot: "/tmp/t3-extend" })
+              : Option.none(),
+          ),
+      } as unknown as ProjectService["Service"];
+
+      const stubProviders = {
+        getProviders: Effect.succeed([
+          {
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: "codex",
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            models: [{ slug: "gpt-5.4-mini", name: "GPT-5.4 Mini", supportsTextGeneration: true }],
+          },
+        ]),
+      } as unknown as ProviderRegistry["Service"];
+
+      const stubSettings = {
+        getSettings: Effect.succeed({
+          providerInstances: [],
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4-mini",
+          },
+          textGenerationModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4-mini",
+          },
+        }),
+      } as unknown as ServerSettingsService["Service"];
+
+      const stubEnv = {
+        getEnvironmentId: Effect.succeed(envId),
+      } as unknown as ServerEnvironment["Service"];
+
+      const deps = Layer.mergeAll(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-intake-test-" }),
+        Layer.succeed(TextGeneration, stubTextGen),
+        Layer.succeed(ThreadManagementService, stubThreads),
+        Layer.succeed(ProjectService, stubProjects),
+        Layer.succeed(ProviderRegistry, stubProviders),
+        Layer.succeed(ServerSettingsService, stubSettings),
+        Layer.succeed(ServerEnvironment, stubEnv),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+
+      const testLayer = ForkBoardIntakeService.layer.pipe(
+        Layer.provideMerge(ForkBoardService.layer),
+        Layer.provideMerge(deps),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const board = yield* ForkBoardService.ForkBoardService;
+          const intake = yield* ForkBoardIntakeService.ForkBoardIntakeService;
+
+          // 1. Auto-extract watches completed runs: noisyThreadId is dropped at Gate 1 (0 LLM calls),
+          //    ordinaryThreadId runs Gate 2 exactly once despite duplicate run.updated events.
+          yield* intake.start();
+          yield* Deferred.await(eventsPulled);
+          yield* intake.drain;
+
+          const snapAfterAuto = yield* board.snapshot;
+          expect(helperPrompts).toHaveLength(1);
+          expect(snapAfterAuto.suggestions).toHaveLength(1);
+          expect(snapAfterAuto.suggestions?.[0]?.title).toBe("支持列表页 CSV 导出");
+
+          // Accepting suggestion creates formal todo task carrying source thread metadata.
+          const acceptedTask = yield* board.acceptSuggestion(snapAfterAuto.suggestions![0]!.id);
+          expect(acceptedTask.stage).toBe("todo");
+          expect(acceptedTask.sourceEnvironmentId).toBe(envId);
+          expect(acceptedTask.sourceThreadId).toBe(ordinaryThreadId);
+          expect(acceptedTask.acceptance).toHaveLength(1);
+          expect((yield* board.snapshot).suggestions).toEqual([]);
+
+          // 2. Quick capture creates card immediately and enriches asynchronously with project match.
+          const captured = yield* intake.quickCapture({
+            rawText: "t3-extend 登录按钮在深色模式下看不清，回头调下对比度",
+            knownProjects: [{ projectKey: "logical:t3-extend", label: "t3-extend" }],
+          });
+          expect(captured.stage).toBe("todo");
+          yield* intake.drain;
+
+          const enriched = yield* board.getTask(captured.id);
+          expect(enriched.title).toBe("深色模式优化按钮对比度");
+          expect(enriched.projectKey).toBe("logical:t3-extend");
+          expect(enriched.priority).toBe("high");
+          expect(enriched.acceptance).toHaveLength(1);
+
+          // 3. Manual extractFromThread(mode: "split") + batchCreateTasks
+          const splitResult = yield* intake.extractFromThread({
+            threadId: ordinaryThreadId,
+            mode: "split",
+          });
+          expect(splitResult.items).toHaveLength(1);
+          const batchCreated = yield* board.batchCreateTasks(
+            splitResult.items.map((item) => ({
+              title: item.title,
+              description: item.description,
+              stage: "todo" as const,
+              projectKey: splitResult.projectKey,
+              projectLabel: splitResult.projectLabel,
+              sourceEnvironmentId: splitResult.sourceEnvironmentId,
+              sourceThreadId: splitResult.sourceThreadId,
+            })),
+          );
+          expect(batchCreated).toHaveLength(1);
+
+          // 4. Intake settings toggle persists and reflects in snapshot.
+          const updatedSettings = yield* board.updateIntakeSettings({ autoExtractEnabled: false });
+          expect(updatedSettings.autoExtractEnabled).toBe(false);
+          expect((yield* board.snapshot).intakeSettings?.autoExtractEnabled).toBe(false);
+        }),
+      ).pipe(Effect.provide(testLayer));
     }),
 );

@@ -16,7 +16,15 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArchiveIcon, BotIcon, LayoutGridIcon, PlusIcon, Rows3Icon } from "lucide-react";
+import {
+  ArchiveIcon,
+  BotIcon,
+  LayoutGridIcon,
+  PlusIcon,
+  Rows3Icon,
+  Settings2Icon,
+} from "lucide-react";
+import { useState } from "react";
 
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { Button } from "../../components/ui/button";
@@ -40,6 +48,9 @@ import { useUiStateStore } from "../../uiStateStore";
 import { BoardDetailDrawer } from "./BoardDetailDrawer";
 import { BoardArchiveSheet, BoardCreateTaskDialog } from "./BoardDialogs";
 import { BoardLane } from "./BoardLane";
+import { ForkBoardIntakeSettingsDialog } from "./ForkBoardIntakeSettingsDialog";
+import { ForkBoardQuickCaptureBar } from "./ForkBoardQuickCaptureBar";
+import { ForkBoardSuggestionsBar } from "./ForkBoardSuggestionsBar";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardStore";
 
@@ -60,9 +71,17 @@ function toastCommandFailure(
 export function BoardPage() {
   const t = useT();
   const navigate = useNavigate();
-  const { masterEnvironmentId, environments, projects, projection, canOperate } =
-    useProjectedBoard();
+  const {
+    masterEnvironmentId,
+    environments,
+    projects,
+    projection,
+    suggestions,
+    intakeSettings,
+    canOperate,
+  } = useProjectedBoard();
   const { openTaskChat } = useOpenBoardTaskChat();
+  const [intakeSettingsOpen, setIntakeSettingsOpen] = useState(false);
 
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
@@ -410,6 +429,22 @@ export function BoardPage() {
             <SharedTooltipTrigger
               render={
                 <Button
+                  aria-label={t("Board smart intake")}
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => setIntakeSettingsOpen(true)}
+                />
+              }
+              label={t("Board smart intake")}
+            >
+              <Settings2Icon className="size-4" />
+            </SharedTooltipTrigger>
+          ) : null}
+
+          {canOperate ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
                   aria-label={t("New task")}
                   size="icon-sm"
                   variant="ghost"
@@ -490,6 +525,23 @@ export function BoardPage() {
           {t("Board is read-only on this connection.")}
         </div>
       ) : null}
+
+      <ForkBoardQuickCaptureBar
+        masterEnvironmentId={masterEnvironmentId}
+        activeProjectKey={projectKey}
+        activeEnvironmentId={filterEnvironmentId}
+        projects={projects}
+        canOperate={canOperate}
+      />
+
+      <ForkBoardSuggestionsBar
+        suggestions={suggestions}
+        masterEnvironmentId={masterEnvironmentId}
+        projects={projects}
+        canOperate={canOperate}
+        onJumpToThread={handleJumpToThread}
+        onAccepted={(taskId) => setSelectedCardKey(taskId)}
+      />
 
       {/* Main four-swimlane workspace */}
       {layout === "flat" ? (
@@ -622,6 +674,14 @@ export function BoardPage() {
         canOperate={canOperate}
         onOpenChange={setArchiveSheetOpen}
         onSelectCard={(card) => setSelectedCardKey(card.key)}
+      />
+
+      <ForkBoardIntakeSettingsDialog
+        open={intakeSettingsOpen}
+        masterEnvironmentId={masterEnvironmentId}
+        environments={environments}
+        intakeSettings={intakeSettings}
+        onOpenChange={setIntakeSettingsOpen}
       />
     </SidebarInset>
   );

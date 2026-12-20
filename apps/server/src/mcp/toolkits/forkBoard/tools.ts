@@ -7,6 +7,7 @@ import {
   ForkBoardLinkRole,
   ForkBoardPriority,
   ForkBoardStage,
+  ForkBoardSuggestion,
   ForkBoardTask,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -205,6 +206,40 @@ export const ForkBoardToolkit = Toolkit.make(
       ),
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
+    failure: ForkBoardToolError,
+    failureMode: "return" as const,
+    dependencies,
+  }).annotate(Tool.Destructive, true),
+  Tool.make("t3_board_propose_suggestion", {
+    description:
+      "Propose a lightweight follow-up task suggestion onto the board's suggestion bar for the user to accept or dismiss later, without modifying the Todo lane directly.",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      title: TrimmedNonEmptyString.check(Schema.isMaxLength(240)).annotate({
+        description: "Short actionable follow-up title.",
+      }),
+      description: Schema.optional(
+        Schema.String.check(Schema.isMaxLength(2_000)).annotate({
+          description: "Concise Markdown summary with relevant context.",
+        }),
+      ),
+      projectKey: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(240)))),
+      projectLabel: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
+      priority: Schema.optional(ForkBoardPriority),
+      rawInput: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
+      confirmedScope: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
+      constraints: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
+      acceptance: Schema.optional(
+        Schema.Array(ForkBoardAcceptanceItem).check(
+          Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS),
+        ),
+      ),
+      sourceThreadId: Schema.optional(
+        ThreadId.annotate({ description: "Source thread ID. Defaults to the caller's thread." }),
+      ),
+      sourceThreadTitle: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+    }),
+    success: Schema.Struct({ suggestion: Schema.NullOr(ForkBoardSuggestion) }),
     failure: ForkBoardToolError,
     failureMode: "return" as const,
     dependencies,
