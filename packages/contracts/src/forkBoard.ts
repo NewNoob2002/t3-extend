@@ -36,11 +36,14 @@ export const FORK_BOARD_WS_METHODS = {
 export const ForkBotKind = Schema.Literals(["primary", "staff", "specialist"]);
 export type ForkBotKind = typeof ForkBotKind.Type;
 
-export const ForkBoardStage = Schema.Literals(["idea", "todo", "doing", "archived"]);
+export const ForkBoardStage = Schema.Literals(["idea", "todo", "doing", "done", "archived"]);
 export type ForkBoardStage = typeof ForkBoardStage.Type;
 
-export const ForkBoardActiveStage = Schema.Literals(["idea", "todo", "doing"]);
+export const ForkBoardActiveStage = Schema.Literals(["todo", "doing", "done"]);
 export type ForkBoardActiveStage = typeof ForkBoardActiveStage.Type;
+
+// Accept legacy "idea" on input so older peers/MCP callers keep working across rolling updates.
+const ForkBoardActiveStageInput = Schema.Literals(["idea", "todo", "doing", "done"]);
 
 export const ForkBoardPriority = Schema.Literals(["low", "medium", "high"]);
 export type ForkBoardPriority = typeof ForkBoardPriority.Type;
@@ -85,7 +88,10 @@ export const ForkBoardTask = Schema.Struct({
   links: Schema.Array(ForkBoardTaskLink),
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  completedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   archivedAt: Schema.NullOr(Schema.String),
+  sourceEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
+  sourceThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
 });
 export type ForkBoardTask = typeof ForkBoardTask.Type;
 
@@ -143,7 +149,7 @@ export type ForkBotNewTopicInput = typeof ForkBotNewTopicInput.Type;
 export const ForkBoardCreateTaskInput = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(240)),
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
-  stage: Schema.optionalKey(ForkBoardActiveStage),
+  stage: Schema.optionalKey(ForkBoardActiveStageInput),
   projectKey: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(240)))),
   projectLabel: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
   primaryBotId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
@@ -161,6 +167,8 @@ export const ForkBoardCreateTaskInput = Schema.Struct({
   manualNeedsYouReason: Schema.optionalKey(
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(400))),
   ),
+  sourceEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
+  sourceThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
 });
 export type ForkBoardCreateTaskInput = typeof ForkBoardCreateTaskInput.Type;
 
@@ -189,7 +197,7 @@ export type ForkBoardUpdateTaskInput = typeof ForkBoardUpdateTaskInput.Type;
 
 export const ForkBoardMoveStageInput = Schema.Struct({
   taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  stage: ForkBoardActiveStage,
+  stage: ForkBoardActiveStageInput,
   sortOrder: Schema.optionalKey(Schema.Finite),
 });
 export type ForkBoardMoveStageInput = typeof ForkBoardMoveStageInput.Type;
@@ -201,7 +209,7 @@ export type ForkBoardTaskIdInput = typeof ForkBoardTaskIdInput.Type;
 
 export const ForkBoardRestoreTaskInput = Schema.Struct({
   taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  stage: Schema.optionalKey(ForkBoardActiveStage),
+  stage: Schema.optionalKey(ForkBoardActiveStageInput),
 });
 export type ForkBoardRestoreTaskInput = typeof ForkBoardRestoreTaskInput.Type;
 
@@ -227,7 +235,7 @@ export const ForkBoardPromoteThreadInput = Schema.Struct({
   description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
   projectKey: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(240)))),
   projectLabel: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
-  stage: Schema.optionalKey(ForkBoardActiveStage),
+  stage: Schema.optionalKey(ForkBoardActiveStageInput),
 });
 export type ForkBoardPromoteThreadInput = typeof ForkBoardPromoteThreadInput.Type;
 

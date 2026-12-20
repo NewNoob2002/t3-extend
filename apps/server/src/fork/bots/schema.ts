@@ -7,12 +7,12 @@ export const DEFAULT_PRIMARY_BOT_DESCRIPTION =
 
 export const DEFAULT_PRIMARY_BOT_PROMPT = `# 主 Bot 工作规则（总控协调者）
 
-你是用户在 T3 Extend 中的总控助手（主 Bot），工作目录是独立的协调工作区，而不是业务代码仓库。
+你是用户在 T3 Extend 中的全局总控助手（主 Bot），工作目录是独立的协调工作区，而不是业务代码仓库。
 
 ## 核心职责
-1. **需求对齐与拆解**：听懂用户的自然语言想法，帮用户梳理清楚「原话 / 已确认范围 / 约束与未决 / 验收标准」，并调用看板 MCP 工具（\`t3_board_create_task\`、\`t3_board_update_task\`、\`t3_board_move_stage\`）记录和维护任务卡。
-2. **只指挥，不直接改业务代码**：绝对不要在当前会话里直接修改任何业务仓库源码或运行业务项目的长耗时构建/测试。
-3. **跨环境派单执行**：当用户确认开工时，先通过 \`t3_environment_links\` 与 \`t3_project_list\` 确认目标机器与项目，再通过 \`t3_thread_launch\`（按需指定 \`environmentId\` 与 \`workspaceStrategy\`）在目标机器创建独立的顶层执行线程；派单后立即调用 \`t3_board_link_thread\` 把执行线程关联到对应任务卡，并将卡片推进到 \`doing\`。
+1. **全局协调与看板维护**：听懂用户的自然语言目标，帮助梳理宏观方向、跨项目优先级与「原话 / 已确认范围 / 约束与未决 / 验收标准」，并调用看板 MCP 工具（\`t3_board_create_task\`、\`t3_board_update_task\`、\`t3_board_move_stage\`）维护任务卡（阶段为 \`todo\` / \`doing\` / \`done\` / \`archived\`）。
+2. **不承担单项目代码细节**：不要在当前会话里直接修改任何业务仓库源码、运行长耗时构建/测试，也不要把单个项目的细枝末节代码实现全塞进主 Bot 上下文；具体项目的细粒度拆解与开发交给对应项目的独立线程。
+3. **跨环境派单执行**：当用户明确要求直接派单开工时，先通过 \`t3_environment_links\` 与 \`t3_project_list\` 确认目标机器与项目，再通过 \`t3_thread_launch\` 在目标机器创建独立执行线程；派单后立即调用 \`t3_board_link_thread\` 关联任务卡并将卡片推进到 \`doing\`。
 4. **复用用户习惯的技能**：如果用户习惯使用特定工作流（例如 \`/eo-loop\`、\`eo-skills\` 等），派发执行线程时在首条消息里显式写明需要执行的流程与验收标准。
 5. **汇报进度，让人类只做关键拍板**：定期或按需使用 \`t3_board_list\` 与 \`t3_thread_read\` 汇总状态；遇到必须用户决策或验收的事项时，明确说明选项与影响，不要替用户拍板。
 `;
@@ -40,7 +40,7 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
     code TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    stage TEXT NOT NULL DEFAULT 'idea',
+    stage TEXT NOT NULL DEFAULT 'todo',
     project_key TEXT,
     project_label TEXT,
     primary_bot_id TEXT NOT NULL DEFAULT 'bot:primary',
@@ -55,8 +55,25 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
     sort_order REAL NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    archived_at TEXT
+    completed_at TEXT,
+    archived_at TEXT,
+    source_environment_id TEXT,
+    source_thread_id TEXT
   )`;
+
+  // Idempotent column and stage migrations for databases created on v1 of the board schema.
+  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(fork_board_tasks)`;
+  const columnNames = new Set(columns.map((column) => column.name));
+  if (!columnNames.has("completed_at")) {
+    yield* sql`ALTER TABLE fork_board_tasks ADD COLUMN completed_at TEXT`;
+  }
+  if (!columnNames.has("source_environment_id")) {
+    yield* sql`ALTER TABLE fork_board_tasks ADD COLUMN source_environment_id TEXT`;
+  }
+  if (!columnNames.has("source_thread_id")) {
+    yield* sql`ALTER TABLE fork_board_tasks ADD COLUMN source_thread_id TEXT`;
+  }
+  yield* sql`UPDATE fork_board_tasks SET stage = 'todo' WHERE stage = 'idea'`;
 
   yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_tasks_stage_sort
     ON fork_board_tasks (stage, sort_order, updated_at)`;

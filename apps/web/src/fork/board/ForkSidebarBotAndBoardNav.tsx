@@ -61,7 +61,7 @@ export function ForkSidebarBotAndBoardNav() {
         </span>
         {needsYouCount > 0 ? (
           <span
-            aria-label={t("Needs you", undefined, "board")}
+            aria-label={t("Needs review", undefined, "board")}
             className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning/15 px-1 font-mono text-3xs font-medium text-warning"
           >
             {needsYouCount}

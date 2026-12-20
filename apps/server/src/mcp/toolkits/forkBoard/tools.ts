@@ -37,7 +37,7 @@ export const ForkBoardToolkit = Toolkit.make(
       environmentId: OrchestratorMcpEnvironmentTarget,
       stage: Schema.optional(
         ForkBoardStage.annotate({
-          description: "Filter by underlying stage: idea, todo, doing, or archived.",
+          description: "Filter by underlying stage: todo, doing, done, or archived.",
         }),
       ),
       projectKey: Schema.optional(
@@ -72,7 +72,7 @@ export const ForkBoardToolkit = Toolkit.make(
         }),
       ),
       stage: Schema.optional(
-        ForkBoardActiveStage.annotate({ description: "Initial stage: idea, todo, or doing." }),
+        ForkBoardActiveStage.annotate({ description: "Initial stage: todo, doing, or done." }),
       ),
       projectKey: Schema.optional(
         Schema.NullOr(Schema.String.check(Schema.isMaxLength(240))).annotate({
@@ -120,6 +120,16 @@ export const ForkBoardToolkit = Toolkit.make(
           description: "Why human decision or review is needed.",
         }),
       ),
+      sourceEnvironmentId: Schema.optional(
+        Schema.NullOr(EnvironmentId).annotate({
+          description: "Origin environment ID when created from a chat thread.",
+        }),
+      ),
+      sourceThreadId: Schema.optional(
+        Schema.NullOr(ThreadId).annotate({
+          description: "Origin thread ID when created from a chat thread.",
+        }),
+      ),
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,
@@ -160,13 +170,15 @@ export const ForkBoardToolkit = Toolkit.make(
   }).annotate(Tool.Destructive, true),
   Tool.make("t3_board_move_stage", {
     description:
-      "Move a board task between idea, todo, doing, or archived (archiving hides it into the archive drawer).",
+      "Move a board task between todo, doing, done, or archived (archiving hides it into the archive drawer).",
     parameters: Schema.Struct({
       environmentId: OrchestratorMcpEnvironmentTarget,
       taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)).annotate({
         description: "Board task ID.",
       }),
-      stage: ForkBoardStage.annotate({ description: "Target stage: idea, todo, doing, archived." }),
+      stage: ForkBoardStage.annotate({
+        description: "Target stage: todo, doing, done, or archived.",
+      }),
     }),
     success: Schema.Struct({ task: ForkBoardTask }),
     failure: ForkBoardToolError,

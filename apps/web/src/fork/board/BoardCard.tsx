@@ -1,7 +1,14 @@
 // fork: restrained Linear-style board card with hover-only icon actions and zero decorative clutter.
 import type { BoardCard as BoardCardModel } from "@t3tools/client-runtime/fork/board/boardProjection";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { ArrowUpRightIcon, CheckIcon, PlayIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CheckCheckIcon,
+  CheckIcon,
+  EyeIcon,
+  MessageSquarePlusIcon,
+  PlusIcon,
+} from "lucide-react";
 import type { DragEvent, MouseEvent } from "react";
 
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
@@ -18,7 +25,9 @@ interface BoardCardProps {
   readonly onSelect: (card: BoardCardModel) => void;
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onPromoteOrdinary?: (card: BoardCardModel) => void;
-  readonly onQuickStart?: (card: BoardCardModel) => void;
+  readonly onStartChat?: (card: BoardCardModel) => void;
+  readonly onConfirmDone?: (card: BoardCardModel) => void;
+  readonly onMarkThreadRead?: (card: BoardCardModel) => void;
   readonly onDragStart?: (card: BoardCardModel, event: DragEvent<HTMLDivElement>) => void;
 }
 
@@ -29,7 +38,9 @@ export function BoardCard({
   onSelect,
   onJumpToThread,
   onPromoteOrdinary,
-  onQuickStart,
+  onStartChat,
+  onConfirmDone,
+  onMarkThreadRead,
   onDragStart,
 }: BoardCardProps) {
   const t = useT();
@@ -53,6 +64,12 @@ export function BoardCard({
   const statusMeta = resolveStatusMeta(card.runStatus, t);
   const draggable = card.kind === "task" && canOperate;
 
+  const isUnseenOrdinaryReview =
+    card.kind === "ordinary" &&
+    card.lane === "review" &&
+    (card.runStatus === "unseen_done" || card.runStatus === "unseen_failed");
+  const isFormalReviewConfirmable = card.kind === "task" && card.lane === "review" && canOperate;
+
   const handleJump = (event: MouseEvent) => {
     event.stopPropagation();
     if (card.primaryThreadRef === null) return;
@@ -64,9 +81,19 @@ export function BoardCard({
     onPromoteOrdinary?.(card);
   };
 
-  const handleQuickStart = (event: MouseEvent) => {
+  const handleStartChat = (event: MouseEvent) => {
     event.stopPropagation();
-    onQuickStart?.(card);
+    onStartChat?.(card);
+  };
+
+  const handleConfirmDone = (event: MouseEvent) => {
+    event.stopPropagation();
+    onConfirmDone?.(card);
+  };
+
+  const handleMarkRead = (event: MouseEvent) => {
+    event.stopPropagation();
+    onMarkThreadRead?.(card);
   };
 
   const handleApproveShortcut = (event: MouseEvent) => {
@@ -105,7 +132,7 @@ export function BoardCard({
     >
       {/* Hover-only micro icon actions */}
       <div className="pointer-events-none absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-md border border-border/70 bg-popover/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-        {card.lane === "needs" ? (
+        {card.lane === "review" && card.blockers.length > 0 ? (
           <SharedTooltipTrigger
             render={
               <Button
@@ -120,19 +147,49 @@ export function BoardCard({
             <CheckIcon className="size-3.5 text-warning" />
           </SharedTooltipTrigger>
         ) : null}
+        {isFormalReviewConfirmable && card.blockers.length === 0 ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                aria-label={t("Confirm done")}
+                size="icon-xs"
+                variant="ghost"
+                onClick={handleConfirmDone}
+              />
+            }
+            label={t("Confirm done")}
+          >
+            <CheckCheckIcon className="size-3.5 text-success" />
+          </SharedTooltipTrigger>
+        ) : null}
+        {isUnseenOrdinaryReview ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                aria-label={t("Mark as read")}
+                size="icon-xs"
+                variant="ghost"
+                onClick={handleMarkRead}
+              />
+            }
+            label={t("Mark as read")}
+          >
+            <EyeIcon className="size-3.5 text-muted-foreground" />
+          </SharedTooltipTrigger>
+        ) : null}
         {card.kind === "task" && card.lane === "todo" && canOperate ? (
           <SharedTooltipTrigger
             render={
               <Button
-                aria-label={t("Start task")}
+                aria-label={t("Start chat")}
                 size="icon-xs"
                 variant="ghost"
-                onClick={handleQuickStart}
+                onClick={handleStartChat}
               />
             }
-            label={t("Start task")}
+            label={t("Start chat")}
           >
-            <PlayIcon className="size-3" />
+            <MessageSquarePlusIcon className="size-3.5" />
           </SharedTooltipTrigger>
         ) : null}
         {card.kind === "ordinary" && canOperate ? (
@@ -231,7 +288,7 @@ export function BoardCard({
         <div className="flex shrink-0 items-center gap-1.5">
           {statusMeta !== null ? (
             <span
-              className={cn("inline-flex max-w-28 items-center gap-1 text-2xs", statusMeta.tone)}
+              className={cn("inline-flex max-w-32 items-center gap-1 text-2xs", statusMeta.tone)}
             >
               <span className={cn("size-1.5 shrink-0 rounded-full", statusMeta.dot)} />
               <span className="truncate">{statusMeta.label}</span>
@@ -271,11 +328,35 @@ function resolveStatusMeta(
         dot: "bg-warning",
         tone: "text-warning font-medium",
       };
+    case "plan_ready":
+      return {
+        label: t("Plan ready"),
+        dot: "bg-violet-500",
+        tone: "text-violet-600 dark:text-violet-300 font-medium",
+      };
     case "needs_decision":
       return {
         label: t("Waiting for your decision"),
         dot: "bg-warning",
         tone: "text-warning font-medium",
+      };
+    case "unseen_failed":
+      return {
+        label: t("Unread failure"),
+        dot: "bg-destructive",
+        tone: "text-destructive font-medium",
+      };
+    case "unseen_done":
+      return {
+        label: t("Unread completion"),
+        dot: "bg-success",
+        tone: "text-success font-medium",
+      };
+    case "ready_for_review":
+      return {
+        label: t("Awaiting confirmation"),
+        dot: "bg-success",
+        tone: "text-success font-medium",
       };
     case "working":
       return {
@@ -295,7 +376,12 @@ function resolveStatusMeta(
         dot: "bg-destructive",
         tone: "text-destructive",
       };
-    case "idle":
+    case "done":
+      return {
+        label: t("Completed"),
+        dot: "bg-muted-foreground/45",
+        tone: "text-muted-foreground/80",
+      };
     case "unstarted":
       return null;
   }

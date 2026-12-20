@@ -1,4 +1,4 @@
-// fork: slide-over right detail drawer for board tasks and ordinary threads (inline approvals, 4-section spec, cross-env linked threads, direct dispatch).
+// fork: slide-over right detail drawer for board tasks and ordinary threads (Markdown read/edit view, Start chat draft link, review actions, cross-env threads).
 import type {
   BoardCard,
   BoardEnvironmentInfo,
@@ -9,32 +9,34 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  clampManagedRuntimeMode,
-  CommandId,
-  DEFAULT_SERVER_SETTINGS,
   FORK_BOT_PROJECT_ID_PREFIX,
-  MessageId,
   type EnvironmentId,
   type ForkBoardAcceptanceItem,
   type ForkBoardActiveStage,
   type ForkBoardPriority,
+  type ForkBoardTask,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
   ArchiveIcon,
   ArrowUpRightIcon,
   BotIcon,
+  CheckCheckIcon,
+  EyeIcon,
   FlagIcon,
-  PlayIcon,
+  MessageSquarePlusIcon,
+  PencilIcon,
   PlusIcon,
+  RotateCcwIcon,
   Trash2Icon,
   UnlinkIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
 
+import ChatMarkdown from "../../components/ChatMarkdown";
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
-import { resolveCompatibleRuntimeMode } from "../../components/chat/runtimeModeConfig";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
@@ -52,15 +54,15 @@ import {
   SheetPopup,
   SheetTitle,
 } from "../../components/ui/sheet";
+import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useProjects, useServerConfigs } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BoardInlinePendingActions } from "./BoardInlinePendingActions";
+import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, refreshForkBotState } from "./boardStore";
 
 const NONE_OPTION = "__none__";
@@ -76,6 +78,11 @@ function nextClientId(prefix: string): string {
 function truncateText(value: string, maxLength: number): string {
   if (value.length <= maxLength) return value;
   return `${value.slice(0, Math.max(0, maxLength - 1))}…`;
+}
+
+function normalizeEditableStage(stage: ForkBoardTask["stage"] | undefined): ForkBoardActiveStage {
+  if (stage === "doing" || stage === "done") return stage;
+  return "todo";
 }
 
 function toastCommandFailure(
@@ -99,6 +106,7 @@ interface BoardDetailDrawerProps {
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onOpenMasterBot: () => void;
   readonly onPromoted: (taskId: string) => void;
+  readonly onMarkThreadRead: (card: BoardCard) => void;
 }
 
 export function BoardDetailDrawer({
@@ -111,23 +119,22 @@ export function BoardDetailDrawer({
   onJumpToThread,
   onOpenMasterBot,
   onPromoted,
+  onMarkThreadRead,
 }: BoardDetailDrawerProps) {
   const t = useT();
   const rawProjects = useProjects();
-  const serverConfigs = useServerConfigs();
   const providersByEnv = useEnvironmentProviders();
+  const { openTaskChat } = useOpenBoardTaskChat();
 
   const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
   const moveStage = useAtomCommand(forkBoardCommands.moveStage, { reportFailure: false });
   const archiveTask = useAtomCommand(forkBoardCommands.archiveTask, { reportFailure: false });
   const deleteTask = useAtomCommand(forkBoardCommands.deleteTask, { reportFailure: false });
-  const linkThread = useAtomCommand(forkBoardCommands.linkThread, { reportFailure: false });
   const unlinkThread = useAtomCommand(forkBoardCommands.unlinkThread, { reportFailure: false });
   const promoteThread = useAtomCommand(forkBoardCommands.promoteThread, { reportFailure: false });
   const setManualNeedsYou = useAtomCommand(forkBoardCommands.setManualNeedsYou, {
     reportFailure: false,
   });
-  const launchThread = useAtomCommand(forkBoardCommands.launchThread, { reportFailure: false });
   const newBotTopic = useAtomCommand(forkBoardCommands.newBotTopic, { reportFailure: false });
 
   const task = card?.task ?? null;
@@ -136,12 +143,11 @@ export function BoardDetailDrawer({
 
   const [syncedCardKey, setSyncedCardKey] = useState(loadedCardKey);
   const [syncedTaskUpdatedAt, setSyncedTaskUpdatedAt] = useState(loadedTaskUpdatedAt);
+  const [editing, setEditing] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
   const [title, setTitle] = useState(task?.title ?? card?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? card?.description ?? "");
-  const [stage, setStage] = useState<ForkBoardActiveStage>(
-    task && task.stage !== "archived" ? task.stage : "doing",
-  );
+  const [stage, setStage] = useState<ForkBoardActiveStage>(normalizeEditableStage(task?.stage));
   const [priority, setPriority] = useState<ForkBoardPriority>(task?.priority ?? "medium");
   const [projectKey, setProjectKey] = useState<string>(task?.projectKey ?? NONE_OPTION);
   const [preferredEnvId, setPreferredEnvId] = useState<string>(
@@ -155,23 +161,24 @@ export function BoardDetailDrawer({
   );
   const [newAcceptanceText, setNewAcceptanceText] = useState("");
   const [manualReasonDraft, setManualReasonDraft] = useState(task?.manualNeedsYouReason ?? "");
+  const [manualFlagOpen, setManualFlagOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [dispatchOpen, setDispatchOpen] = useState(false);
-  const [dispatchEnvId, setDispatchEnvId] = useState<string>(
+  const [chatPickerOpen, setChatPickerOpen] = useState(false);
+  const [chatPickerEnvId, setChatPickerEnvId] = useState<string>(
     task?.preferredEnvironmentId ?? environments[0]?.environmentId ?? NONE_OPTION,
   );
-  const [dispatchProjectId, setDispatchProjectId] = useState<string>(NONE_OPTION);
-  const [dispatchPrompt, setDispatchPrompt] = useState("");
-  const [dispatching, setDispatching] = useState(false);
+  const [chatPickerProjectId, setChatPickerProjectId] = useState<string>(NONE_OPTION);
+  const [openingChat, setOpeningChat] = useState(false);
 
   if (loadedCardKey !== syncedCardKey) {
     setSyncedCardKey(loadedCardKey);
     setSyncedTaskUpdatedAt(loadedTaskUpdatedAt);
+    setEditing(false);
     setFormDirty(false);
     setTitle(task?.title ?? card?.title ?? "");
     setDescription(task?.description ?? card?.description ?? "");
-    setStage(task && task.stage !== "archived" ? task.stage : "doing");
+    setStage(normalizeEditableStage(task?.stage));
     setPriority(task?.priority ?? "medium");
     setProjectKey(task?.projectKey ?? NONE_OPTION);
     setPreferredEnvId(task?.preferredEnvironmentId ?? NONE_OPTION);
@@ -181,21 +188,21 @@ export function BoardDetailDrawer({
     setAcceptance(task?.acceptance ?? []);
     setNewAcceptanceText("");
     setManualReasonDraft(task?.manualNeedsYouReason ?? "");
-    setDispatchOpen(false);
-    setDispatchEnvId(
+    setManualFlagOpen(false);
+    setChatPickerOpen(false);
+    setChatPickerEnvId(
       task?.preferredEnvironmentId ??
         masterEnvironmentId ??
         environments[0]?.environmentId ??
         NONE_OPTION,
     );
-    setDispatchProjectId(NONE_OPTION);
-    setDispatchPrompt("");
+    setChatPickerProjectId(NONE_OPTION);
   } else if (loadedTaskUpdatedAt !== syncedTaskUpdatedAt) {
     setSyncedTaskUpdatedAt(loadedTaskUpdatedAt);
     if (!formDirty && task !== null) {
       setTitle(task.title);
       setDescription(task.description);
-      setStage(task.stage !== "archived" ? task.stage : "doing");
+      setStage(normalizeEditableStage(task.stage));
       setPriority(task.priority);
       setProjectKey(task.projectKey ?? NONE_OPTION);
       setPreferredEnvId(task.preferredEnvironmentId ?? NONE_OPTION);
@@ -214,12 +221,12 @@ export function BoardDetailDrawer({
       entry.hasPendingApprovals || entry.hasPendingUserInput || entry.hasPendingSubagentRequest,
   );
 
-  const projectsOnDispatchHost =
-    dispatchEnvId === NONE_OPTION
+  const projectsOnPickedHost =
+    chatPickerEnvId === NONE_OPTION
       ? []
       : rawProjects.filter(
           (project) =>
-            project.environmentId === dispatchEnvId &&
+            project.environmentId === chatPickerEnvId &&
             !project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX),
         );
 
@@ -264,7 +271,7 @@ export function BoardDetailDrawer({
       toastCommandFailure(updateResult);
       return;
     }
-    if (task.stage !== stage) {
+    if (normalizeEditableStage(task.stage) !== stage) {
       const stageResult = await moveStage({
         environmentId: masterEnvironmentId,
         input: { taskId: task.id, stage },
@@ -276,8 +283,28 @@ export function BoardDetailDrawer({
       }
     }
     setFormDirty(false);
+    if (overrideAcceptance === undefined) {
+      setEditing(false);
+      toastManager.add({ type: "success", title: t("Saved") });
+    }
     setSaving(false);
-    toastManager.add({ type: "success", title: t("Saved") });
+  };
+
+  const handleCancelEdit = () => {
+    if (task !== null) {
+      setTitle(task.title);
+      setDescription(task.description);
+      setStage(normalizeEditableStage(task.stage));
+      setPriority(task.priority);
+      setProjectKey(task.projectKey ?? NONE_OPTION);
+      setPreferredEnvId(task.preferredEnvironmentId ?? NONE_OPTION);
+      setRawInput(task.rawInput);
+      setConfirmedScope(task.confirmedScope);
+      setConstraints(task.constraints);
+      setAcceptance(task.acceptance);
+    }
+    setFormDirty(false);
+    setEditing(false);
   };
 
   const handleToggleAcceptance = (itemId: string, done: boolean) => {
@@ -314,6 +341,42 @@ export function BoardDetailDrawer({
         manualNeedsYou: nextFlag,
         reason: nextFlag ? manualReasonDraft.trim() || null : null,
       },
+    });
+    if (result._tag === "Success") {
+      setManualFlagOpen(false);
+    } else {
+      toastCommandFailure(result);
+    }
+  };
+
+  const handleConfirmDone = async () => {
+    if (!task || masterEnvironmentId === null || !canOperate) return;
+    const result = await moveStage({
+      environmentId: masterEnvironmentId,
+      input: { taskId: task.id, stage: "done" },
+    });
+    if (result._tag === "Success") {
+      toastManager.add({ type: "success", title: t("Marked as done") });
+    } else {
+      toastCommandFailure(result);
+    }
+  };
+
+  const handleReturnToDoing = async () => {
+    if (!task || masterEnvironmentId === null || !canOperate) return;
+    if (task.manualNeedsYou) {
+      const clearResult = await setManualNeedsYou({
+        environmentId: masterEnvironmentId,
+        input: { taskId: task.id, manualNeedsYou: false },
+      });
+      if (clearResult._tag !== "Success") {
+        toastCommandFailure(clearResult);
+        return;
+      }
+    }
+    const result = await moveStage({
+      environmentId: masterEnvironmentId,
+      input: { taskId: task.id, stage: "doing" },
     });
     if (result._tag !== "Success") {
       toastCommandFailure(result);
@@ -367,7 +430,7 @@ export function BoardDetailDrawer({
         description: card.description,
         projectKey: card.projectKey,
         projectLabel: card.projectLabel,
-        stage: "doing",
+        stage: card.lane === "done" ? "done" : "doing",
       },
     });
     if (result._tag === "Success") {
@@ -389,10 +452,34 @@ export function BoardDetailDrawer({
     }
   };
 
+  const handleStartChat = async (override?: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  }) => {
+    if (!task || masterEnvironmentId === null || openingChat) return;
+    setOpeningChat(true);
+    const outcome = await openTaskChat({
+      task,
+      masterEnvironmentId,
+      ...(override ? { override } : {}),
+    });
+    setOpeningChat(false);
+    if (outcome.opened) {
+      setChatPickerOpen(false);
+      onClose();
+      return;
+    }
+    if (outcome.reason === "missing_project") {
+      setChatPickerOpen(true);
+      return;
+    }
+    toastManager.add({ type: "error", title: t("Could not open draft chat") });
+  };
+
   const handleSendToMasterBot = async () => {
     if (!task || masterEnvironmentId === null || !canOperate) return;
     const specLines = [
-      `请帮我推进看板任务 ${task.code}「${task.title}」。`,
+      `请帮我协调看板任务 ${task.code}「${task.title}」。`,
       task.description ? `摘要：${task.description}` : "",
       task.rawInput ? `原话：${task.rawInput}` : "",
       task.confirmedScope ? `已确认：${task.confirmedScope}` : "",
@@ -400,7 +487,7 @@ export function BoardDetailDrawer({
       task.acceptance.length > 0
         ? `验收标准：\n${task.acceptance.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`).join("\n")}`
         : "",
-      `任务 ID：${task.id}。请不要直接改业务代码，按需先确认细节或直接派发到合适主机的独立线程并关联回此任务。`,
+      `任务 ID：${task.id}。`,
     ].filter(Boolean);
 
     const result = await newBotTopic({
@@ -419,111 +506,12 @@ export function BoardDetailDrawer({
     }
   };
 
-  const handleDirectDispatch = async () => {
-    if (!task || masterEnvironmentId === null || !canOperate || dispatching) return;
-    if (dispatchEnvId === NONE_OPTION || dispatchProjectId === NONE_OPTION) return;
-    const targetEnvId = dispatchEnvId as EnvironmentId;
-    const targetProject = projectsOnDispatchHost.find((p) => p.id === dispatchProjectId);
-    if (!targetProject) return;
-
-    const hostProviders = providersByEnv.get(targetEnvId) ?? [];
-    const availableProvider =
-      hostProviders.find((p) => p.enabled && p.installed && p.models.length > 0) ??
-      hostProviders.find((p) => p.models.length > 0);
-    const defaultModel =
-      targetProject.defaultModelSelection ??
-      (availableProvider
-        ? { instanceId: availableProvider.instanceId, model: availableProvider.models[0]!.slug }
-        : null);
-    if (!defaultModel) {
-      toastManager.add({ type: "error", title: t("No available model on this host.") });
-      return;
-    }
-
-    const selectedProvider =
-      hostProviders.find((p) => p.instanceId === defaultModel.instanceId) ?? availableProvider;
-    const targetSettings =
-      appAtomRegistry.get(serverEnvironment.settingsValueAtom(targetEnvId)) ??
-      DEFAULT_SERVER_SETTINGS;
-    const { modes: compatibleModes, mode: compatibleMode } = resolveCompatibleRuntimeMode(
-      targetSettings.defaultRuntimeMode,
-      selectedProvider?.supportedRuntimeModes,
-    );
-    const targetManagedPolicy = serverConfigs.get(targetEnvId)?.managedPolicy;
-    const runtimeMode =
-      clampManagedRuntimeMode(targetManagedPolicy, compatibleMode, compatibleModes) ??
-      "approval-required";
-
-    setDispatching(true);
-    const promptBody =
-      dispatchPrompt.trim() ||
-      [
-        `任务 ${task.code}：${task.title}`,
-        task.confirmedScope || task.description || task.rawInput,
-        task.constraints ? `约束：${task.constraints}` : "",
-        task.acceptance.length > 0
-          ? `验收标准：\n${task.acceptance.map((item) => `- ${item.text}`).join("\n")}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-
-    const launchResult = await launchThread({
-      environmentId: targetEnvId,
-      input: {
-        commandId: CommandId.make(nextClientId("cmd:board-dispatch")),
-        creationSource: "web",
-        projectId: targetProject.id,
-        title: truncateText(`${task.code} ${task.title}`, MAX_BOT_TOPIC_TITLE_LEN),
-        modelSelection: defaultModel,
-        runtimeMode,
-        interactionMode: "default",
-        workspaceStrategy: { type: "root" },
-        initialMessage: {
-          messageId: MessageId.make(nextClientId("msg:board-dispatch")),
-          text: promptBody,
-          attachments: [],
-        },
-      },
-    });
-    if (launchResult._tag === "Success") {
-      const linkResult = await linkThread({
-        environmentId: masterEnvironmentId,
-        input: {
-          taskId: task.id,
-          environmentId: targetEnvId,
-          threadId: launchResult.value.threadId,
-          role: task.links.length === 0 ? "primary" : "subtask",
-        },
-      });
-      if (linkResult._tag !== "Success") {
-        toastCommandFailure(linkResult);
-        setDispatching(false);
-        return;
-      }
-      if (task.stage !== "doing") {
-        const stageResult = await moveStage({
-          environmentId: masterEnvironmentId,
-          input: { taskId: task.id, stage: "doing" },
-        });
-        if (stageResult._tag !== "Success") {
-          toastCommandFailure(stageResult);
-        }
-      }
-      setDispatchOpen(false);
-      toastManager.add({ type: "success", title: t("Task dispatched") });
-    } else {
-      toastCommandFailure(launchResult);
-    }
-    setDispatching(false);
-  };
-
   const stageLabel =
-    stage === "idea"
-      ? t("Idea", undefined, "board")
-      : stage === "todo"
-        ? t("To do", undefined, "board")
-        : t("Doing", undefined, "board");
+    stage === "todo"
+      ? t("To do", undefined, "board")
+      : stage === "doing"
+        ? t("Doing", undefined, "board")
+        : t("Done", undefined, "board");
   const priorityLabel =
     priority === "high" ? t("High") : priority === "low" ? t("Low") : t("Medium");
   const knownProject =
@@ -545,46 +533,173 @@ export function BoardDetailDrawer({
     preferredEnvId === NONE_OPTION
       ? t("All hosts")
       : (environments.find((env) => env.environmentId === preferredEnvId)?.label ?? t("All hosts"));
-  const dispatchEnvLabel =
-    dispatchEnvId === NONE_OPTION
+  const pickerEnvLabel =
+    chatPickerEnvId === NONE_OPTION
       ? t("Select a host")
-      : (environments.find((env) => env.environmentId === dispatchEnvId)?.label ??
+      : (environments.find((env) => env.environmentId === chatPickerEnvId)?.label ??
         t("Select a host"));
-  const dispatchProjectLabel =
-    dispatchProjectId === NONE_OPTION
+  const pickerProjectLabel =
+    chatPickerProjectId === NONE_OPTION
       ? t("Select a project")
-      : (projectsOnDispatchHost.find((project) => project.id === dispatchProjectId)?.title ??
+      : (projectsOnPickedHost.find((project) => project.id === chatPickerProjectId)?.title ??
         t("Select a project"));
+
+  const isFormalAwaitingConfirmation =
+    task !== null &&
+    card?.lane === "review" &&
+    !task.manualNeedsYou &&
+    pendingActionThreads.length === 0;
+  const isUnseenOrdinaryReview =
+    card?.kind === "ordinary" &&
+    card.lane === "review" &&
+    (card.runStatus === "unseen_done" || card.runStatus === "unseen_failed");
+
+  const hasReadableDetails =
+    task !== null &&
+    (task.description.trim().length > 0 ||
+      task.confirmedScope.trim().length > 0 ||
+      (task.rawInput.trim().length > 0 &&
+        task.rawInput.trim() !== task.title.trim() &&
+        task.rawInput.trim() !== task.description.trim()) ||
+      task.constraints.trim().length > 0);
 
   return (
     <Sheet open={card !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <SheetPopup side="right" className="max-w-xl">
+      <SheetPopup side="right" className="max-w-2xl">
         {card !== null ? (
           <>
             <SheetHeader>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-mono">
-                  {card.kind === "task" ? card.code : t("Ordinary thread")}
-                </span>
-                {card.projectLabel ? (
-                  <>
-                    <span aria-hidden>·</span>
-                    <span>{card.projectLabel}</span>
-                  </>
-                ) : null}
-                {card.hostShortLabels.length > 0 ? (
-                  <>
-                    <span aria-hidden>·</span>
-                    <span className="font-mono">{card.hostShortLabels.join(", ")}</span>
-                  </>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="font-mono">
+                    {card.kind === "task" ? card.code : t("Ordinary thread")}
+                  </span>
+                  {card.projectLabel ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{card.projectLabel}</span>
+                    </>
+                  ) : null}
+                  {card.hostShortLabels.length > 0 ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="font-mono">{card.hostShortLabels.join(", ")}</span>
+                    </>
+                  ) : null}
+                  {task !== null ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{stageLabel}</span>
+                      <span aria-hidden>·</span>
+                      <span>{priorityLabel}</span>
+                    </>
+                  ) : null}
+                </div>
+
+                {task !== null && canOperate ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <SharedTooltipTrigger
+                      render={
+                        <Button
+                          size="xs"
+                          disabled={openingChat}
+                          onClick={() => void handleStartChat()}
+                        />
+                      }
+                      label={t(
+                        "Open a draft chat in the project with this task attached. Nothing is sent automatically.",
+                      )}
+                    >
+                      <MessageSquarePlusIcon className="size-3.5" />
+                      {t("Start chat")}
+                    </SharedTooltipTrigger>
+                    <Button
+                      size="xs"
+                      variant={editing ? "secondary" : "outline"}
+                      onClick={() => (editing ? handleCancelEdit() : setEditing(true))}
+                    >
+                      <PencilIcon className="size-3" />
+                      {editing ? t("Cancel") : t("Edit")}
+                    </Button>
+                  </div>
                 ) : null}
               </div>
-              <SheetTitle>{card.title}</SheetTitle>
-              {card.description ? <SheetDescription>{card.description}</SheetDescription> : null}
+
+              <SheetTitle className="mt-1">{card.title}</SheetTitle>
+              {card.kind === "ordinary" && card.description ? (
+                <SheetDescription>{card.description}</SheetDescription>
+              ) : null}
             </SheetHeader>
 
             <div data-slot="sheet-panel" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
               <div className="flex flex-col gap-5 pb-4">
+                {/* Inline project/host picker when Start chat needs a project */}
+                {task !== null && chatPickerOpen ? (
+                  <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card/80 p-3">
+                    <span className="text-xs font-medium text-foreground">
+                      {t("Pick host and project to start chat")}
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select
+                        value={chatPickerEnvId}
+                        onValueChange={(value) => {
+                          setChatPickerEnvId(value ?? NONE_OPTION);
+                          setChatPickerProjectId(NONE_OPTION);
+                        }}
+                      >
+                        <SelectTrigger size="compact">
+                          <SelectValue>{pickerEnvLabel}</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          {environments.map((env) => (
+                            <SelectItem key={env.environmentId} value={env.environmentId}>
+                              {env.label}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+
+                      <Select
+                        value={chatPickerProjectId}
+                        onValueChange={(value) => setChatPickerProjectId(value ?? NONE_OPTION)}
+                      >
+                        <SelectTrigger size="compact">
+                          <SelectValue>{pickerProjectLabel}</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          {projectsOnPickedHost.map((project) => (
+                            <SelectItem key={project.id} value={project.id}>
+                              {project.title}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    </div>
+                    <div className="flex justify-end gap-1.5">
+                      <Button size="xs" variant="ghost" onClick={() => setChatPickerOpen(false)}>
+                        {t("Cancel")}
+                      </Button>
+                      <Button
+                        size="xs"
+                        disabled={
+                          openingChat ||
+                          chatPickerEnvId === NONE_OPTION ||
+                          chatPickerProjectId === NONE_OPTION
+                        }
+                        onClick={() =>
+                          void handleStartChat({
+                            environmentId: chatPickerEnvId as EnvironmentId,
+                            projectId: chatPickerProjectId as ProjectId,
+                          })
+                        }
+                      >
+                        <MessageSquarePlusIcon className="size-3.5" />
+                        {t("Open draft chat")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
                 {/* Inline live approvals / questions / subagent waits */}
                 {pendingActionThreads.map((entry) => (
                   <BoardInlinePendingActions
@@ -598,7 +713,7 @@ export function BoardDetailDrawer({
                   />
                 ))}
 
-                {/* Manual Needs You notice */}
+                {/* Manual Needs Review notice */}
                 {task?.manualNeedsYou ? (
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2.5 text-xs">
                     <div className="flex min-w-0 flex-col gap-0.5">
@@ -610,14 +725,43 @@ export function BoardDetailDrawer({
                       ) : null}
                     </div>
                     {canOperate ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => void handleToggleManualNeedsYou()}
+                        >
+                          {t("Back to Doing")}
+                        </Button>
+                        <Button size="xs" onClick={() => void handleConfirmDone()}>
+                          <CheckCheckIcon className="size-3.5" />
+                          {t("Confirm done")}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Formal task awaiting human confirmation */}
+                {isFormalAwaitingConfirmation && canOperate ? (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-success/30 bg-success/5 px-3 py-2.5 text-xs">
+                    <span className="font-medium text-foreground">
+                      {t("Awaiting confirmation")}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={() => void handleToggleManualNeedsYou()}
+                        onClick={() => void handleReturnToDoing()}
                       >
-                        {t("Clear Needs You")}
+                        <RotateCcwIcon className="size-3" />
+                        {t("Back to Doing")}
                       </Button>
-                    ) : null}
+                      <Button size="xs" onClick={() => void handleConfirmDone()}>
+                        <CheckCheckIcon className="size-3.5" />
+                        {t("Confirm done")}
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
 
@@ -626,7 +770,6 @@ export function BoardDetailDrawer({
                   <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-3">
                     <Button
                       size="sm"
-                      variant="outline"
                       onClick={() =>
                         onJumpToThread(card.ordinaryThread!.environmentId, card.ordinaryThread!.id)
                       }
@@ -634,8 +777,25 @@ export function BoardDetailDrawer({
                       <ArrowUpRightIcon className="size-3.5" />
                       {t("Open thread")}
                     </Button>
+                    {isUnseenOrdinaryReview ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          onMarkThreadRead(card);
+                          onClose();
+                        }}
+                      >
+                        <EyeIcon className="size-3.5" />
+                        {t("Mark as read")}
+                      </Button>
+                    ) : null}
                     {canOperate ? (
-                      <Button size="sm" onClick={() => void handlePromoteOrdinary()}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handlePromoteOrdinary()}
+                      >
                         <PlusIcon className="size-3.5" />
                         {t("Promote to task")}
                       </Button>
@@ -643,253 +803,215 @@ export function BoardDetailDrawer({
                   </div>
                 ) : null}
 
-                {/* Formal task editing & 4-section spec */}
+                {/* Formal task: Read Mode vs Edit Mode */}
                 {task !== null ? (
                   <>
-                    <div className="flex flex-col gap-3">
-                      <Input
-                        value={title}
-                        disabled={!canOperate}
-                        aria-label={t("Title")}
-                        onChange={(event) => {
-                          setTitle(event.target.value);
-                          setFormDirty(true);
-                        }}
-                      />
-                      <Textarea
-                        rows={2}
-                        value={description}
-                        disabled={!canOperate}
-                        placeholder={t("Summary")}
-                        onChange={(event) => {
-                          setDescription(event.target.value);
-                          setFormDirty(true);
-                        }}
-                      />
+                    {/* Origin source thread link */}
+                    {task.sourceEnvironmentId && task.sourceThreadId ? (
+                      <div className="flex items-center justify-between rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs">
+                        <span className="text-muted-foreground">{t("From source chat")}</span>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() =>
+                            onJumpToThread(task.sourceEnvironmentId!, task.sourceThreadId!)
+                          }
+                        >
+                          {t("Open thread")}
+                          <ArrowUpRightIcon className="size-3.5" />
+                        </Button>
+                      </div>
+                    ) : null}
 
-                      <div className="grid grid-cols-2 gap-2.5">
+                    {editing ? (
+                      <div className="flex flex-col gap-3.5">
                         <div className="flex flex-col gap-1">
-                          <span className="text-2xs text-muted-foreground">{t("Stage")}</span>
-                          <Select
-                            value={stage}
+                          <label className="text-2xs font-medium text-muted-foreground">
+                            {t("Title")}
+                          </label>
+                          <Input
+                            value={title}
                             disabled={!canOperate}
-                            onValueChange={(value) => {
-                              if (value === "idea" || value === "todo" || value === "doing") {
-                                setStage(value);
-                                setFormDirty(true);
-                              }
-                            }}
-                          >
-                            <SelectTrigger size="compact">
-                              <SelectValue>{stageLabel}</SelectValue>
-                            </SelectTrigger>
-                            <SelectPopup>
-                              <SelectItem value="idea">{t("Idea", undefined, "board")}</SelectItem>
-                              <SelectItem value="todo">{t("To do", undefined, "board")}</SelectItem>
-                              <SelectItem value="doing">
-                                {t("Doing", undefined, "board")}
-                              </SelectItem>
-                            </SelectPopup>
-                          </Select>
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <span className="text-2xs text-muted-foreground">{t("Priority")}</span>
-                          <Select
-                            value={priority}
-                            disabled={!canOperate}
-                            onValueChange={(value) => {
-                              if (value === "low" || value === "medium" || value === "high") {
-                                setPriority(value);
-                                setFormDirty(true);
-                              }
-                            }}
-                          >
-                            <SelectTrigger size="compact">
-                              <SelectValue>{priorityLabel}</SelectValue>
-                            </SelectTrigger>
-                            <SelectPopup>
-                              <SelectItem value="high">{t("High")}</SelectItem>
-                              <SelectItem value="medium">{t("Medium")}</SelectItem>
-                              <SelectItem value="low">{t("Low")}</SelectItem>
-                            </SelectPopup>
-                          </Select>
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <span className="text-2xs text-muted-foreground">{t("Project")}</span>
-                          <Select
-                            value={projectKey}
-                            disabled={!canOperate}
-                            onValueChange={(value) => {
-                              setProjectKey(value ?? NONE_OPTION);
+                            onChange={(event) => {
+                              setTitle(event.target.value);
                               setFormDirty(true);
                             }}
-                          >
-                            <SelectTrigger size="compact">
-                              <SelectValue>{projectLabelText}</SelectValue>
-                            </SelectTrigger>
-                            <SelectPopup>
-                              <SelectItem value={NONE_OPTION}>{t("Unassigned")}</SelectItem>
-                              {preservedProjectOption !== null ? (
-                                <SelectItem value={preservedProjectOption.projectKey}>
-                                  {preservedProjectOption.label}
-                                </SelectItem>
-                              ) : null}
-                              {projects.map((project) => (
-                                <SelectItem key={project.projectKey} value={project.projectKey}>
-                                  {project.label}
-                                </SelectItem>
-                              ))}
-                            </SelectPopup>
-                          </Select>
+                          />
                         </div>
 
-                        <div className="flex flex-col gap-1">
-                          <span className="text-2xs text-muted-foreground">
-                            {t("Preferred host")}
-                          </span>
-                          <Select
-                            value={preferredEnvId}
-                            disabled={!canOperate}
-                            onValueChange={(value) => {
-                              setPreferredEnvId(value ?? NONE_OPTION);
-                              setFormDirty(true);
-                            }}
-                          >
-                            <SelectTrigger size="compact">
-                              <SelectValue>{preferredEnvLabel}</SelectValue>
-                            </SelectTrigger>
-                            <SelectPopup>
-                              <SelectItem value={NONE_OPTION}>{t("All hosts")}</SelectItem>
-                              {environments.map((env) => (
-                                <SelectItem key={env.environmentId} value={env.environmentId}>
-                                  {env.label}
-                                </SelectItem>
-                              ))}
-                            </SelectPopup>
-                          </Select>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 4-section spec */}
-                    <div className="flex flex-col gap-3 border-t border-border/60 pt-4">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-2xs font-medium text-muted-foreground">
-                          {t("Original words")}
-                        </label>
-                        <Textarea
-                          rows={2}
-                          value={rawInput}
-                          disabled={!canOperate}
-                          onChange={(event) => {
-                            setRawInput(event.target.value);
-                            setFormDirty(true);
-                          }}
-                        />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-2xs font-medium text-muted-foreground">
-                          {t("Confirmed scope")}
-                        </label>
-                        <Textarea
-                          rows={2}
-                          value={confirmedScope}
-                          disabled={!canOperate}
-                          onChange={(event) => {
-                            setConfirmedScope(event.target.value);
-                            setFormDirty(true);
-                          }}
-                        />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-2xs font-medium text-muted-foreground">
-                          {t("Constraints and open questions")}
-                        </label>
-                        <Textarea
-                          rows={2}
-                          value={constraints}
-                          disabled={!canOperate}
-                          onChange={(event) => {
-                            setConstraints(event.target.value);
-                            setFormDirty(true);
-                          }}
-                        />
-                      </div>
-
-                      {/* Acceptance checklist */}
-                      <div className="flex flex-col gap-2">
-                        <span className="text-2xs font-medium text-muted-foreground">
-                          {t("Acceptance criteria")}
-                        </span>
-                        <div className="flex flex-col gap-1.5">
-                          {acceptance.map((item) => (
-                            <div
-                              key={item.id}
-                              className="group/ac flex items-center justify-between gap-2 rounded-md border border-border/50 px-2.5 py-1.5"
-                            >
-                              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
-                                <Checkbox
-                                  checked={item.done}
-                                  disabled={!canOperate}
-                                  onCheckedChange={(checked) =>
-                                    handleToggleAcceptance(item.id, checked === true)
-                                  }
-                                />
-                                <span
-                                  className={
-                                    item.done
-                                      ? "text-muted-foreground line-through"
-                                      : "text-foreground"
-                                  }
-                                >
-                                  {item.text}
-                                </span>
-                              </label>
-                              {canOperate ? (
-                                <div className="opacity-0 transition-opacity group-hover/ac:opacity-100 focus-within:opacity-100">
-                                  <Button
-                                    aria-label={t("Delete")}
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    onClick={() => handleRemoveAcceptance(item.id)}
-                                  >
-                                    <XIcon className="size-3" />
-                                  </Button>
-                                </div>
-                              ) : null}
-                            </div>
-                          ))}
-                        </div>
-                        {canOperate ? (
-                          <div className="flex items-center gap-1.5">
-                            <Input
-                              size="sm"
-                              value={newAcceptanceText}
-                              placeholder={t("Add acceptance item")}
-                              onChange={(event) => setNewAcceptanceText(event.target.value)}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") {
-                                  event.preventDefault();
-                                  handleAddAcceptance();
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="flex flex-col gap-1">
+                            <span className="text-2xs text-muted-foreground">{t("Stage")}</span>
+                            <Select
+                              value={stage}
+                              disabled={!canOperate}
+                              onValueChange={(value) => {
+                                if (value === "todo" || value === "doing" || value === "done") {
+                                  setStage(value);
+                                  setFormDirty(true);
                                 }
                               }}
-                            />
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              disabled={newAcceptanceText.trim().length === 0}
-                              onClick={handleAddAcceptance}
                             >
-                              <PlusIcon className="size-3.5" />
-                            </Button>
+                              <SelectTrigger size="compact">
+                                <SelectValue>{stageLabel}</SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup>
+                                <SelectItem value="todo">
+                                  {t("To do", undefined, "board")}
+                                </SelectItem>
+                                <SelectItem value="doing">
+                                  {t("Doing", undefined, "board")}
+                                </SelectItem>
+                                <SelectItem value="done">
+                                  {t("Done", undefined, "board")}
+                                </SelectItem>
+                              </SelectPopup>
+                            </Select>
                           </div>
-                        ) : null}
-                      </div>
 
-                      {canOperate ? (
-                        <div className="flex justify-end">
+                          <div className="flex flex-col gap-1">
+                            <span className="text-2xs text-muted-foreground">{t("Priority")}</span>
+                            <Select
+                              value={priority}
+                              disabled={!canOperate}
+                              onValueChange={(value) => {
+                                if (value === "low" || value === "medium" || value === "high") {
+                                  setPriority(value);
+                                  setFormDirty(true);
+                                }
+                              }}
+                            >
+                              <SelectTrigger size="compact">
+                                <SelectValue>{priorityLabel}</SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup>
+                                <SelectItem value="high">{t("High")}</SelectItem>
+                                <SelectItem value="medium">{t("Medium")}</SelectItem>
+                                <SelectItem value="low">{t("Low")}</SelectItem>
+                              </SelectPopup>
+                            </Select>
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <span className="text-2xs text-muted-foreground">{t("Project")}</span>
+                            <Select
+                              value={projectKey}
+                              disabled={!canOperate}
+                              onValueChange={(value) => {
+                                setProjectKey(value ?? NONE_OPTION);
+                                setFormDirty(true);
+                              }}
+                            >
+                              <SelectTrigger size="compact">
+                                <SelectValue>{projectLabelText}</SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup>
+                                <SelectItem value={NONE_OPTION}>{t("Unassigned")}</SelectItem>
+                                {preservedProjectOption !== null ? (
+                                  <SelectItem value={preservedProjectOption.projectKey}>
+                                    {preservedProjectOption.label}
+                                  </SelectItem>
+                                ) : null}
+                                {projects.map((project) => (
+                                  <SelectItem key={project.projectKey} value={project.projectKey}>
+                                    {project.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectPopup>
+                            </Select>
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <span className="text-2xs text-muted-foreground">
+                              {t("Preferred host")}
+                            </span>
+                            <Select
+                              value={preferredEnvId}
+                              disabled={!canOperate}
+                              onValueChange={(value) => {
+                                setPreferredEnvId(value ?? NONE_OPTION);
+                                setFormDirty(true);
+                              }}
+                            >
+                              <SelectTrigger size="compact">
+                                <SelectValue>{preferredEnvLabel}</SelectValue>
+                              </SelectTrigger>
+                              <SelectPopup>
+                                <SelectItem value={NONE_OPTION}>{t("All hosts")}</SelectItem>
+                                {environments.map((env) => (
+                                  <SelectItem key={env.environmentId} value={env.environmentId}>
+                                    {env.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectPopup>
+                            </Select>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <label className="text-2xs font-medium text-muted-foreground">
+                            {t("Summary")}
+                          </label>
+                          <Textarea
+                            rows={4}
+                            value={description}
+                            disabled={!canOperate}
+                            onChange={(event) => {
+                              setDescription(event.target.value);
+                              setFormDirty(true);
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <label className="text-2xs font-medium text-muted-foreground">
+                            {t("Confirmed scope")}
+                          </label>
+                          <Textarea
+                            rows={4}
+                            value={confirmedScope}
+                            disabled={!canOperate}
+                            onChange={(event) => {
+                              setConfirmedScope(event.target.value);
+                              setFormDirty(true);
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <label className="text-2xs font-medium text-muted-foreground">
+                            {t("Original words")}
+                          </label>
+                          <Textarea
+                            rows={3}
+                            value={rawInput}
+                            disabled={!canOperate}
+                            onChange={(event) => {
+                              setRawInput(event.target.value);
+                              setFormDirty(true);
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <label className="text-2xs font-medium text-muted-foreground">
+                            {t("Constraints and open questions")}
+                          </label>
+                          <Textarea
+                            rows={3}
+                            value={constraints}
+                            disabled={!canOperate}
+                            onChange={(event) => {
+                              setConstraints(event.target.value);
+                              setFormDirty(true);
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex justify-end gap-2">
+                          <Button size="xs" variant="ghost" onClick={handleCancelEdit}>
+                            {t("Cancel")}
+                          </Button>
                           <Button
                             size="xs"
                             disabled={saving || title.trim().length === 0}
@@ -898,10 +1020,134 @@ export function BoardDetailDrawer({
                             {t("Save changes")}
                           </Button>
                         </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-4">
+                        {hasReadableDetails ? (
+                          <>
+                            {task.description.trim().length > 0 ? (
+                              <div className="flex flex-col gap-1.5">
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  {t("Summary")}
+                                </span>
+                                <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
+                                  <ChatMarkdown text={task.description} cwd={undefined} />
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {task.confirmedScope.trim().length > 0 ? (
+                              <div className="flex flex-col gap-1.5">
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  {t("Confirmed scope")}
+                                </span>
+                                <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
+                                  <ChatMarkdown text={task.confirmedScope} cwd={undefined} />
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {task.rawInput.trim().length > 0 &&
+                            task.rawInput.trim() !== task.title.trim() &&
+                            task.rawInput.trim() !== task.description.trim() ? (
+                              <div className="flex flex-col gap-1.5">
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  {t("Original words")}
+                                </span>
+                                <div className="rounded-lg border border-border/50 bg-muted/25 px-3.5 py-2.5 text-sm leading-relaxed">
+                                  <ChatMarkdown text={task.rawInput} cwd={undefined} />
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {task.constraints.trim().length > 0 ? (
+                              <div className="flex flex-col gap-1.5">
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  {t("Constraints and open questions")}
+                                </span>
+                                <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
+                                  <ChatMarkdown text={task.constraints} cwd={undefined} />
+                                </div>
+                              </div>
+                            ) : null}
+                          </>
+                        ) : (
+                          <p className="text-xs text-muted-foreground/75">{t("No details yet")}</p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Acceptance checklist (always interactive) */}
+                    <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
+                      <span className="text-2xs font-medium text-muted-foreground">
+                        {t("Acceptance criteria")}
+                      </span>
+                      <div className="flex flex-col gap-1.5">
+                        {acceptance.map((item) => (
+                          <div
+                            key={item.id}
+                            className="group/ac flex items-center justify-between gap-2 rounded-md border border-border/50 px-2.5 py-1.5"
+                          >
+                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
+                              <Checkbox
+                                checked={item.done}
+                                disabled={!canOperate}
+                                onCheckedChange={(checked) =>
+                                  handleToggleAcceptance(item.id, checked === true)
+                                }
+                              />
+                              <span
+                                className={
+                                  item.done
+                                    ? "text-muted-foreground line-through"
+                                    : "text-foreground"
+                                }
+                              >
+                                {item.text}
+                              </span>
+                            </label>
+                            {canOperate ? (
+                              <div className="opacity-0 transition-opacity group-hover/ac:opacity-100 focus-within:opacity-100">
+                                <Button
+                                  aria-label={t("Delete")}
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  onClick={() => handleRemoveAcceptance(item.id)}
+                                >
+                                  <XIcon className="size-3" />
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                      {canOperate ? (
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            size="sm"
+                            value={newAcceptanceText}
+                            placeholder={t("Add acceptance item")}
+                            onChange={(event) => setNewAcceptanceText(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                handleAddAcceptance();
+                              }
+                            }}
+                          />
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={newAcceptanceText.trim().length === 0}
+                            onClick={handleAddAcceptance}
+                          >
+                            <PlusIcon className="size-3.5" />
+                          </Button>
+                        </div>
                       ) : null}
                     </div>
 
-                    {/* Linked cross-environment threads & dispatch */}
+                    {/* Linked cross-environment threads */}
                     <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-2xs font-medium text-muted-foreground">
@@ -920,82 +1166,14 @@ export function BoardDetailDrawer({
                             <Button
                               size="xs"
                               variant="outline"
-                              onClick={() => setDispatchOpen((prev) => !prev)}
+                              onClick={() => setChatPickerOpen((prev) => !prev)}
                             >
-                              <PlayIcon className="size-3" />
-                              {t("Dispatch to host")}
+                              <MessageSquarePlusIcon className="size-3.5" />
+                              {t("Start chat")}
                             </Button>
                           </div>
                         ) : null}
                       </div>
-
-                      {dispatchOpen && canOperate ? (
-                        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card/60 p-3">
-                          <div className="grid grid-cols-2 gap-2">
-                            <Select
-                              value={dispatchEnvId}
-                              onValueChange={(value) => {
-                                setDispatchEnvId(value ?? NONE_OPTION);
-                                setDispatchProjectId(NONE_OPTION);
-                              }}
-                            >
-                              <SelectTrigger size="compact">
-                                <SelectValue>{dispatchEnvLabel}</SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup>
-                                {environments.map((env) => (
-                                  <SelectItem key={env.environmentId} value={env.environmentId}>
-                                    {env.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectPopup>
-                            </Select>
-
-                            <Select
-                              value={dispatchProjectId}
-                              onValueChange={(value) => setDispatchProjectId(value ?? NONE_OPTION)}
-                            >
-                              <SelectTrigger size="compact">
-                                <SelectValue>{dispatchProjectLabel}</SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup>
-                                {projectsOnDispatchHost.map((project) => (
-                                  <SelectItem key={project.id} value={project.id}>
-                                    {project.title}
-                                  </SelectItem>
-                                ))}
-                              </SelectPopup>
-                            </Select>
-                          </div>
-
-                          <Textarea
-                            rows={2}
-                            value={dispatchPrompt}
-                            placeholder={t("Initial prompt for worker thread")}
-                            onChange={(event) => setDispatchPrompt(event.target.value)}
-                          />
-                          <div className="flex justify-end gap-1.5">
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => setDispatchOpen(false)}
-                            >
-                              {t("Cancel")}
-                            </Button>
-                            <Button
-                              size="xs"
-                              disabled={
-                                dispatching ||
-                                dispatchEnvId === NONE_OPTION ||
-                                dispatchProjectId === NONE_OPTION
-                              }
-                              onClick={() => void handleDirectDispatch()}
-                            >
-                              {t("Launch thread on host")}
-                            </Button>
-                          </div>
-                        </div>
-                      ) : null}
 
                       {card.linkedThreads.length === 0 ? (
                         <p className="text-xs text-muted-foreground/75">
@@ -1072,23 +1250,40 @@ export function BoardDetailDrawer({
                       )}
                     </div>
 
-                    {/* Manual Needs You toggle input */}
-                    {canOperate && !task.manualNeedsYou ? (
-                      <div className="flex items-center gap-1.5 border-t border-border/60 pt-4">
-                        <Input
-                          size="sm"
-                          value={manualReasonDraft}
-                          placeholder={t("Reason (optional)")}
-                          onChange={(event) => setManualReasonDraft(event.target.value)}
-                        />
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => void handleToggleManualNeedsYou()}
-                        >
-                          <FlagIcon className="size-3" />
-                          {t("Flag as Needs You")}
-                        </Button>
+                    {/* Optional manual review flag */}
+                    {canOperate && !task.manualNeedsYou && task.stage !== "done" ? (
+                      <div className="border-t border-border/60 pt-4">
+                        {manualFlagOpen ? (
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              size="sm"
+                              value={manualReasonDraft}
+                              placeholder={t("Reason (optional)")}
+                              onChange={(event) => setManualReasonDraft(event.target.value)}
+                            />
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              onClick={() => void handleToggleManualNeedsYou()}
+                            >
+                              <FlagIcon className="size-3" />
+                              {t("Flag for review")}
+                            </Button>
+                            <Button
+                              size="icon-xs"
+                              variant="ghost"
+                              aria-label={t("Cancel")}
+                              onClick={() => setManualFlagOpen(false)}
+                            >
+                              <XIcon className="size-3.5" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button size="xs" variant="ghost" onClick={() => setManualFlagOpen(true)}>
+                            <FlagIcon className="size-3 text-muted-foreground" />
+                            {t("Flag for review")}
+                          </Button>
+                        )}
                       </div>
                     ) : null}
                   </>
@@ -1106,10 +1301,18 @@ export function BoardDetailDrawer({
                     <Trash2Icon className="size-3.5 text-muted-foreground" />
                     {t("Delete task")}
                   </Button>
-                  <Button size="xs" variant="outline" onClick={() => void handleArchive()}>
-                    <ArchiveIcon className="size-3.5" />
-                    {t("Mark as done")}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    {normalizeEditableStage(task.stage) !== "done" ? (
+                      <Button size="xs" variant="outline" onClick={() => void handleConfirmDone()}>
+                        <CheckCheckIcon className="size-3.5" />
+                        {t("Confirm done")}
+                      </Button>
+                    ) : null}
+                    <Button size="xs" variant="outline" onClick={() => void handleArchive()}>
+                      <ArchiveIcon className="size-3.5" />
+                      {t("Archive")}
+                    </Button>
+                  </div>
                 </div>
               </div>
             ) : null}

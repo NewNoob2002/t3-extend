@@ -43,6 +43,10 @@ const make = Effect.gen(function* () {
           ...(input.manualNeedsYouReason === undefined
             ? {}
             : { manualNeedsYouReason: input.manualNeedsYouReason }),
+          ...(input.sourceEnvironmentId === undefined
+            ? {}
+            : { sourceEnvironmentId: input.sourceEnvironmentId }),
+          ...(input.sourceThreadId === undefined ? {} : { sourceThreadId: input.sourceThreadId }),
         });
         return { task };
       }),

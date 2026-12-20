@@ -1,4 +1,5 @@
 import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
+import { ForkBoardDraftCardBanner } from "../fork/board/ForkBoardDraftCardBanner"; // fork: board draft card link
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -4426,6 +4427,10 @@ export default function ChatView(props: ChatViewProps) {
                                   ) : null
                                 }
                               />
+                            ) : null}
+                            {composerMounted ? (
+                              // fork: board draft card link
+                              <ForkBoardDraftCardBanner draftId={draftId} />
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer

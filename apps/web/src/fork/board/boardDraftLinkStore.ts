@@ -1,0 +1,250 @@
+// fork: attaches a project board task card to a native draft chat (never auto-sends; links & moves to Doing on send).
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  FORK_BOT_PROJECT_ID_PREFIX,
+  type EnvironmentId,
+  type ForkBoardAcceptanceItem,
+  type ForkBoardStage,
+  type ForkBoardTask,
+  type ProjectId,
+  type ScopedProjectRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { create } from "zustand";
+
+import type { DraftId } from "../../composerDraftStore";
+import { toastManager } from "../../components/ui/toast";
+import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { useClientSettings } from "../../hooks/useSettings";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useProjects } from "../../state/entities";
+import { openNewThreadAsPicked } from "../chatTabsNewThread";
+import { forkBoardCommands, useBoardEnvironments } from "./boardStore";
+
+export interface AttachedBoardTaskDraft {
+  readonly draftId: DraftId;
+  readonly masterEnvironmentId: EnvironmentId;
+  readonly taskId: string;
+  readonly code: string;
+  readonly title: string;
+  readonly description: string;
+  readonly rawInput: string;
+  readonly confirmedScope: string;
+  readonly constraints: string;
+  readonly acceptance: ReadonlyArray<ForkBoardAcceptanceItem>;
+  readonly stage: ForkBoardStage;
+  readonly existingLinksCount: number;
+  readonly projectLabel: string | null;
+}
+
+interface BoardDraftLinkStoreState {
+  readonly attachedByDraftId: Readonly<Record<string, AttachedBoardTaskDraft>>;
+  readonly attachTask: (attached: AttachedBoardTaskDraft) => void;
+  readonly detachTask: (draftId: DraftId) => void;
+}
+
+export const useBoardDraftLinkStore = create<BoardDraftLinkStoreState>()((set) => ({
+  attachedByDraftId: {},
+  attachTask: (attached) =>
+    set((state) => ({
+      attachedByDraftId: {
+        ...state.attachedByDraftId,
+        [attached.draftId]: attached,
+      },
+    })),
+  detachTask: (draftId) =>
+    set((state) => {
+      if (!(draftId in state.attachedByDraftId)) return state;
+      const next = { ...state.attachedByDraftId };
+      delete next[draftId];
+      return { attachedByDraftId: next };
+    }),
+}));
+
+export function getAttachedBoardTask(draftId: DraftId | null): AttachedBoardTaskDraft | null {
+  if (draftId === null) return null;
+  return useBoardDraftLinkStore.getState().attachedByDraftId[draftId] ?? null;
+}
+
+export function buildBoardTaskBriefMarkdown(
+  task: Pick<
+    AttachedBoardTaskDraft,
+    "code" | "title" | "description" | "rawInput" | "confirmedScope" | "constraints" | "acceptance"
+  >,
+): string {
+  const sections: Array<string> = [`### ${task.code} · ${task.title}`];
+  const summary = task.description.trim();
+  if (summary.length > 0) {
+    sections.push(summary);
+  }
+  const confirmed = task.confirmedScope.trim();
+  if (confirmed.length > 0) {
+    sections.push(`**已确认范围**\n${confirmed}`);
+  }
+  const raw = task.rawInput.trim();
+  if (raw.length > 0 && raw !== summary && raw !== task.title.trim()) {
+    sections.push(`**原始想法**\n${raw}`);
+  }
+  const constraints = task.constraints.trim();
+  if (constraints.length > 0) {
+    sections.push(`**约束与待定**\n${constraints}`);
+  }
+  if (task.acceptance.length > 0) {
+    sections.push(
+      `**验收标准**\n${task.acceptance.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`).join("\n")}`,
+    );
+  }
+  return sections.join("\n\n");
+}
+
+export function formatAttachedBoardTaskMessage(
+  attached: AttachedBoardTaskDraft,
+  userMessageText: string,
+): string {
+  const brief = buildBoardTaskBriefMarkdown(attached);
+  const trimmedUser = userMessageText.trim();
+  if (trimmedUser.length === 0) {
+    return `${brief}\n\n请基于以上任务卡内容协助推进。`;
+  }
+  return `${trimmedUser}\n\n---\n${brief}`;
+}
+
+export async function linkAttachedBoardTaskOnSend(input: {
+  readonly attached: AttachedBoardTaskDraft;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}): Promise<void> {
+  useBoardDraftLinkStore.getState().detachTask(input.attached.draftId);
+  const linkResult = await runAtomCommand(
+    appAtomRegistry,
+    forkBoardCommands.linkThread,
+    {
+      environmentId: input.attached.masterEnvironmentId,
+      input: {
+        taskId: input.attached.taskId,
+        environmentId: input.environmentId,
+        threadId: input.threadId,
+        role: input.attached.existingLinksCount === 0 ? "primary" : "subtask",
+      },
+    },
+    { label: "fork-board:link-on-draft-send", reportFailure: false },
+  );
+  if (linkResult._tag !== "Success") {
+    if (!isAtomCommandInterrupted(linkResult)) {
+      const failure = squashAtomCommandFailure(linkResult);
+      toastManager.add({
+        type: "warning",
+        title: failure instanceof Error ? failure.message : String(failure),
+      });
+    }
+    return;
+  }
+  if (input.attached.stage === "todo" || input.attached.stage === "idea") {
+    const stageResult = await runAtomCommand(
+      appAtomRegistry,
+      forkBoardCommands.moveStage,
+      {
+        environmentId: input.attached.masterEnvironmentId,
+        input: { taskId: input.attached.taskId, stage: "doing" },
+      },
+      { label: "fork-board:move-doing-on-draft-send", reportFailure: false },
+    );
+    if (stageResult._tag !== "Success" && !isAtomCommandInterrupted(stageResult)) {
+      const failure = squashAtomCommandFailure(stageResult);
+      toastManager.add({
+        type: "warning",
+        title: failure instanceof Error ? failure.message : String(failure),
+      });
+    }
+  }
+}
+
+export type OpenBoardTaskChatOutcome =
+  | { readonly opened: true; readonly draftId: DraftId }
+  | { readonly opened: false; readonly reason: "missing_project" | "failed" };
+
+export function useOpenBoardTaskChat() {
+  const openNewThread = useNewThreadHandler();
+  const rawProjects = useProjects();
+  const environments = useBoardEnvironments();
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+
+  const resolveProjectRefForTask = (
+    task: Pick<ForkBoardTask, "projectKey" | "preferredEnvironmentId">,
+    masterEnvironmentId: EnvironmentId | null,
+    override?: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
+  ): ScopedProjectRef | null => {
+    if (override) {
+      return scopeProjectRef(override.environmentId, override.projectId);
+    }
+    if (!task.projectKey) return null;
+    const connectedIds = new Set(
+      environments.filter((env) => env.connected).map((env) => env.environmentId),
+    );
+    const candidates = rawProjects.filter((project) => {
+      if (project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) return false;
+      const logicalKey = deriveLogicalProjectKeyFromSettings(project, groupingSettings);
+      return logicalKey === task.projectKey || project.id === task.projectKey;
+    });
+    if (candidates.length === 0) return null;
+    const score = (project: (typeof candidates)[number]): number => {
+      const isConnected = connectedIds.has(project.environmentId) ? 10 : 0;
+      const matchesPreferred =
+        task.preferredEnvironmentId !== null &&
+        project.environmentId === task.preferredEnvironmentId
+          ? 5
+          : 0;
+      const matchesMaster =
+        masterEnvironmentId !== null && project.environmentId === masterEnvironmentId ? 2 : 0;
+      return isConnected + matchesPreferred + matchesMaster;
+    };
+    const best = candidates.toSorted((left, right) => score(right) - score(left))[0];
+    return best ? scopeProjectRef(best.environmentId, best.id) : null;
+  };
+
+  const openTaskChat = async (input: {
+    readonly task: ForkBoardTask;
+    readonly masterEnvironmentId: EnvironmentId;
+    readonly override?: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId };
+  }): Promise<OpenBoardTaskChatOutcome> => {
+    const projectRef = resolveProjectRefForTask(
+      input.task,
+      input.masterEnvironmentId,
+      input.override,
+    );
+    if (projectRef === null) {
+      return { opened: false, reason: "missing_project" };
+    }
+    const opened = await openNewThreadAsPicked(() => openNewThread(projectRef));
+    if (opened === null) {
+      return { opened: false, reason: "failed" };
+    }
+    useBoardDraftLinkStore.getState().attachTask({
+      draftId: opened.draftId,
+      masterEnvironmentId: input.masterEnvironmentId,
+      taskId: input.task.id,
+      code: input.task.code,
+      title: input.task.title,
+      description: input.task.description,
+      rawInput: input.task.rawInput,
+      confirmedScope: input.task.confirmedScope,
+      constraints: input.task.constraints,
+      acceptance: input.task.acceptance,
+      stage: input.task.stage,
+      existingLinksCount: input.task.links.length,
+      projectLabel: input.task.projectLabel,
+    });
+    return { opened: true, draftId: opened.draftId };
+  };
+
+  return { openTaskChat, resolveProjectRefForTask };
+}

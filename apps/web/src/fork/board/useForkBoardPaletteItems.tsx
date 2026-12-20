@@ -45,7 +45,7 @@ export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
             icon: <PlusIcon className={ITEM_ICON_CLASS} />,
             run: async () => {
               await navigate({ to: "/board" });
-              useBoardUiStore.getState().openCreateDialog("idea");
+              useBoardUiStore.getState().openCreateDialog("todo");
             },
           },
         ]

@@ -1,14 +1,20 @@
-// fork: four-swimlane cross-environment project board page (Linear-style, icon-first, zero clutter).
+// fork: four-swimlane cross-environment project board page (To do / Doing / Needs review / Done, Done time window, draft-chat card link).
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type {
   BoardCard,
+  BoardDoneWindow,
   BoardLaneId,
-  BoardOrdinaryThreadMode,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ForkBoardActiveStage, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ForkBoardActiveStage,
+  ForkBoardTask,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveIcon, BotIcon, LayoutGridIcon, PlusIcon, Rows3Icon } from "lucide-react";
 
@@ -27,15 +33,18 @@ import { SidebarInset } from "../../components/ui/sidebar";
 import { toastManager } from "../../components/ui/toast";
 import { isElectron } from "../../env";
 import { useT } from "../../hooks/useT";
+import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { useUiStateStore } from "../../uiStateStore";
 import { BoardDetailDrawer } from "./BoardDetailDrawer";
 import { BoardArchiveSheet, BoardCreateTaskDialog } from "./BoardDialogs";
 import { BoardLane } from "./BoardLane";
+import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardStore";
 
 const ALL_VALUE = "__all__";
-const LANES: ReadonlyArray<BoardLaneId> = ["idea", "todo", "doing", "needs"];
+const LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
 
 function toastCommandFailure(
   result: { readonly _tag: "Success" } | { readonly _tag: "Failure"; readonly cause: unknown },
@@ -53,11 +62,13 @@ export function BoardPage() {
   const navigate = useNavigate();
   const { masterEnvironmentId, environments, projects, projection, canOperate } =
     useProjectedBoard();
+  const { openTaskChat } = useOpenBoardTaskChat();
 
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
   const layout = useBoardUiStore((state) => state.layout);
-  const ordinaryThreadMode = useBoardUiStore((state) => state.ordinaryThreadMode);
+  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const doneWindow = useBoardUiStore((state) => state.doneWindow);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
   const selectedCardKey = useBoardUiStore((state) => state.selectedCardKey);
   const createDialogOpen = useBoardUiStore((state) => state.createDialogOpen);
@@ -67,7 +78,8 @@ export function BoardPage() {
   const setProjectKey = useBoardUiStore((state) => state.setProjectKey);
   const setFilterEnvironmentId = useBoardUiStore((state) => state.setFilterEnvironmentId);
   const setLayout = useBoardUiStore((state) => state.setLayout);
-  const setOrdinaryThreadMode = useBoardUiStore((state) => state.setOrdinaryThreadMode);
+  const setIncludeOrdinaryThreads = useBoardUiStore((state) => state.setIncludeOrdinaryThreads);
+  const setDoneWindow = useBoardUiStore((state) => state.setDoneWindow);
   const setSearchQuery = useBoardUiStore((state) => state.setSearchQuery);
   const setSelectedCardKey = useBoardUiStore((state) => state.setSelectedCardKey);
   const openCreateDialog = useBoardUiStore((state) => state.openCreateDialog);
@@ -80,12 +92,14 @@ export function BoardPage() {
     reportFailure: false,
   });
   const promoteThread = useAtomCommand(forkBoardCommands.promoteThread, { reportFailure: false });
+  const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
 
   const allVisibleCards: ReadonlyArray<BoardCard> = [
-    ...projection.lanes.idea,
     ...projection.lanes.todo,
     ...projection.lanes.doing,
-    ...projection.lanes.needs,
+    ...projection.lanes.review,
+    ...projection.lanes.done,
+    ...projection.olderDone,
   ];
   const selectedCard =
     selectedCardKey === null
@@ -93,6 +107,7 @@ export function BoardPage() {
       : (allVisibleCards.find((card) => card.key === selectedCardKey) ?? null);
 
   const handleJumpToThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    setSelectedCardKey(null);
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams({ environmentId, threadId }),
@@ -117,7 +132,7 @@ export function BoardPage() {
         description: card.description,
         projectKey: card.projectKey,
         projectLabel: card.projectLabel,
-        stage: "doing",
+        stage: card.lane === "done" ? "done" : "doing",
       },
     });
     if (result._tag === "Success") {
@@ -128,17 +143,55 @@ export function BoardPage() {
     }
   };
 
-  const handleQuickStart = async (card: BoardCard) => {
+  const handleStartChatForTask = async (task: ForkBoardTask) => {
+    if (masterEnvironmentId === null) return;
+    const outcome = await openTaskChat({ task, masterEnvironmentId });
+    if (outcome.opened) {
+      setSelectedCardKey(null);
+      return;
+    }
+    if (outcome.reason === "missing_project") {
+      setSelectedCardKey(task.id);
+      toastManager.add({
+        type: "warning",
+        title: t("Select a project first to start a chat"),
+      });
+      return;
+    }
+    toastManager.add({ type: "error", title: t("Could not open draft chat") });
+  };
+
+  const handleStartChatForCard = (card: BoardCard) => {
+    if (card.kind !== "task" || !card.task) return;
+    void handleStartChatForTask(card.task);
+  };
+
+  const handleConfirmDone = async (card: BoardCard) => {
     if (card.kind !== "task" || !card.task || masterEnvironmentId === null || !canOperate) return;
     const result = await moveStage({
       environmentId: masterEnvironmentId,
-      input: { taskId: card.task.id, stage: "doing" },
+      input: { taskId: card.task.id, stage: "done" },
     });
     if (result._tag === "Success") {
-      setSelectedCardKey(card.task.id);
+      toastManager.add({ type: "success", title: t("Marked as done") });
     } else {
       toastCommandFailure(result);
     }
+  };
+
+  const handleMarkThreadRead = (card: BoardCard) => {
+    if (card.kind !== "ordinary" || !card.ordinaryThread) return;
+    const ref = scopeThreadRef(card.ordinaryThread.environmentId, card.ordinaryThread.id);
+    const visitedAt = new Date().toISOString();
+    useUiStateStore.getState().markThreadVisited(scopedThreadKey(ref), visitedAt);
+    void visitThread({
+      environmentId: ref.environmentId,
+      input: {
+        threadId: ref.threadId,
+        visitedAt,
+        opened: true,
+      },
+    });
   };
 
   const handleDropCard = async (
@@ -164,7 +217,7 @@ export function BoardPage() {
       }
     }
 
-    if (targetLane === "needs") {
+    if (targetLane === "review") {
       if (!card.task.manualNeedsYou) {
         const result = await setManualNeedsYou({
           environmentId: masterEnvironmentId,
@@ -182,13 +235,12 @@ export function BoardPage() {
       });
       if (clearResult._tag !== "Success") toastCommandFailure(clearResult);
     }
-    if (card.task.stage !== targetLane) {
-      const stageResult = await moveStage({
-        environmentId: masterEnvironmentId,
-        input: { taskId: card.task.id, stage: targetLane as ForkBoardActiveStage },
-      });
-      if (stageResult._tag !== "Success") toastCommandFailure(stageResult);
-    }
+    const targetStage = targetLane as ForkBoardActiveStage;
+    const stageResult = await moveStage({
+      environmentId: masterEnvironmentId,
+      input: { taskId: card.task.id, stage: targetStage },
+    });
+    if (stageResult._tag !== "Success") toastCommandFailure(stageResult);
   };
 
   const selectedProjectLabel =
@@ -203,16 +255,20 @@ export function BoardPage() {
       : (environments.find((env) => env.environmentId === filterEnvironmentId)?.label ??
         t("All hosts"));
 
-  const selectedOrdinaryModeLabel =
-    ordinaryThreadMode === "recent_24h"
-      ? t("Active 24h")
-      : ordinaryThreadMode === "running_only"
-        ? t("Running only")
-        : t("Tasks only");
+  const selectedOrdinaryLabel = includeOrdinaryThreads ? t("All chats") : t("Tasks only");
 
-  const handleOrdinaryModeChange = (value: string | null) => {
-    if (value === "recent_24h" || value === "running_only" || value === "off") {
-      setOrdinaryThreadMode(value satisfies BoardOrdinaryThreadMode);
+  const selectedDoneWindowLabel =
+    doneWindow === "6h"
+      ? t("Done · 6h")
+      : doneWindow === "24h"
+        ? t("Done · 24h")
+        : doneWindow === "3d"
+          ? t("Done · 3d")
+          : t("Done · 7d");
+
+  const handleDoneWindowChange = (value: string | null) => {
+    if (value === "6h" || value === "24h" || value === "3d" || value === "7d") {
+      setDoneWindow(value satisfies BoardDoneWindow);
     }
   };
 
@@ -266,18 +322,20 @@ export function BoardPage() {
               </SelectPopup>
             </Select>
 
-            <Select value={ordinaryThreadMode} onValueChange={handleOrdinaryModeChange}>
+            <Select
+              value={includeOrdinaryThreads ? "all" : "tasks"}
+              onValueChange={(value) => setIncludeOrdinaryThreads(value !== "tasks")}
+            >
               <SelectTrigger size="compact" variant="ghost">
-                <SelectValue>{selectedOrdinaryModeLabel}</SelectValue>
+                <SelectValue>{selectedOrdinaryLabel}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value="recent_24h">{t("Active 24h")}</SelectItem>
-                <SelectItem value="running_only">{t("Running only")}</SelectItem>
-                <SelectItem value="off">{t("Tasks only")}</SelectItem>
+                <SelectItem value="all">{t("All chats")}</SelectItem>
+                <SelectItem value="tasks">{t("Tasks only")}</SelectItem>
               </SelectPopup>
             </Select>
 
-            <div className="w-40">
+            <div className="w-36">
               <Input
                 size="sm"
                 value={searchQuery}
@@ -288,8 +346,20 @@ export function BoardPage() {
           </div>
         </div>
 
-        {/* Restrained icon-first action bar */}
+        {/* Top-right Done time window selector + restrained icon-first action bar */}
         <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+          <Select value={doneWindow} onValueChange={handleDoneWindowChange}>
+            <SelectTrigger size="compact" variant="ghost">
+              <SelectValue>{selectedDoneWindowLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="6h">{t("Last 6 hours")}</SelectItem>
+              <SelectItem value="24h">{t("Last 24 hours")}</SelectItem>
+              <SelectItem value="3d">{t("Last 3 days")}</SelectItem>
+              <SelectItem value="7d">{t("Last 7 days")}</SelectItem>
+            </SelectPopup>
+          </Select>
+
           <SharedTooltipTrigger
             render={
               <Button
@@ -343,7 +413,7 @@ export function BoardPage() {
                   aria-label={t("New task")}
                   size="icon-sm"
                   variant="ghost"
-                  onClick={() => openCreateDialog("idea")}
+                  onClick={() => openCreateDialog("todo")}
                 />
               }
               label={t("New task")}
@@ -392,18 +462,20 @@ export function BoardPage() {
           </SelectPopup>
         </Select>
 
-        <Select value={ordinaryThreadMode} onValueChange={handleOrdinaryModeChange}>
+        <Select
+          value={includeOrdinaryThreads ? "all" : "tasks"}
+          onValueChange={(value) => setIncludeOrdinaryThreads(value !== "tasks")}
+        >
           <SelectTrigger size="compact" variant="ghost">
-            <SelectValue>{selectedOrdinaryModeLabel}</SelectValue>
+            <SelectValue>{selectedOrdinaryLabel}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            <SelectItem value="recent_24h">{t("Active 24h")}</SelectItem>
-            <SelectItem value="running_only">{t("Running only")}</SelectItem>
-            <SelectItem value="off">{t("Tasks only")}</SelectItem>
+            <SelectItem value="all">{t("All chats")}</SelectItem>
+            <SelectItem value="tasks">{t("Tasks only")}</SelectItem>
           </SelectPopup>
         </Select>
 
-        <div className="min-w-28 flex-1">
+        <div className="min-w-36 flex-1">
           <Input
             size="sm"
             value={searchQuery}
@@ -413,100 +485,110 @@ export function BoardPage() {
         </div>
       </div>
 
-      {!canOperate && masterEnvironmentId !== null ? (
-        <div className="border-b border-border/60 bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
+      {!canOperate ? (
+        <div className="border-b border-border/60 bg-muted/35 px-4 py-1.5 text-xs text-muted-foreground">
           {t("Board is read-only on this connection.")}
         </div>
       ) : null}
 
-      {/* Main four-swimlane canvas */}
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-3.5 py-3">
-        {layout === "flat" ? (
-          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto">
-            {LANES.map((laneId) => (
-              <BoardLane
-                key={laneId}
-                laneId={laneId}
-                cards={projection.lanes[laneId]}
-                selectedCardKey={selectedCardKey}
-                canOperate={canOperate}
-                onSelectCard={(card) => setSelectedCardKey(card.key)}
-                onJumpToThread={handleJumpToThread}
-                onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
-                onQuickStart={(card) => void handleQuickStart(card)}
-                onQuickCreate={(stage) => openCreateDialog(stage)}
-                onDropCard={(key, lane) => void handleDropCard(key, lane)}
-              />
-            ))}
+      {/* Main four-swimlane workspace */}
+      {layout === "flat" ? (
+        <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto px-4 py-3">
+          {LANES.map((laneId) => (
+            <BoardLane
+              key={laneId}
+              laneId={laneId}
+              cards={projection.lanes[laneId]}
+              selectedCardKey={selectedCardKey}
+              canOperate={canOperate}
+              onSelectCard={(card) => setSelectedCardKey(card.key)}
+              onJumpToThread={handleJumpToThread}
+              onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
+              onStartChat={handleStartChatForCard}
+              onConfirmDone={(card) => void handleConfirmDone(card)}
+              onMarkThreadRead={handleMarkThreadRead}
+              onQuickCreate={(stage) => openCreateDialog(stage)}
+              onDropCard={(cardKey, targetLane) => void handleDropCard(cardKey, targetLane)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-3">
+          {/* Shared sticky lane headers for grouped view */}
+          <div className="sticky top-0 z-10 grid min-w-[54rem] grid-cols-4 gap-4 border-b border-border/60 bg-background/95 pb-2 backdrop-blur-xs">
+            {LANES.map((laneId) => {
+              const label =
+                laneId === "todo"
+                  ? t("To do", undefined, "board")
+                  : laneId === "doing"
+                    ? t("Doing", undefined, "board")
+                    : laneId === "review"
+                      ? t("Needs review", undefined, "board")
+                      : t("Done", undefined, "board");
+              return (
+                <div key={laneId} className="flex items-center gap-2 px-1">
+                  {laneId === "review" ? (
+                    <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+                  ) : null}
+                  {laneId === "done" ? (
+                    <span className="size-1.5 rounded-full bg-success/70" aria-hidden />
+                  ) : null}
+                  <span className="text-xs font-medium tracking-wide text-muted-foreground">
+                    {label}
+                  </span>
+                  <span className="font-mono text-2xs text-muted-foreground/75">
+                    {projection.lanes[laneId].length}
+                  </span>
+                </div>
+              );
+            })}
           </div>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
-            {/* Shared sticky column header row */}
-            <div className="sticky top-0 z-10 grid min-w-220 grid-cols-4 gap-3 border-b border-border/60 bg-background/95 py-2 backdrop-blur-xs">
-              {LANES.map((laneId) => {
-                const label =
-                  laneId === "idea"
-                    ? t("Idea", undefined, "board")
-                    : laneId === "todo"
-                      ? t("To do", undefined, "board")
-                      : laneId === "doing"
-                        ? t("Doing", undefined, "board")
-                        : t("Needs you", undefined, "board");
-                return (
-                  <div key={laneId} className="flex items-center gap-2 px-1">
-                    {laneId === "needs" ? (
-                      <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-                    ) : null}
-                    <span className="text-xs font-medium text-muted-foreground">{label}</span>
-                    <span className="font-mono text-2xs text-muted-foreground/75">
-                      {projection.lanes[laneId].length}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
 
-            {projection.projectGroups.length === 0 ? (
-              <p className="px-2 py-8 text-xs text-muted-foreground">
-                {t("No tasks in this lane")}
-              </p>
-            ) : (
-              projection.projectGroups.map((group) => (
-                <section key={group.projectKey ?? "__unassigned__"} className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2 px-1">
-                    <h3 className="text-xs font-medium text-foreground">
-                      {group.label || t("Unassigned")}
-                    </h3>
-                    <span className="font-mono text-2xs text-muted-foreground">{group.count}</span>
-                  </div>
-                  <div className="grid min-w-220 grid-cols-4 gap-3">
-                    {LANES.map((laneId) => (
-                      <BoardLane
-                        key={laneId}
-                        laneId={laneId}
-                        cards={group.lanes[laneId]}
-                        selectedCardKey={selectedCardKey}
-                        canOperate={canOperate}
-                        compactHeader
-                        onSelectCard={(card) => setSelectedCardKey(card.key)}
-                        onJumpToThread={handleJumpToThread}
-                        onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
-                        onQuickStart={(card) => void handleQuickStart(card)}
-                        onDropCard={(key, lane) =>
-                          void handleDropCard(key, lane, {
-                            projectKey: group.projectKey,
-                            projectLabel: group.projectKey === null ? null : group.label || null,
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))
-            )}
-          </div>
-        )}
-      </main>
+          {projection.projectGroups.length === 0 ? (
+            <p className="py-12 text-center text-xs text-muted-foreground">
+              {t("No tasks in this lane")}
+            </p>
+          ) : (
+            projection.projectGroups.map((group) => (
+              <div
+                key={group.projectKey ?? "__unassigned__"}
+                className="flex min-w-[54rem] flex-col gap-2"
+              >
+                <div className="flex items-center gap-2 border-b border-border/50 pb-1.5">
+                  <h3 className="text-xs font-medium text-foreground">
+                    {group.projectKey === null ? t("Unassigned") : group.label}
+                  </h3>
+                  <span className="font-mono text-2xs text-muted-foreground/75">{group.count}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-4">
+                  {LANES.map((laneId) => (
+                    <BoardLane
+                      key={laneId}
+                      laneId={laneId}
+                      cards={group.lanes[laneId]}
+                      selectedCardKey={selectedCardKey}
+                      canOperate={canOperate}
+                      compactHeader
+                      onSelectCard={(card) => setSelectedCardKey(card.key)}
+                      onJumpToThread={handleJumpToThread}
+                      onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
+                      onStartChat={handleStartChatForCard}
+                      onConfirmDone={(card) => void handleConfirmDone(card)}
+                      onMarkThreadRead={handleMarkThreadRead}
+                      onDropCard={(cardKey, targetLane) =>
+                        void handleDropCard(cardKey, targetLane, {
+                          projectKey: group.projectKey,
+                          projectLabel: group.projectKey === null ? null : group.label,
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
 
       <BoardDetailDrawer
         card={selectedCard}
@@ -518,24 +600,28 @@ export function BoardPage() {
         onJumpToThread={handleJumpToThread}
         onOpenMasterBot={() => void navigate({ to: "/bot" })}
         onPromoted={(taskId) => setSelectedCardKey(taskId)}
+        onMarkThreadRead={handleMarkThreadRead}
       />
 
       <BoardCreateTaskDialog
-        open={createDialogOpen && canOperate}
+        open={createDialogOpen}
         defaultStage={createDialogStage}
         masterEnvironmentId={masterEnvironmentId}
         projects={projects}
         environments={environments}
-        onOpenChange={(open) => (!open ? closeCreateDialog() : undefined)}
-        onCreated={(taskId) => setSelectedCardKey(taskId)}
+        onOpenChange={(open) => (!open ? closeCreateDialog() : openCreateDialog(createDialogStage))}
+        onCreated={(task) => setSelectedCardKey(task.id)}
+        onCreatedAndStartChat={(task) => void handleStartChatForTask(task)}
       />
 
       <BoardArchiveSheet
         open={archiveSheetOpen}
         archivedCards={projection.archived}
+        olderDoneCards={projection.olderDone}
         masterEnvironmentId={masterEnvironmentId}
         canOperate={canOperate}
         onOpenChange={setArchiveSheetOpen}
+        onSelectCard={(card) => setSelectedCardKey(card.key)}
       />
     </SidebarInset>
   );

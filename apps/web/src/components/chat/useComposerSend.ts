@@ -94,6 +94,12 @@ import {
 } from "../../composerDraftStore";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import {
+  // fork: board draft card link
+  formatAttachedBoardTaskMessage, // fork: board draft card link
+  getAttachedBoardTask, // fork: board draft card link
+  linkAttachedBoardTaskOnSend, // fork: board draft card link
+} from "../../fork/board/boardDraftLinkStore"; // fork: board draft card link
+import {
   collectInlineContextIds,
   ensureInlineContextReferences,
   formatInlineContextReference,
@@ -985,7 +991,9 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
-    if (!hasSendableContent) {
+    const attachedBoardTask = draftId !== null ? getAttachedBoardTask(draftId) : null; // fork: board draft card link
+    if (!hasSendableContent && attachedBoardTask === null) {
+      // fork: board draft card link
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
@@ -1166,12 +1174,15 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
+    const effectiveMessageText = attachedBoardTask // fork: board draft card link
+      ? formatAttachedBoardTaskMessage(attachedBoardTask, messageTextForSend) // fork: board draft card link
+      : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT; // fork: board draft card link
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text: effectiveMessageText,
     });
     if (
       isCurrentRouteThread() &&
@@ -1539,7 +1550,10 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    const title = deriveComposerSendTitle(sendSnapshot);
+    const title =
+      attachedBoardTask && trimmed.length === 0 // fork: board draft card link
+        ? `${attachedBoardTask.code} ${attachedBoardTask.title}`.slice(0, 120) // fork: board draft card link
+        : deriveComposerSendTitle(sendSnapshot);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1724,6 +1738,15 @@ export function useComposerSend(input: ComposerSendInput) {
             checkoutPullRequestUrl,
           );
         }
+        if (attachedBoardTask) {
+          // fork: board draft card link
+          void linkAttachedBoardTaskOnSend({
+            // fork: board draft card link
+            attached: attachedBoardTask, // fork: board draft card link
+            environmentId, // fork: board draft card link
+            threadId: threadIdForSend, // fork: board draft card link
+          }); // fork: board draft card link
+        } // fork: board draft card link
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
         clearUsageLimitsFor(routeThreadKey);
