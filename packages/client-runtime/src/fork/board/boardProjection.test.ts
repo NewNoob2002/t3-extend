@@ -11,9 +11,17 @@ import {
 import { scopedThreadKey } from "../../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "../../state/models.ts";
 import {
+  applyBoardGroupOrder,
+  applyBoardLaneOrder,
+  boardProjectGroupKey,
   boardProjectMemberKey,
+  captureBoardLaneOrder,
   countBoardNeedsYou,
+  EMPTY_BOARD_LANE_ORDER,
   projectBoard,
+  reconcileBoardGroupOrder,
+  reconcileBoardLaneOrder,
+  sameBoardLaneOrder,
   shortenEnvironmentLabel,
   type BoardEnvironmentInfo,
   type BoardProjectInfo,
@@ -560,4 +568,170 @@ it("uses localLastVisitedAtByKey fallback when server lastVisitedAt is undefined
   });
   expect(seen.lanes.review).toEqual([]);
   expect(seen.lanes.done.map((c) => c.key)).toEqual([`ordinary:${envMini}:${tLegacy}`]);
+});
+
+it("keeps active doing cards from jumping when updatedAt overtakes while viewing", () => {
+  const t1 = ThreadId.make("t-run-1");
+  const t2 = ThreadId.make("t-run-2");
+  const t3 = ThreadId.make("t-run-3");
+
+  const initial = projectBoard({
+    tasks: [],
+    threads: [
+      makeThread({
+        id: t1,
+        environmentId: envMini,
+        title: "First runner",
+        updatedAt: "2026-12-20T12:00:10.000Z",
+        runtime: { status: "running" } as never,
+      }),
+      makeThread({
+        id: t2,
+        environmentId: envMini,
+        title: "Second runner",
+        updatedAt: "2026-12-20T12:00:05.000Z",
+        runtime: { status: "running" } as never,
+      }),
+    ],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+
+  const initialOrder = captureBoardLaneOrder(initial.lanes);
+  expect(initialOrder.doing).toEqual([`ordinary:${envMini}:${t1}`, `ordinary:${envMini}:${t2}`]);
+
+  // t2 updates its timestamp ahead of t1, and t3 starts running.
+  const updated = projectBoard({
+    tasks: [],
+    threads: [
+      makeThread({
+        id: t1,
+        environmentId: envMini,
+        title: "First runner",
+        updatedAt: "2026-12-20T12:00:10.000Z",
+        runtime: { status: "running" } as never,
+      }),
+      makeThread({
+        id: t2,
+        environmentId: envMini,
+        title: "Second runner",
+        updatedAt: "2026-12-20T12:00:30.000Z",
+        runtime: { status: "running" } as never,
+      }),
+      makeThread({
+        id: t3,
+        environmentId: envMini,
+        title: "Third runner",
+        updatedAt: "2026-12-20T12:00:35.000Z",
+        runtime: { status: "running" } as never,
+      }),
+    ],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+
+  // Raw projection sorts newest first (t3, t2, t1), whereas stabilized order keeps t1, t2 fixed
+  // and appends newly entering t3 at the end so cards under the pointer never shift.
+  expect(updated.lanes.doing.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${t3}`,
+    `ordinary:${envMini}:${t2}`,
+    `ordinary:${envMini}:${t1}`,
+  ]);
+
+  const reconciled = reconcileBoardLaneOrder(initialOrder, updated.lanes);
+  const stable = applyBoardLaneOrder(updated.lanes, reconciled);
+  expect(stable.doing.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${t1}`,
+    `ordinary:${envMini}:${t2}`,
+    `ordinary:${envMini}:${t3}`,
+  ]);
+  expect(sameBoardLaneOrder(reconciled, reconcileBoardLaneOrder(reconciled, updated.lanes))).toBe(
+    true,
+  );
+
+  // Resetting order (e.g. after filter change) adopts fresh projection order again.
+  const resetOrder = reconcileBoardLaneOrder(EMPTY_BOARD_LANE_ORDER, updated.lanes);
+  expect(resetOrder.doing).toEqual([
+    `ordinary:${envMini}:${t3}`,
+    `ordinary:${envMini}:${t2}`,
+    `ordinary:${envMini}:${t1}`,
+  ]);
+
+  // Project group ordering also stays stable across updates.
+  const initialGroups = initial.projectGroups.map((g) => boardProjectGroupKey(g.projectKey));
+  const reconciledGroups = reconcileBoardGroupOrder(initialGroups, updated.projectGroups);
+  const stableGroups = applyBoardGroupOrder(updated.projectGroups, reconciledGroups, reconciled);
+  expect(stableGroups[0]?.lanes.doing.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${t1}`,
+    `ordinary:${envMini}:${t2}`,
+    `ordinary:${envMini}:${t3}`,
+  ]);
+});
+
+it("prepends newly captured tasks in todo while keeping existing todo items in place", () => {
+  const existingTask = makeTask({
+    id: "task-old",
+    code: "TE-1",
+    title: "Existing todo",
+    stage: "todo",
+    sortOrder: 100,
+    updatedAt: "2026-12-20T10:00:00.000Z",
+  });
+  const secondTask = makeTask({
+    id: "task-mid",
+    code: "TE-2",
+    title: "Second todo",
+    stage: "todo",
+    sortOrder: 200,
+    updatedAt: "2026-12-20T10:05:00.000Z",
+  });
+  const initial = projectBoard({
+    tasks: [existingTask, secondTask],
+    threads: [],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: false,
+      doneWindow: "24h",
+    },
+  });
+  const initialOrder = captureBoardLaneOrder(initial.lanes);
+  expect(initialOrder.todo).toEqual(["task-old", "task-mid"]);
+
+  const capturedTask = makeTask({
+    id: "task-new",
+    code: "TE-3",
+    title: "Just captured",
+    stage: "todo",
+    sortOrder: 300,
+    updatedAt: "2026-12-20T12:00:00.000Z",
+  });
+  const next = projectBoard({
+    tasks: [existingTask, secondTask, capturedTask],
+    threads: [],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: false,
+      doneWindow: "24h",
+    },
+  });
+  const reconciled = reconcileBoardLaneOrder(initialOrder, next.lanes);
+  expect(reconciled.todo).toEqual(["task-new", "task-old", "task-mid"]);
 });

@@ -26,6 +26,12 @@ export default {
   "Ordinary thread": "普通对话",
   "Promote to task": "转为正式任务",
   "Open thread": "打开对话",
+  "Open full page": "打开完整页",
+  "Open full workspace page with files, diff, terminal, and preview":
+    "打开完整对话页，查看文件、改动对比、终端与预览",
+  "board|Chat": "对话",
+  "Loading chat…": "正在加载对话…",
+  "This thread is unavailable or offline.": "当前对话暂不可用或所在主机未连接。",
   "Jump to thread": "跳转到对话",
   "Start chat": "开始对话",
   "Open a draft chat in the project with this task attached. Nothing is sent automatically.":

@@ -198,11 +198,12 @@ function resolveEffectiveLastVisitedAt(
   thread: EnvironmentThreadShell,
   localLastVisitedAtByKey: Readonly<Record<string, string | undefined>> | undefined,
 ): string | null {
-  if (thread.lastVisitedAt !== undefined) {
-    return thread.lastVisitedAt;
-  }
   const key = scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
-  return localLastVisitedAtByKey?.[key] ?? null;
+  const localVisited = localLastVisitedAtByKey?.[key] ?? null;
+  const serverVisited = thread.lastVisitedAt ?? null;
+  if (serverVisited === null) return localVisited;
+  if (localVisited === null) return serverVisited;
+  return localVisited > serverVisited ? localVisited : serverVisited;
 }
 
 function isThreadPlanReady(thread: EnvironmentThreadShell, isWorking: boolean): boolean {
@@ -955,4 +956,171 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     projectOptions,
     projectGroups,
   };
+}
+
+export type BoardLaneOrderSnapshot = Readonly<Record<BoardLaneId, ReadonlyArray<string>>>;
+
+export const EMPTY_BOARD_LANE_ORDER: BoardLaneOrderSnapshot = {
+  todo: [],
+  doing: [],
+  review: [],
+  done: [],
+};
+
+const ALL_BOARD_LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
+
+function reconcileLaneKeyOrder(
+  laneId: BoardLaneId,
+  previousKeys: ReadonlyArray<string>,
+  nextCards: ReadonlyArray<BoardCard>,
+): ReadonlyArray<string> {
+  if (nextCards.length === 0) return [];
+  const nextKeys = nextCards.map((card) => card.key);
+  if (previousKeys.length === 0) return nextKeys;
+
+  const present = new Set(nextKeys);
+  const kept: Array<string> = [];
+  const keptSet = new Set<string>();
+  for (const key of previousKeys) {
+    if (present.has(key) && !keptSet.has(key)) {
+      kept.push(key);
+      keptSet.add(key);
+    }
+  }
+  const newlyEntered = nextKeys.filter((key) => !keptSet.has(key));
+  // Keep user-created todo items visible at the top; append active/review/done newcomers so
+  // cards already under the pointer never shift downward.
+  return laneId === "todo" ? [...newlyEntered, ...kept] : [...kept, ...newlyEntered];
+}
+
+export function captureBoardLaneOrder(
+  lanes: Readonly<Record<BoardLaneId, ReadonlyArray<BoardCard>>>,
+): BoardLaneOrderSnapshot {
+  return {
+    todo: lanes.todo.map((card) => card.key),
+    doing: lanes.doing.map((card) => card.key),
+    review: lanes.review.map((card) => card.key),
+    done: lanes.done.map((card) => card.key),
+  };
+}
+
+/**
+ * Preserves the existing visual order of cards already shown in each lane while the user stays
+ * on the board, preventing active streaming or timestamp updates from reordering cards under the
+ * pointer.
+ */
+export function reconcileBoardLaneOrder(
+  previous: BoardLaneOrderSnapshot,
+  nextLanes: Readonly<Record<BoardLaneId, ReadonlyArray<BoardCard>>>,
+): BoardLaneOrderSnapshot {
+  return {
+    todo: reconcileLaneKeyOrder("todo", previous.todo, nextLanes.todo),
+    doing: reconcileLaneKeyOrder("doing", previous.doing, nextLanes.doing),
+    review: reconcileLaneKeyOrder("review", previous.review, nextLanes.review),
+    done: reconcileLaneKeyOrder("done", previous.done, nextLanes.done),
+  };
+}
+
+export function sameBoardLaneOrder(
+  left: BoardLaneOrderSnapshot,
+  right: BoardLaneOrderSnapshot,
+): boolean {
+  for (const laneId of ALL_BOARD_LANES) {
+    const leftKeys = left[laneId];
+    const rightKeys = right[laneId];
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (let index = 0; index < leftKeys.length; index += 1) {
+      if (leftKeys[index] !== rightKeys[index]) return false;
+    }
+  }
+  return true;
+}
+
+function orderCardsByKeyList(
+  cards: ReadonlyArray<BoardCard>,
+  keyOrder: ReadonlyArray<string>,
+): ReadonlyArray<BoardCard> {
+  if (cards.length <= 1 || keyOrder.length === 0) return cards;
+  const byKey = new Map<string, BoardCard>();
+  for (const card of cards) {
+    byKey.set(card.key, card);
+  }
+  const ordered: Array<BoardCard> = [];
+  const used = new Set<string>();
+  for (const key of keyOrder) {
+    const card = byKey.get(key);
+    if (card !== undefined) {
+      ordered.push(card);
+      used.add(key);
+    }
+  }
+  for (const card of cards) {
+    if (!used.has(card.key)) ordered.push(card);
+  }
+  return ordered;
+}
+
+export function applyBoardLaneOrder(
+  lanes: Readonly<Record<BoardLaneId, ReadonlyArray<BoardCard>>>,
+  order: BoardLaneOrderSnapshot,
+): Readonly<Record<BoardLaneId, ReadonlyArray<BoardCard>>> {
+  return {
+    todo: orderCardsByKeyList(lanes.todo, order.todo),
+    doing: orderCardsByKeyList(lanes.doing, order.doing),
+    review: orderCardsByKeyList(lanes.review, order.review),
+    done: orderCardsByKeyList(lanes.done, order.done),
+  };
+}
+
+export function boardProjectGroupKey(projectKey: string | null): string {
+  return projectKey ?? "__unassigned__";
+}
+
+export function reconcileBoardGroupOrder(
+  previousGroupKeys: ReadonlyArray<string>,
+  nextGroups: ReadonlyArray<BoardProjectGroup>,
+): ReadonlyArray<string> {
+  if (nextGroups.length === 0) return [];
+  const nextKeys = nextGroups.map((group) => boardProjectGroupKey(group.projectKey));
+  if (previousGroupKeys.length === 0) return nextKeys;
+
+  const present = new Set(nextKeys);
+  const kept: Array<string> = [];
+  const keptSet = new Set<string>();
+  for (const key of previousGroupKeys) {
+    if (present.has(key) && !keptSet.has(key)) {
+      kept.push(key);
+      keptSet.add(key);
+    }
+  }
+  const newlyEntered = nextKeys.filter((key) => !keptSet.has(key));
+  return [...kept, ...newlyEntered];
+}
+
+export function applyBoardGroupOrder(
+  groups: ReadonlyArray<BoardProjectGroup>,
+  groupOrder: ReadonlyArray<string>,
+  laneOrder: BoardLaneOrderSnapshot,
+): ReadonlyArray<BoardProjectGroup> {
+  if (groups.length === 0) return groups;
+  const byKey = new Map<string, BoardProjectGroup>();
+  for (const group of groups) {
+    byKey.set(boardProjectGroupKey(group.projectKey), group);
+  }
+  const orderedGroups: Array<BoardProjectGroup> = [];
+  const used = new Set<string>();
+  for (const key of groupOrder) {
+    const group = byKey.get(key);
+    if (group !== undefined) {
+      orderedGroups.push({ ...group, lanes: applyBoardLaneOrder(group.lanes, laneOrder) });
+      used.add(key);
+    }
+  }
+  for (const group of groups) {
+    const key = boardProjectGroupKey(group.projectKey);
+    if (!used.has(key)) {
+      orderedGroups.push({ ...group, lanes: applyBoardLaneOrder(group.lanes, laneOrder) });
+    }
+  }
+  return orderedGroups;
 }

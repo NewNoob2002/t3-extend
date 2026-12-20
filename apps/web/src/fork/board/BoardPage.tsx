@@ -1,9 +1,18 @@
 // fork: four-swimlane cross-environment project board page (To do / Doing / Needs review / Done, Done time window, draft-chat card link).
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  BoardCard,
-  BoardDoneWindow,
-  BoardLaneId,
+import {
+  applyBoardGroupOrder,
+  applyBoardLaneOrder,
+  boardProjectGroupKey,
+  captureBoardLaneOrder,
+  EMPTY_BOARD_LANE_ORDER,
+  reconcileBoardGroupOrder,
+  reconcileBoardLaneOrder,
+  sameBoardLaneOrder,
+  type BoardCard,
+  type BoardDoneWindow,
+  type BoardLaneId,
+  type BoardLaneOrderSnapshot,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
   isAtomCommandInterrupted,
@@ -57,6 +66,14 @@ import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardSt
 const ALL_VALUE = "__all__";
 const LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
 
+function sameStringArray(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
 function toastCommandFailure(
   result: { readonly _tag: "Success" } | { readonly _tag: "Failure"; readonly cause: unknown },
 ): void {
@@ -73,6 +90,7 @@ export function BoardPage() {
   const navigate = useNavigate();
   const {
     masterEnvironmentId,
+    loading,
     environments,
     projects,
     projection,
@@ -82,6 +100,8 @@ export function BoardPage() {
   } = useProjectedBoard();
   const { openTaskChat } = useOpenBoardTaskChat();
   const [intakeSettingsOpen, setIntakeSettingsOpen] = useState(false);
+  const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
+  const [fallbackSelectedCard, setFallbackSelectedCard] = useState<BoardCard | null>(null);
 
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
@@ -89,7 +109,6 @@ export function BoardPage() {
   const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
   const doneWindow = useBoardUiStore((state) => state.doneWindow);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
-  const selectedCardKey = useBoardUiStore((state) => state.selectedCardKey);
   const createDialogOpen = useBoardUiStore((state) => state.createDialogOpen);
   const createDialogStage = useBoardUiStore((state) => state.createDialogStage);
   const archiveSheetOpen = useBoardUiStore((state) => state.archiveSheetOpen);
@@ -100,7 +119,6 @@ export function BoardPage() {
   const setIncludeOrdinaryThreads = useBoardUiStore((state) => state.setIncludeOrdinaryThreads);
   const setDoneWindow = useBoardUiStore((state) => state.setDoneWindow);
   const setSearchQuery = useBoardUiStore((state) => state.setSearchQuery);
-  const setSelectedCardKey = useBoardUiStore((state) => state.setSelectedCardKey);
   const openCreateDialog = useBoardUiStore((state) => state.openCreateDialog);
   const closeCreateDialog = useBoardUiStore((state) => state.closeCreateDialog);
   const setArchiveSheetOpen = useBoardUiStore((state) => state.setArchiveSheetOpen);
@@ -113,20 +131,93 @@ export function BoardPage() {
   const promoteThread = useAtomCommand(forkBoardCommands.promoteThread, { reportFailure: false });
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
 
+  // Sort once when entering the board or changing filters; keep card positions stable while
+  // viewing so running threads never jump under the pointer.
+  const orderResetKey = [
+    masterEnvironmentId ?? "",
+    loading ? "loading" : "ready",
+    projectKey ?? "",
+    filterEnvironmentId ?? "",
+    includeOrdinaryThreads ? "all" : "tasks",
+    doneWindow,
+    searchQuery.trim(),
+    layout,
+  ].join("\u0000");
+
+  const [stableOrderState, setStableOrderState] = useState<{
+    readonly resetKey: string;
+    readonly laneOrder: BoardLaneOrderSnapshot;
+    readonly groupOrder: ReadonlyArray<string>;
+  }>(() => ({
+    resetKey: orderResetKey,
+    laneOrder: captureBoardLaneOrder(projection.lanes),
+    groupOrder: projection.projectGroups.map((group) => boardProjectGroupKey(group.projectKey)),
+  }));
+
+  const baseLaneOrder =
+    stableOrderState.resetKey === orderResetKey
+      ? stableOrderState.laneOrder
+      : EMPTY_BOARD_LANE_ORDER;
+  const baseGroupOrder =
+    stableOrderState.resetKey === orderResetKey ? stableOrderState.groupOrder : [];
+
+  const nextLaneOrder = reconcileBoardLaneOrder(baseLaneOrder, projection.lanes);
+  const nextGroupOrder = reconcileBoardGroupOrder(baseGroupOrder, projection.projectGroups);
+
+  if (
+    stableOrderState.resetKey !== orderResetKey ||
+    !sameBoardLaneOrder(stableOrderState.laneOrder, nextLaneOrder) ||
+    !sameStringArray(stableOrderState.groupOrder, nextGroupOrder)
+  ) {
+    setStableOrderState({
+      resetKey: orderResetKey,
+      laneOrder: nextLaneOrder,
+      groupOrder: nextGroupOrder,
+    });
+  }
+
+  const stableLanes = applyBoardLaneOrder(projection.lanes, nextLaneOrder);
+  const stableProjectGroups = applyBoardGroupOrder(
+    projection.projectGroups,
+    nextGroupOrder,
+    nextLaneOrder,
+  );
+
   const allVisibleCards: ReadonlyArray<BoardCard> = [
-    ...projection.lanes.todo,
-    ...projection.lanes.doing,
-    ...projection.lanes.review,
-    ...projection.lanes.done,
+    ...stableLanes.todo,
+    ...stableLanes.doing,
+    ...stableLanes.review,
+    ...stableLanes.done,
     ...projection.olderDone,
   ];
-  const selectedCard =
+  const liveSelectedCard =
     selectedCardKey === null
       ? null
       : (allVisibleCards.find((card) => card.key === selectedCardKey) ?? null);
+  // Keep an open ordinary-thread drawer alive even if viewing it marks it read outside doneWindow.
+  const selectedCard =
+    liveSelectedCard ??
+    (selectedCardKey !== null && fallbackSelectedCard?.key === selectedCardKey
+      ? fallbackSelectedCard
+      : null);
+
+  const handleSelectCard = (card: BoardCard) => {
+    setSelectedCardKey(card.key);
+    setFallbackSelectedCard(card.kind === "ordinary" ? card : null);
+  };
+
+  const handleSelectTaskId = (taskId: string) => {
+    setSelectedCardKey(taskId);
+    setFallbackSelectedCard(null);
+  };
+
+  const handleCloseDrawer = () => {
+    setSelectedCardKey(null);
+    setFallbackSelectedCard(null);
+  };
 
   const handleJumpToThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
-    setSelectedCardKey(null);
+    handleCloseDrawer();
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams({ environmentId, threadId }),
@@ -156,7 +247,7 @@ export function BoardPage() {
     });
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Task promoted to board") });
-      setSelectedCardKey(result.value.id);
+      handleSelectTaskId(result.value.id);
     } else {
       toastCommandFailure(result);
     }
@@ -166,11 +257,11 @@ export function BoardPage() {
     if (masterEnvironmentId === null) return;
     const outcome = await openTaskChat({ task, masterEnvironmentId });
     if (outcome.opened) {
-      setSelectedCardKey(null);
+      handleCloseDrawer();
       return;
     }
     if (outcome.reason === "missing_project") {
-      setSelectedCardKey(task.id);
+      handleSelectTaskId(task.id);
       toastManager.add({
         type: "warning",
         title: t("Select a project first to start a chat"),
@@ -540,7 +631,7 @@ export function BoardPage() {
         projects={projects}
         canOperate={canOperate}
         onJumpToThread={handleJumpToThread}
-        onAccepted={(taskId) => setSelectedCardKey(taskId)}
+        onAccepted={handleSelectTaskId}
       />
 
       {/* Main four-swimlane workspace */}
@@ -550,10 +641,10 @@ export function BoardPage() {
             <BoardLane
               key={laneId}
               laneId={laneId}
-              cards={projection.lanes[laneId]}
+              cards={stableLanes[laneId]}
               selectedCardKey={selectedCardKey}
               canOperate={canOperate}
-              onSelectCard={(card) => setSelectedCardKey(card.key)}
+              onSelectCard={handleSelectCard}
               onJumpToThread={handleJumpToThread}
               onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
               onStartChat={handleStartChatForCard}
@@ -589,19 +680,19 @@ export function BoardPage() {
                     {label}
                   </span>
                   <span className="font-mono text-2xs text-muted-foreground/75">
-                    {projection.lanes[laneId].length}
+                    {stableLanes[laneId].length}
                   </span>
                 </div>
               );
             })}
           </div>
 
-          {projection.projectGroups.length === 0 ? (
+          {stableProjectGroups.length === 0 ? (
             <p className="py-12 text-center text-xs text-muted-foreground">
               {t("No tasks in this lane")}
             </p>
           ) : (
-            projection.projectGroups.map((group) => (
+            stableProjectGroups.map((group) => (
               <div
                 key={group.projectKey ?? "__unassigned__"}
                 className="flex min-w-[54rem] flex-col gap-2"
@@ -621,7 +712,7 @@ export function BoardPage() {
                       selectedCardKey={selectedCardKey}
                       canOperate={canOperate}
                       compactHeader
-                      onSelectCard={(card) => setSelectedCardKey(card.key)}
+                      onSelectCard={handleSelectCard}
                       onJumpToThread={handleJumpToThread}
                       onPromoteOrdinary={(card) => void handlePromoteOrdinary(card)}
                       onStartChat={handleStartChatForCard}
@@ -648,11 +739,10 @@ export function BoardPage() {
         environments={environments}
         projects={projects}
         canOperate={canOperate}
-        onClose={() => setSelectedCardKey(null)}
+        onClose={handleCloseDrawer}
         onJumpToThread={handleJumpToThread}
         onOpenMasterBot={() => void navigate({ to: "/bot" })}
-        onPromoted={(taskId) => setSelectedCardKey(taskId)}
-        onMarkThreadRead={handleMarkThreadRead}
+        onPromoted={handleSelectTaskId}
       />
 
       <BoardCreateTaskDialog
@@ -662,7 +752,7 @@ export function BoardPage() {
         projects={projects}
         environments={environments}
         onOpenChange={(open) => (!open ? closeCreateDialog() : openCreateDialog(createDialogStage))}
-        onCreated={(task) => setSelectedCardKey(task.id)}
+        onCreated={(task) => handleSelectTaskId(task.id)}
         onCreatedAndStartChat={(task) => void handleStartChatForTask(task)}
       />
 
@@ -673,7 +763,7 @@ export function BoardPage() {
         masterEnvironmentId={masterEnvironmentId}
         canOperate={canOperate}
         onOpenChange={setArchiveSheetOpen}
-        onSelectCard={(card) => setSelectedCardKey(card.key)}
+        onSelectCard={handleSelectCard}
       />
 
       <ForkBoardIntakeSettingsDialog
