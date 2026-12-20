@@ -98,6 +98,7 @@ import * as ContextBreakdown from "../src/fork/contextBreakdown/ContextBreakdown
 import * as PushNotifier from "../src/fork/push/PushNotifier.ts"; // fork:
 import * as PushRegistrations from "../src/fork/push/PushRegistrations.ts"; // fork:
 import * as DeviceKeysService from "../src/fork/deviceKeys/DeviceKeysService.ts"; // fork:
+import * as ForkBoardIntakeService from "../src/fork/bots/ForkBoardIntakeService.ts"; // fork: master bot and kanban board
 import * as ForkBoardService from "../src/fork/bots/ForkBoardService.ts"; // fork: master bot and kanban board
 import * as ForkBotService from "../src/fork/bots/ForkBotService.ts"; // fork: master bot and kanban board
 import * as T3CodeImport from "../src/fork/T3CodeImport.ts"; // fork:
@@ -1322,6 +1323,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(PushNotifier.PushNotifier)({}), // fork: UnifiedPush notifications
         Layer.mock(PushRegistrations.PushRegistrations)({}), // fork: UnifiedPush notifications
         Layer.mock(DeviceKeysService.DeviceKeysService)({}), // fork: self-hosted pairing
+        Layer.mock(ForkBoardIntakeService.ForkBoardIntakeService)({}), // fork: master bot and kanban board
         Layer.mock(ForkBoardService.ForkBoardService)({}), // fork: master bot and kanban board
         Layer.mock(ForkBotService.ForkBotService)({}), // fork: master bot and kanban board
         Layer.mock(T3CodeImport.T3CodeImport)({}), // fork: import from official T3 Code

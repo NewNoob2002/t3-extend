@@ -43,7 +43,7 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useProjects, useQuietThreadShells, useThreadShells } from "../../state/entities";
+import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import { useUiStateStore } from "../../uiStateStore";
@@ -221,7 +221,6 @@ interface BoardUiStoreState {
   readonly includeOrdinaryThreads: boolean;
   readonly doneWindow: BoardDoneWindow;
   readonly searchQuery: string;
-  readonly selectedCardKey: string | null;
   readonly createDialogOpen: boolean;
   readonly createDialogStage: ForkBoardActiveStage;
   readonly archiveSheetOpen: boolean;
@@ -232,7 +231,6 @@ interface BoardUiStoreState {
   readonly setIncludeOrdinaryThreads: (include: boolean) => void;
   readonly setDoneWindow: (doneWindow: BoardDoneWindow) => void;
   readonly setSearchQuery: (query: string) => void;
-  readonly setSelectedCardKey: (key: string | null) => void;
   readonly openCreateDialog: (stage?: ForkBoardActiveStage) => void;
   readonly closeCreateDialog: () => void;
   readonly setArchiveSheetOpen: (open: boolean) => void;
@@ -275,7 +273,6 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       includeOrdinaryThreads: true,
       doneWindow: "24h",
       searchQuery: "",
-      selectedCardKey: null,
       createDialogOpen: false,
       createDialogStage: "todo",
       archiveSheetOpen: false,
@@ -286,7 +283,6 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       setIncludeOrdinaryThreads: (includeOrdinaryThreads) => set({ includeOrdinaryThreads }),
       setDoneWindow: (doneWindow) => set({ doneWindow }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
-      setSelectedCardKey: (selectedCardKey) => set({ selectedCardKey }),
       openCreateDialog: (stage = "todo") =>
         set({ createDialogOpen: true, createDialogStage: stage }),
       closeCreateDialog: () => set({ createDialogOpen: false }),
@@ -462,7 +458,9 @@ export function useProjectedBoard(): ProjectedBoardContext {
   const suggestions = useAllBoardSuggestions();
   const environments = useBoardEnvironments();
   const rawProjects = useProjects();
-  const threads = useThreadShells();
+  // Quiet thread shells avoid streaming-tick re-renders while still reacting immediately to phase,
+  // approval, completion, and visit state transitions.
+  const threads = useQuietThreadShells();
   const nowMinute = useNowMinute();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const canOperate = useEnvironmentScope(masterEnvironmentId, AuthOrchestrationOperateScope);

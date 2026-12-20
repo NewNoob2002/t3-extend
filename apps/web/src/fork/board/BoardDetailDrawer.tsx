@@ -23,8 +23,9 @@ import {
   ArrowUpRightIcon,
   BotIcon,
   CheckCheckIcon,
-  EyeIcon,
+  FileTextIcon,
   FlagIcon,
+  MessageSquareIcon,
   MessageSquarePlusIcon,
   PencilIcon,
   PlusIcon,
@@ -48,21 +49,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import {
-  Sheet,
-  SheetDescription,
-  SheetHeader,
-  SheetPopup,
-  SheetTitle,
-} from "../../components/ui/sheet";
+import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../../components/ui/sheet";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
+import { cn } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BoardInlinePendingActions } from "./BoardInlinePendingActions";
+import { ForkBoardMiniChat } from "./ForkBoardMiniChat";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, refreshForkBotState } from "./boardStore";
 
@@ -97,6 +94,21 @@ function toastCommandFailure(
   });
 }
 
+function linkedThreadKey(environmentId: EnvironmentId, threadId: ThreadId): string {
+  return `${environmentId}:${threadId}`;
+}
+
+function defaultDrawerThreadKey(card: BoardCard | null): string | null {
+  if (card === null) return null;
+  if (card.primaryThreadRef !== null) {
+    return linkedThreadKey(card.primaryThreadRef.environmentId, card.primaryThreadRef.threadId);
+  }
+  const first = card.linkedThreads[0];
+  return first ? linkedThreadKey(first.environmentId, first.threadId) : null;
+}
+
+type DrawerViewMode = "chat" | "details";
+
 interface BoardDetailDrawerProps {
   readonly card: BoardCard | null;
   readonly masterEnvironmentId: EnvironmentId | null;
@@ -107,7 +119,6 @@ interface BoardDetailDrawerProps {
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onOpenMasterBot: () => void;
   readonly onPromoted: (taskId: string) => void;
-  readonly onMarkThreadRead: (card: BoardCard) => void;
 }
 
 export function BoardDetailDrawer({
@@ -120,7 +131,6 @@ export function BoardDetailDrawer({
   onJumpToThread,
   onOpenMasterBot,
   onPromoted,
-  onMarkThreadRead,
 }: BoardDetailDrawerProps) {
   const t = useT();
   const rawProjects = useProjects();
@@ -141,9 +151,14 @@ export function BoardDetailDrawer({
   const task = card?.task ?? null;
   const loadedCardKey = task?.id ?? card?.key ?? "__closed__";
   const loadedTaskUpdatedAt = task?.updatedAt ?? "";
+  const initialThreadKey = defaultDrawerThreadKey(card);
 
   const [syncedCardKey, setSyncedCardKey] = useState(loadedCardKey);
   const [syncedTaskUpdatedAt, setSyncedTaskUpdatedAt] = useState(loadedTaskUpdatedAt);
+  const [viewMode, setViewMode] = useState<DrawerViewMode>(
+    initialThreadKey !== null ? "chat" : "details",
+  );
+  const [selectedThreadKey, setSelectedThreadKey] = useState<string | null>(initialThreadKey);
   const [editing, setEditing] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
   const [title, setTitle] = useState(task?.title ?? card?.title ?? "");
@@ -178,6 +193,8 @@ export function BoardDetailDrawer({
   if (loadedCardKey !== syncedCardKey) {
     setSyncedCardKey(loadedCardKey);
     setSyncedTaskUpdatedAt(loadedTaskUpdatedAt);
+    setViewMode(initialThreadKey !== null ? "chat" : "details");
+    setSelectedThreadKey(initialThreadKey);
     setEditing(false);
     setFormDirty(false);
     setTitle(task?.title ?? card?.title ?? "");
@@ -568,10 +585,6 @@ export function BoardDetailDrawer({
     card?.lane === "review" &&
     !task.manualNeedsYou &&
     pendingActionThreads.length === 0;
-  const isUnseenOrdinaryReview =
-    card?.kind === "ordinary" &&
-    card.lane === "review" &&
-    (card.runStatus === "unseen_done" || card.runStatus === "unseen_failed");
 
   const hasReadableDetails =
     task !== null &&
@@ -582,782 +595,992 @@ export function BoardDetailDrawer({
         task.rawInput.trim() !== task.description.trim()) ||
       task.constraints.trim().length > 0);
 
+  const linkedThreads = card?.linkedThreads ?? [];
+  const activeLinkedThread =
+    linkedThreads.find(
+      (entry) => linkedThreadKey(entry.environmentId, entry.threadId) === selectedThreadKey,
+    ) ??
+    (card?.primaryThreadRef
+      ? (linkedThreads.find(
+          (entry) =>
+            entry.environmentId === card.primaryThreadRef?.environmentId &&
+            entry.threadId === card.primaryThreadRef?.threadId,
+        ) ?? null)
+      : null) ??
+    linkedThreads[0] ??
+    null;
+
+  const activeThreadRef =
+    activeLinkedThread !== null
+      ? { environmentId: activeLinkedThread.environmentId, threadId: activeLinkedThread.threadId }
+      : (card?.primaryThreadRef ?? null);
+
+  const effectiveViewMode: DrawerViewMode =
+    activeThreadRef !== null && (card?.kind === "ordinary" || viewMode === "chat")
+      ? "chat"
+      : "details";
+
+  const jumpThreadRef =
+    activeThreadRef ??
+    (task?.sourceEnvironmentId && task?.sourceThreadId
+      ? { environmentId: task.sourceEnvironmentId, threadId: task.sourceThreadId }
+      : null);
+
+  const activeThreadOptionLabel =
+    activeLinkedThread !== null
+      ? `${activeLinkedThread.environmentShortLabel} · ${activeLinkedThread.title}`
+      : "";
+
   return (
-    <Sheet open={card !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <SheetPopup side="right" className="max-w-2xl">
+    <Sheet
+      open={card !== null}
+      onOpenChange={(open, eventDetails) => {
+        if (open) return;
+        // Ignore held Escape repeats after dismissing a nested composer popup.
+        if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
+          return eventDetails.cancel();
+        }
+        onClose();
+      }}
+    >
+      <SheetPopup
+        side="right"
+        showCloseButton={false}
+        className="w-[min(92vw,52rem)] max-w-[52rem] wco:mt-(--workspace-topbar-height) wco:h-[calc(100%-var(--workspace-topbar-height))] wco:max-h-[calc(100%-var(--workspace-topbar-height))]"
+      >
         {card !== null ? (
           <>
-            <SheetHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <span className="font-mono">
-                    {card.kind === "task" ? card.code : t("Ordinary thread")}
-                  </span>
-                  {card.projectLabel ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>{card.projectLabel}</span>
-                    </>
-                  ) : null}
-                  {card.hostShortLabels.length > 0 ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="font-mono">{card.hostShortLabels.join(", ")}</span>
-                    </>
-                  ) : null}
-                  {task !== null ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>{stageLabel}</span>
-                      <span aria-hidden>·</span>
-                      <span>{priorityLabel}</span>
-                    </>
-                  ) : null}
-                </div>
+            <SheetHeader className="sr-only">
+              <SheetTitle>{card.title}</SheetTitle>
+            </SheetHeader>
 
-                {task !== null && canOperate ? (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <SharedTooltipTrigger
-                      render={
-                        <Button
-                          size="xs"
-                          disabled={openingChat}
-                          onClick={() => void handleStartChat()}
-                        />
-                      }
-                      label={t(
-                        "Open a draft chat in the project with this task attached. Nothing is sent automatically.",
-                      )}
-                    >
-                      <MessageSquarePlusIcon className="size-3.5" />
-                      {t("Start chat")}
-                    </SharedTooltipTrigger>
-                    {normalizeEditableStage(task.stage) === "todo" ? (
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={openingChat}
-                            onClick={handleSplitInProject}
-                          />
-                        }
-                        label={t(
-                          "Open a draft chat in the project so the project agent can inspect code and propose subtasks for confirmation.",
-                        )}
-                      >
-                        <SplitIcon className="size-3" />
-                        {t("Split into tasks")}
-                      </SharedTooltipTrigger>
+            {/* Fixed top header with mode switcher and pinned top-right full-page jump button */}
+            <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/95 px-4">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {card.kind === "task" ? (
+                  <span className="shrink-0 font-mono text-2xs text-muted-foreground">
+                    {card.code}
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
+                    {t("Ordinary thread")}
+                  </span>
+                )}
+                <h2 className="min-w-0 truncate text-sm font-medium text-foreground">
+                  {card.title}
+                </h2>
+                {card.projectLabel || card.hostShortLabels.length > 0 ? (
+                  <div className="hidden shrink-0 items-center gap-1 text-2xs text-muted-foreground md:inline-flex">
+                    {card.projectLabel ? <span>· {card.projectLabel}</span> : null}
+                    {card.hostShortLabels.length > 0 ? (
+                      <span className="font-mono">· {card.hostShortLabels.join(", ")}</span>
                     ) : null}
-                    <Button
-                      size="xs"
-                      variant={editing ? "secondary" : "outline"}
-                      onClick={() => (editing ? handleCancelEdit() : setEditing(true))}
-                    >
-                      <PencilIcon className="size-3" />
-                      {editing ? t("Cancel") : t("Edit")}
-                    </Button>
                   </div>
                 ) : null}
               </div>
 
-              <SheetTitle className="mt-1">{card.title}</SheetTitle>
-              {card.kind === "ordinary" && card.description ? (
-                <SheetDescription>{card.description}</SheetDescription>
-              ) : null}
-            </SheetHeader>
-
-            <div data-slot="sheet-panel" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-              <div className="flex flex-col gap-5 pb-4">
-                {/* Inline project/host picker when Start chat needs a project */}
-                {task !== null && chatPickerOpen ? (
-                  <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card/80 p-3">
-                    <span className="text-xs font-medium text-foreground">
-                      {t("Pick host and project to start chat")}
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Select
-                        value={chatPickerEnvId}
-                        onValueChange={(value) => {
-                          setChatPickerEnvId(value ?? NONE_OPTION);
-                          setChatPickerProjectId(NONE_OPTION);
-                        }}
-                      >
-                        <SelectTrigger size="compact">
-                          <SelectValue>{pickerEnvLabel}</SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          {environments.map((env) => (
-                            <SelectItem key={env.environmentId} value={env.environmentId}>
-                              {env.label}
-                            </SelectItem>
-                          ))}
-                        </SelectPopup>
-                      </Select>
-
-                      <Select
-                        value={chatPickerProjectId}
-                        onValueChange={(value) => setChatPickerProjectId(value ?? NONE_OPTION)}
-                      >
-                        <SelectTrigger size="compact">
-                          <SelectValue>{pickerProjectLabel}</SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup>
-                          {projectsOnPickedHost.map((project) => (
-                            <SelectItem key={project.id} value={project.id}>
-                              {project.title}
-                            </SelectItem>
-                          ))}
-                        </SelectPopup>
-                      </Select>
-                    </div>
-                    <div className="flex justify-end gap-1.5">
-                      <Button size="xs" variant="ghost" onClick={() => setChatPickerOpen(false)}>
-                        {t("Cancel")}
-                      </Button>
-                      <Button
-                        size="xs"
-                        disabled={
-                          openingChat ||
-                          chatPickerEnvId === NONE_OPTION ||
-                          chatPickerProjectId === NONE_OPTION
-                        }
-                        onClick={() =>
-                          void handleStartChat({
-                            override: {
-                              environmentId: chatPickerEnvId as EnvironmentId,
-                              projectId: chatPickerProjectId as ProjectId,
-                            },
-                            ...(chatPickerStarterPrompt !== undefined
-                              ? { starterPrompt: chatPickerStarterPrompt }
-                              : {}),
-                          })
-                        }
-                      >
-                        <MessageSquarePlusIcon className="size-3.5" />
-                        {t("Open draft chat")}
-                      </Button>
-                    </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {task !== null && activeThreadRef !== null ? (
+                  <div
+                    role="tablist"
+                    className="flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveViewMode === "chat"}
+                      onClick={() => setViewMode("chat")}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium transition-colors",
+                        effectiveViewMode === "chat"
+                          ? "bg-background text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <MessageSquareIcon className="size-3" />
+                      {t("Chat", undefined, "board")}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveViewMode === "details"}
+                      onClick={() => setViewMode("details")}
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium transition-colors",
+                        effectiveViewMode === "details"
+                          ? "bg-background text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <FileTextIcon className="size-3" />
+                      {t("Details")}
+                    </button>
                   </div>
                 ) : null}
 
-                {/* Inline live approvals / questions / subagent waits */}
-                {pendingActionThreads.map((entry) => (
-                  <BoardInlinePendingActions
-                    key={`${entry.environmentId}:${entry.threadId}`}
-                    environmentId={entry.environmentId}
-                    threadId={entry.threadId}
-                    hostLabel={entry.environmentLabel}
-                    hasPendingSubagentRequest={entry.hasPendingSubagentRequest}
-                    hasPendingUserInput={entry.hasPendingUserInput}
-                    onJumpToThread={() => onJumpToThread(entry.environmentId, entry.threadId)}
-                  />
-                ))}
+                {card.kind === "ordinary" && canOperate ? (
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => void handlePromoteOrdinary()}
+                      />
+                    }
+                    label={t("Promote to task")}
+                  >
+                    <PlusIcon className="size-3.5" />
+                    <span className="hidden sm:inline">{t("Promote to task")}</span>
+                  </SharedTooltipTrigger>
+                ) : null}
 
-                {/* Manual Needs Review notice */}
+                {task !== null && card.lane === "review" && canOperate ? (
+                  <Button size="xs" onClick={() => void handleConfirmDone()}>
+                    <CheckCheckIcon className="size-3.5" />
+                    <span>{t("Confirm done")}</span>
+                  </Button>
+                ) : null}
+
+                {jumpThreadRef !== null ? (
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() =>
+                          onJumpToThread(jumpThreadRef.environmentId, jumpThreadRef.threadId)
+                        }
+                      />
+                    }
+                    label={t("Open full workspace page with files, diff, terminal, and preview")}
+                  >
+                    <ArrowUpRightIcon className="size-3.5" />
+                    <span>{t("Open full page")}</span>
+                  </SharedTooltipTrigger>
+                ) : null}
+
+                <Button aria-label={t("Close")} size="icon-xs" variant="ghost" onClick={onClose}>
+                  <XIcon className="size-4" />
+                </Button>
+              </div>
+            </div>
+
+            {effectiveViewMode === "chat" && activeThreadRef !== null ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {linkedThreads.length > 1 ? (
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-4 py-1.5">
+                    <span className="text-2xs text-muted-foreground">{t("Linked threads")}</span>
+                    <Select
+                      value={
+                        activeLinkedThread
+                          ? linkedThreadKey(
+                              activeLinkedThread.environmentId,
+                              activeLinkedThread.threadId,
+                            )
+                          : ""
+                      }
+                      onValueChange={(value) => {
+                        if (value) setSelectedThreadKey(value);
+                      }}
+                    >
+                      <SelectTrigger size="compact" variant="ghost">
+                        <SelectValue>{activeThreadOptionLabel}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        {linkedThreads.map((entry) => {
+                          const key = linkedThreadKey(entry.environmentId, entry.threadId);
+                          return (
+                            <SelectItem key={key} value={key}>
+                              {entry.environmentShortLabel} · {entry.title}
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                ) : null}
+
                 {task?.manualNeedsYou ? (
-                  <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2.5 text-xs">
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-medium text-warning">
+                  <div className="flex shrink-0 items-center justify-between gap-3 border-b border-warning/25 bg-warning/5 px-4 py-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 font-medium text-warning">
                         {t("Waiting for your decision")}
                       </span>
                       {task.manualNeedsYouReason ? (
-                        <span className="text-muted-foreground">{task.manualNeedsYouReason}</span>
+                        <span className="truncate text-muted-foreground">
+                          {task.manualNeedsYouReason}
+                        </span>
                       ) : null}
                     </div>
                     {canOperate ? (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => void handleToggleManualNeedsYou()}
-                        >
-                          {t("Back to Doing")}
-                        </Button>
-                        <Button size="xs" onClick={() => void handleConfirmDone()}>
-                          <CheckCheckIcon className="size-3.5" />
-                          {t("Confirm done")}
-                        </Button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {/* Formal task awaiting human confirmation */}
-                {isFormalAwaitingConfirmation && canOperate ? (
-                  <div className="flex items-center justify-between gap-3 rounded-lg border border-success/30 bg-success/5 px-3 py-2.5 text-xs">
-                    <span className="font-medium text-foreground">
-                      {t("Awaiting confirmation")}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-1.5">
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={() => void handleReturnToDoing()}
+                        onClick={() => void handleToggleManualNeedsYou()}
                       >
-                        <RotateCcwIcon className="size-3" />
                         {t("Back to Doing")}
                       </Button>
-                      <Button size="xs" onClick={() => void handleConfirmDone()}>
-                        <CheckCheckIcon className="size-3.5" />
-                        {t("Confirm done")}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* Ordinary thread quick actions */}
-                {card.kind === "ordinary" && card.ordinaryThread ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border p-3">
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        onJumpToThread(card.ordinaryThread!.environmentId, card.ordinaryThread!.id)
-                      }
-                    >
-                      <ArrowUpRightIcon className="size-3.5" />
-                      {t("Open thread")}
-                    </Button>
-                    {isUnseenOrdinaryReview ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          onMarkThreadRead(card);
-                          onClose();
-                        }}
-                      >
-                        <EyeIcon className="size-3.5" />
-                        {t("Mark as read")}
-                      </Button>
-                    ) : null}
-                    {canOperate ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handlePromoteOrdinary()}
-                      >
-                        <PlusIcon className="size-3.5" />
-                        {t("Promote to task")}
-                      </Button>
                     ) : null}
                   </div>
                 ) : null}
 
-                {/* Formal task: Read Mode vs Edit Mode */}
-                {task !== null ? (
-                  <>
-                    {/* Origin source thread link */}
-                    {task.sourceEnvironmentId && task.sourceThreadId ? (
-                      <div className="flex items-center justify-between rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs">
-                        <span className="text-muted-foreground">{t("From source chat")}</span>
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          onClick={() =>
-                            onJumpToThread(task.sourceEnvironmentId!, task.sourceThreadId!)
-                          }
-                        >
-                          {t("Open thread")}
-                          <ArrowUpRightIcon className="size-3.5" />
-                        </Button>
-                      </div>
-                    ) : null}
-
-                    {editing ? (
-                      <div className="flex flex-col gap-3.5">
-                        <div className="flex flex-col gap-1">
-                          <label className="text-2xs font-medium text-muted-foreground">
-                            {t("Title")}
-                          </label>
-                          <Input
-                            value={title}
-                            disabled={!canOperate}
-                            onChange={(event) => {
-                              setTitle(event.target.value);
-                              setFormDirty(true);
-                            }}
-                          />
+                <ForkBoardMiniChat
+                  environmentId={activeThreadRef.environmentId}
+                  threadId={activeThreadRef.threadId}
+                  onJumpToThread={onJumpToThread}
+                />
+              </div>
+            ) : (
+              <>
+                <div data-slot="sheet-panel" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                  <div className="flex flex-col gap-5 pb-4">
+                    {/* Task details metadata & primary actions bar */}
+                    {task !== null ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-3">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>{stageLabel}</span>
+                          <span aria-hidden>·</span>
+                          <span>{priorityLabel}</span>
+                          {card.projectLabel ? (
+                            <>
+                              <span aria-hidden>·</span>
+                              <span>{card.projectLabel}</span>
+                            </>
+                          ) : null}
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-2xs text-muted-foreground">{t("Stage")}</span>
-                            <Select
-                              value={stage}
-                              disabled={!canOperate}
-                              onValueChange={(value) => {
-                                if (value === "todo" || value === "doing" || value === "done") {
-                                  setStage(value);
-                                  setFormDirty(true);
-                                }
-                              }}
-                            >
-                              <SelectTrigger size="compact">
-                                <SelectValue>{stageLabel}</SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup>
-                                <SelectItem value="todo">
-                                  {t("To do", undefined, "board")}
-                                </SelectItem>
-                                <SelectItem value="doing">
-                                  {t("Doing", undefined, "board")}
-                                </SelectItem>
-                                <SelectItem value="done">
-                                  {t("Done", undefined, "board")}
-                                </SelectItem>
-                              </SelectPopup>
-                            </Select>
-                          </div>
-
-                          <div className="flex flex-col gap-1">
-                            <span className="text-2xs text-muted-foreground">{t("Priority")}</span>
-                            <Select
-                              value={priority}
-                              disabled={!canOperate}
-                              onValueChange={(value) => {
-                                if (value === "low" || value === "medium" || value === "high") {
-                                  setPriority(value);
-                                  setFormDirty(true);
-                                }
-                              }}
-                            >
-                              <SelectTrigger size="compact">
-                                <SelectValue>{priorityLabel}</SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup>
-                                <SelectItem value="high">{t("High")}</SelectItem>
-                                <SelectItem value="medium">{t("Medium")}</SelectItem>
-                                <SelectItem value="low">{t("Low")}</SelectItem>
-                              </SelectPopup>
-                            </Select>
-                          </div>
-
-                          <div className="flex flex-col gap-1">
-                            <span className="text-2xs text-muted-foreground">{t("Project")}</span>
-                            <Select
-                              value={projectKey}
-                              disabled={!canOperate}
-                              onValueChange={(value) => {
-                                setProjectKey(value ?? NONE_OPTION);
-                                setFormDirty(true);
-                              }}
-                            >
-                              <SelectTrigger size="compact">
-                                <SelectValue>{projectLabelText}</SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup>
-                                <SelectItem value={NONE_OPTION}>{t("Unassigned")}</SelectItem>
-                                {preservedProjectOption !== null ? (
-                                  <SelectItem value={preservedProjectOption.projectKey}>
-                                    {preservedProjectOption.label}
-                                  </SelectItem>
-                                ) : null}
-                                {projects.map((project) => (
-                                  <SelectItem key={project.projectKey} value={project.projectKey}>
-                                    {project.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectPopup>
-                            </Select>
-                          </div>
-
-                          <div className="flex flex-col gap-1">
-                            <span className="text-2xs text-muted-foreground">
-                              {t("Preferred host")}
-                            </span>
-                            <Select
-                              value={preferredEnvId}
-                              disabled={!canOperate}
-                              onValueChange={(value) => {
-                                setPreferredEnvId(value ?? NONE_OPTION);
-                                setFormDirty(true);
-                              }}
-                            >
-                              <SelectTrigger size="compact">
-                                <SelectValue>{preferredEnvLabel}</SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup>
-                                <SelectItem value={NONE_OPTION}>{t("All hosts")}</SelectItem>
-                                {environments.map((env) => (
-                                  <SelectItem key={env.environmentId} value={env.environmentId}>
-                                    {env.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectPopup>
-                            </Select>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <label className="text-2xs font-medium text-muted-foreground">
-                            {t("Summary")}
-                          </label>
-                          <Textarea
-                            rows={4}
-                            value={description}
-                            disabled={!canOperate}
-                            onChange={(event) => {
-                              setDescription(event.target.value);
-                              setFormDirty(true);
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <label className="text-2xs font-medium text-muted-foreground">
-                            {t("Confirmed scope")}
-                          </label>
-                          <Textarea
-                            rows={4}
-                            value={confirmedScope}
-                            disabled={!canOperate}
-                            onChange={(event) => {
-                              setConfirmedScope(event.target.value);
-                              setFormDirty(true);
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <label className="text-2xs font-medium text-muted-foreground">
-                            {t("Original words")}
-                          </label>
-                          <Textarea
-                            rows={3}
-                            value={rawInput}
-                            disabled={!canOperate}
-                            onChange={(event) => {
-                              setRawInput(event.target.value);
-                              setFormDirty(true);
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                          <label className="text-2xs font-medium text-muted-foreground">
-                            {t("Constraints and open questions")}
-                          </label>
-                          <Textarea
-                            rows={3}
-                            value={constraints}
-                            disabled={!canOperate}
-                            onChange={(event) => {
-                              setConstraints(event.target.value);
-                              setFormDirty(true);
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex justify-end gap-2">
-                          <Button size="xs" variant="ghost" onClick={handleCancelEdit}>
-                            {t("Cancel")}
-                          </Button>
-                          <Button
-                            size="xs"
-                            disabled={saving || title.trim().length === 0}
-                            onClick={() => void handleSaveTask()}
-                          >
-                            {t("Save changes")}
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-4">
-                        {hasReadableDetails ? (
-                          <>
-                            {task.description.trim().length > 0 ? (
-                              <div className="flex flex-col gap-1.5">
-                                <span className="text-2xs font-medium text-muted-foreground">
-                                  {t("Summary")}
-                                </span>
-                                <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
-                                  <ChatMarkdown text={task.description} cwd={undefined} />
-                                </div>
-                              </div>
-                            ) : null}
-
-                            {task.confirmedScope.trim().length > 0 ? (
-                              <div className="flex flex-col gap-1.5">
-                                <span className="text-2xs font-medium text-muted-foreground">
-                                  {t("Confirmed scope")}
-                                </span>
-                                <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
-                                  <ChatMarkdown text={task.confirmedScope} cwd={undefined} />
-                                </div>
-                              </div>
-                            ) : null}
-
-                            {task.rawInput.trim().length > 0 &&
-                            task.rawInput.trim() !== task.title.trim() &&
-                            task.rawInput.trim() !== task.description.trim() ? (
-                              <div className="flex flex-col gap-1.5">
-                                <span className="text-2xs font-medium text-muted-foreground">
-                                  {t("Original words")}
-                                </span>
-                                <div className="rounded-lg border border-border/50 bg-muted/25 px-3.5 py-2.5 text-sm leading-relaxed">
-                                  <ChatMarkdown text={task.rawInput} cwd={undefined} />
-                                </div>
-                              </div>
-                            ) : null}
-
-                            {task.constraints.trim().length > 0 ? (
-                              <div className="flex flex-col gap-1.5">
-                                <span className="text-2xs font-medium text-muted-foreground">
-                                  {t("Constraints and open questions")}
-                                </span>
-                                <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
-                                  <ChatMarkdown text={task.constraints} cwd={undefined} />
-                                </div>
-                              </div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <p className="text-xs text-muted-foreground/75">{t("No details yet")}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Acceptance checklist (always interactive) */}
-                    <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
-                      <span className="text-2xs font-medium text-muted-foreground">
-                        {t("Acceptance criteria")}
-                      </span>
-                      <div className="flex flex-col gap-1.5">
-                        {acceptance.map((item) => (
-                          <div
-                            key={item.id}
-                            className="group/ac flex items-center justify-between gap-2 rounded-md border border-border/50 px-2.5 py-1.5"
-                          >
-                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
-                              <Checkbox
-                                checked={item.done}
-                                disabled={!canOperate}
-                                onCheckedChange={(checked) =>
-                                  handleToggleAcceptance(item.id, checked === true)
-                                }
-                              />
-                              <span
-                                className={
-                                  item.done
-                                    ? "text-muted-foreground line-through"
-                                    : "text-foreground"
-                                }
-                              >
-                                {item.text}
-                              </span>
-                            </label>
-                            {canOperate ? (
-                              <div className="opacity-0 transition-opacity group-hover/ac:opacity-100 focus-within:opacity-100">
-                                <Button
-                                  aria-label={t("Delete")}
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  onClick={() => handleRemoveAcceptance(item.id)}
-                                >
-                                  <XIcon className="size-3" />
-                                </Button>
-                              </div>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                      {canOperate ? (
-                        <div className="flex items-center gap-1.5">
-                          <Input
-                            size="sm"
-                            value={newAcceptanceText}
-                            placeholder={t("Add acceptance item")}
-                            onChange={(event) => setNewAcceptanceText(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") {
-                                event.preventDefault();
-                                handleAddAcceptance();
-                              }
-                            }}
-                          />
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={newAcceptanceText.trim().length === 0}
-                            onClick={handleAddAcceptance}
-                          >
-                            <PlusIcon className="size-3.5" />
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-
-                    {/* Linked cross-environment threads */}
-                    <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-2xs font-medium text-muted-foreground">
-                          {t("Linked threads")}
-                        </span>
                         {canOperate ? (
-                          <div className="flex items-center gap-1.5">
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => void handleSendToMasterBot()}
-                            >
-                              <BotIcon className="size-3.5" />
-                              {t("Send to Master Bot")}
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              onClick={() => setChatPickerOpen((prev) => !prev)}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <SharedTooltipTrigger
+                              render={
+                                <Button
+                                  size="xs"
+                                  disabled={openingChat}
+                                  onClick={() => void handleStartChat()}
+                                />
+                              }
+                              label={t(
+                                "Open a draft chat in the project with this task attached. Nothing is sent automatically.",
+                              )}
                             >
                               <MessageSquarePlusIcon className="size-3.5" />
                               {t("Start chat")}
+                            </SharedTooltipTrigger>
+                            {normalizeEditableStage(task.stage) === "todo" ? (
+                              <SharedTooltipTrigger
+                                render={
+                                  <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={openingChat}
+                                    onClick={handleSplitInProject}
+                                  />
+                                }
+                                label={t(
+                                  "Open a draft chat in the project so the project agent can inspect code and propose subtasks for confirmation.",
+                                )}
+                              >
+                                <SplitIcon className="size-3" />
+                                {t("Split into tasks")}
+                              </SharedTooltipTrigger>
+                            ) : null}
+                            <Button
+                              size="xs"
+                              variant={editing ? "secondary" : "outline"}
+                              onClick={() => (editing ? handleCancelEdit() : setEditing(true))}
+                            >
+                              <PencilIcon className="size-3" />
+                              {editing ? t("Cancel") : t("Edit")}
                             </Button>
                           </div>
                         ) : null}
                       </div>
+                    ) : null}
 
-                      {card.linkedThreads.length === 0 ? (
-                        <p className="text-xs text-muted-foreground/75">
-                          {t("No linked threads yet")}
-                        </p>
-                      ) : (
-                        <div className="flex flex-col gap-1.5">
-                          {card.linkedThreads.map((entry) => {
-                            const providerRecord =
-                              entry.providerInstanceId !== null
-                                ? (providersByEnv
-                                    .get(entry.environmentId)
-                                    ?.find(
-                                      (provider) =>
-                                        provider.instanceId === entry.providerInstanceId,
-                                    ) ?? null)
-                                : null;
-                            return (
-                              <div
-                                key={`${entry.environmentId}:${entry.threadId}`}
-                                className="flex items-center justify-between gap-2 rounded-md border border-border/65 bg-card/50 px-2.5 py-2 text-xs"
-                              >
-                                <div className="flex min-w-0 flex-1 items-center gap-2">
-                                  {providerRecord ? (
-                                    <ProviderInstanceIcon
-                                      driverKind={providerRecord.driver}
-                                      displayName={
-                                        providerRecord.displayName ?? providerRecord.instanceId
-                                      }
-                                      accentColor={providerRecord.accentColor}
-                                      size="compact"
-                                      showBadge={false}
-                                      className="shrink-0"
-                                    />
-                                  ) : null}
-                                  <div className="flex min-w-0 flex-col">
-                                    <span className="truncate font-medium text-foreground">
-                                      {entry.title}
-                                    </span>
-                                    <span className="truncate font-mono text-2xs text-muted-foreground">
-                                      {entry.environmentShortLabel}
-                                      {entry.model ? ` · ${entry.model}` : ""}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1">
-                                  <Button
-                                    aria-label={t("Jump to thread")}
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    onClick={() =>
-                                      onJumpToThread(entry.environmentId, entry.threadId)
-                                    }
-                                  >
-                                    <ArrowUpRightIcon className="size-3.5" />
-                                  </Button>
-                                  {canOperate ? (
-                                    <Button
-                                      aria-label={t("Unlink thread")}
-                                      size="icon-xs"
-                                      variant="ghost"
-                                      onClick={() =>
-                                        void handleUnlink(entry.environmentId, entry.threadId)
-                                      }
-                                    >
-                                      <UnlinkIcon className="size-3 text-muted-foreground" />
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </div>
-                            );
-                          })}
+                    {/* Inline project/host picker when Start chat needs a project */}
+                    {task !== null && chatPickerOpen ? (
+                      <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card/80 p-3">
+                        <span className="text-xs font-medium text-foreground">
+                          {t("Pick host and project to start chat")}
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Select
+                            value={chatPickerEnvId}
+                            onValueChange={(value) => {
+                              setChatPickerEnvId(value ?? NONE_OPTION);
+                              setChatPickerProjectId(NONE_OPTION);
+                            }}
+                          >
+                            <SelectTrigger size="compact">
+                              <SelectValue>{pickerEnvLabel}</SelectValue>
+                            </SelectTrigger>
+                            <SelectPopup>
+                              {environments.map((env) => (
+                                <SelectItem key={env.environmentId} value={env.environmentId}>
+                                  {env.label}
+                                </SelectItem>
+                              ))}
+                            </SelectPopup>
+                          </Select>
+
+                          <Select
+                            value={chatPickerProjectId}
+                            onValueChange={(value) => setChatPickerProjectId(value ?? NONE_OPTION)}
+                          >
+                            <SelectTrigger size="compact">
+                              <SelectValue>{pickerProjectLabel}</SelectValue>
+                            </SelectTrigger>
+                            <SelectPopup>
+                              {projectsOnPickedHost.map((project) => (
+                                <SelectItem key={project.id} value={project.id}>
+                                  {project.title}
+                                </SelectItem>
+                              ))}
+                            </SelectPopup>
+                          </Select>
                         </div>
-                      )}
-                    </div>
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => setChatPickerOpen(false)}
+                          >
+                            {t("Cancel")}
+                          </Button>
+                          <Button
+                            size="xs"
+                            disabled={
+                              openingChat ||
+                              chatPickerEnvId === NONE_OPTION ||
+                              chatPickerProjectId === NONE_OPTION
+                            }
+                            onClick={() =>
+                              void handleStartChat({
+                                override: {
+                                  environmentId: chatPickerEnvId as EnvironmentId,
+                                  projectId: chatPickerProjectId as ProjectId,
+                                },
+                                ...(chatPickerStarterPrompt !== undefined
+                                  ? { starterPrompt: chatPickerStarterPrompt }
+                                  : {}),
+                              })
+                            }
+                          >
+                            <MessageSquarePlusIcon className="size-3.5" />
+                            {t("Open draft chat")}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
 
-                    {/* Optional manual review flag */}
-                    {canOperate && !task.manualNeedsYou && task.stage !== "done" ? (
-                      <div className="border-t border-border/60 pt-4">
-                        {manualFlagOpen ? (
-                          <div className="flex items-center gap-1.5">
-                            <Input
-                              size="sm"
-                              value={manualReasonDraft}
-                              placeholder={t("Reason (optional)")}
-                              onChange={(event) => setManualReasonDraft(event.target.value)}
-                            />
+                    {/* Inline live approvals / questions / subagent waits */}
+                    {pendingActionThreads.map((entry) => (
+                      <BoardInlinePendingActions
+                        key={`${entry.environmentId}:${entry.threadId}`}
+                        environmentId={entry.environmentId}
+                        threadId={entry.threadId}
+                        hostLabel={entry.environmentLabel}
+                        hasPendingSubagentRequest={entry.hasPendingSubagentRequest}
+                        hasPendingUserInput={entry.hasPendingUserInput}
+                        onJumpToThread={() => onJumpToThread(entry.environmentId, entry.threadId)}
+                      />
+                    ))}
+
+                    {/* Manual Needs Review notice */}
+                    {task?.manualNeedsYou ? (
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2.5 text-xs">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="font-medium text-warning">
+                            {t("Waiting for your decision")}
+                          </span>
+                          {task.manualNeedsYouReason ? (
+                            <span className="text-muted-foreground">
+                              {task.manualNeedsYouReason}
+                            </span>
+                          ) : null}
+                        </div>
+                        {canOperate ? (
+                          <div className="flex shrink-0 items-center gap-1.5">
                             <Button
                               size="xs"
                               variant="outline"
                               onClick={() => void handleToggleManualNeedsYou()}
                             >
-                              <FlagIcon className="size-3" />
-                              {t("Flag for review")}
+                              {t("Back to Doing")}
                             </Button>
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              aria-label={t("Cancel")}
-                              onClick={() => setManualFlagOpen(false)}
-                            >
-                              <XIcon className="size-3.5" />
+                            <Button size="xs" onClick={() => void handleConfirmDone()}>
+                              <CheckCheckIcon className="size-3.5" />
+                              {t("Confirm done")}
                             </Button>
                           </div>
-                        ) : (
-                          <Button size="xs" variant="ghost" onClick={() => setManualFlagOpen(true)}>
-                            <FlagIcon className="size-3 text-muted-foreground" />
-                            {t("Flag for review")}
-                          </Button>
-                        )}
+                        ) : null}
                       </div>
                     ) : null}
-                  </>
-                ) : null}
-              </div>
-            </div>
 
-            {task !== null && canOperate ? (
-              <div
-                data-slot="sheet-footer"
-                className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-6 py-3"
-              >
-                <div className="flex w-full items-center justify-between gap-2">
-                  <Button size="xs" variant="ghost" onClick={() => void handleDelete()}>
-                    <Trash2Icon className="size-3.5 text-muted-foreground" />
-                    {t("Delete task")}
-                  </Button>
-                  <div className="flex items-center gap-1.5">
-                    {normalizeEditableStage(task.stage) !== "done" ? (
-                      <Button size="xs" variant="outline" onClick={() => void handleConfirmDone()}>
-                        <CheckCheckIcon className="size-3.5" />
-                        {t("Confirm done")}
-                      </Button>
+                    {/* Formal task awaiting human confirmation */}
+                    {isFormalAwaitingConfirmation && canOperate ? (
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-success/30 bg-success/5 px-3 py-2.5 text-xs">
+                        <span className="font-medium text-foreground">
+                          {t("Awaiting confirmation")}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => void handleReturnToDoing()}
+                          >
+                            <RotateCcwIcon className="size-3" />
+                            {t("Back to Doing")}
+                          </Button>
+                          <Button size="xs" onClick={() => void handleConfirmDone()}>
+                            <CheckCheckIcon className="size-3.5" />
+                            {t("Confirm done")}
+                          </Button>
+                        </div>
+                      </div>
                     ) : null}
-                    <Button size="xs" variant="outline" onClick={() => void handleArchive()}>
-                      <ArchiveIcon className="size-3.5" />
-                      {t("Archive")}
-                    </Button>
+
+                    {/* Formal task: Read Mode vs Edit Mode */}
+                    {task !== null ? (
+                      <>
+                        {/* Origin source thread link */}
+                        {task.sourceEnvironmentId && task.sourceThreadId ? (
+                          <div className="flex items-center justify-between rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs">
+                            <span className="text-muted-foreground">{t("From source chat")}</span>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={() =>
+                                onJumpToThread(task.sourceEnvironmentId!, task.sourceThreadId!)
+                              }
+                            >
+                              {t("Open thread")}
+                              <ArrowUpRightIcon className="size-3.5" />
+                            </Button>
+                          </div>
+                        ) : null}
+
+                        {editing ? (
+                          <div className="flex flex-col gap-3.5">
+                            <div className="flex flex-col gap-1">
+                              <label className="text-2xs font-medium text-muted-foreground">
+                                {t("Title")}
+                              </label>
+                              <Input
+                                value={title}
+                                disabled={!canOperate}
+                                onChange={(event) => {
+                                  setTitle(event.target.value);
+                                  setFormDirty(true);
+                                }}
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div className="flex flex-col gap-1">
+                                <span className="text-2xs text-muted-foreground">{t("Stage")}</span>
+                                <Select
+                                  value={stage}
+                                  disabled={!canOperate}
+                                  onValueChange={(value) => {
+                                    if (value === "todo" || value === "doing" || value === "done") {
+                                      setStage(value);
+                                      setFormDirty(true);
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger size="compact">
+                                    <SelectValue>{stageLabel}</SelectValue>
+                                  </SelectTrigger>
+                                  <SelectPopup>
+                                    <SelectItem value="todo">
+                                      {t("To do", undefined, "board")}
+                                    </SelectItem>
+                                    <SelectItem value="doing">
+                                      {t("Doing", undefined, "board")}
+                                    </SelectItem>
+                                    <SelectItem value="done">
+                                      {t("Done", undefined, "board")}
+                                    </SelectItem>
+                                  </SelectPopup>
+                                </Select>
+                              </div>
+
+                              <div className="flex flex-col gap-1">
+                                <span className="text-2xs text-muted-foreground">
+                                  {t("Priority")}
+                                </span>
+                                <Select
+                                  value={priority}
+                                  disabled={!canOperate}
+                                  onValueChange={(value) => {
+                                    if (value === "low" || value === "medium" || value === "high") {
+                                      setPriority(value);
+                                      setFormDirty(true);
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger size="compact">
+                                    <SelectValue>{priorityLabel}</SelectValue>
+                                  </SelectTrigger>
+                                  <SelectPopup>
+                                    <SelectItem value="high">{t("High")}</SelectItem>
+                                    <SelectItem value="medium">{t("Medium")}</SelectItem>
+                                    <SelectItem value="low">{t("Low")}</SelectItem>
+                                  </SelectPopup>
+                                </Select>
+                              </div>
+
+                              <div className="flex flex-col gap-1">
+                                <span className="text-2xs text-muted-foreground">
+                                  {t("Project")}
+                                </span>
+                                <Select
+                                  value={projectKey}
+                                  disabled={!canOperate}
+                                  onValueChange={(value) => {
+                                    setProjectKey(value ?? NONE_OPTION);
+                                    setFormDirty(true);
+                                  }}
+                                >
+                                  <SelectTrigger size="compact">
+                                    <SelectValue>{projectLabelText}</SelectValue>
+                                  </SelectTrigger>
+                                  <SelectPopup>
+                                    <SelectItem value={NONE_OPTION}>{t("Unassigned")}</SelectItem>
+                                    {preservedProjectOption !== null ? (
+                                      <SelectItem value={preservedProjectOption.projectKey}>
+                                        {preservedProjectOption.label}
+                                      </SelectItem>
+                                    ) : null}
+                                    {projects.map((project) => (
+                                      <SelectItem
+                                        key={project.projectKey}
+                                        value={project.projectKey}
+                                      >
+                                        {project.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectPopup>
+                                </Select>
+                              </div>
+
+                              <div className="flex flex-col gap-1">
+                                <span className="text-2xs text-muted-foreground">
+                                  {t("Preferred host")}
+                                </span>
+                                <Select
+                                  value={preferredEnvId}
+                                  disabled={!canOperate}
+                                  onValueChange={(value) => {
+                                    setPreferredEnvId(value ?? NONE_OPTION);
+                                    setFormDirty(true);
+                                  }}
+                                >
+                                  <SelectTrigger size="compact">
+                                    <SelectValue>{preferredEnvLabel}</SelectValue>
+                                  </SelectTrigger>
+                                  <SelectPopup>
+                                    <SelectItem value={NONE_OPTION}>{t("All hosts")}</SelectItem>
+                                    {environments.map((env) => (
+                                      <SelectItem key={env.environmentId} value={env.environmentId}>
+                                        {env.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectPopup>
+                                </Select>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              <label className="text-2xs font-medium text-muted-foreground">
+                                {t("Summary")}
+                              </label>
+                              <Textarea
+                                rows={4}
+                                value={description}
+                                disabled={!canOperate}
+                                onChange={(event) => {
+                                  setDescription(event.target.value);
+                                  setFormDirty(true);
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              <label className="text-2xs font-medium text-muted-foreground">
+                                {t("Confirmed scope")}
+                              </label>
+                              <Textarea
+                                rows={4}
+                                value={confirmedScope}
+                                disabled={!canOperate}
+                                onChange={(event) => {
+                                  setConfirmedScope(event.target.value);
+                                  setFormDirty(true);
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              <label className="text-2xs font-medium text-muted-foreground">
+                                {t("Original words")}
+                              </label>
+                              <Textarea
+                                rows={3}
+                                value={rawInput}
+                                disabled={!canOperate}
+                                onChange={(event) => {
+                                  setRawInput(event.target.value);
+                                  setFormDirty(true);
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              <label className="text-2xs font-medium text-muted-foreground">
+                                {t("Constraints and open questions")}
+                              </label>
+                              <Textarea
+                                rows={3}
+                                value={constraints}
+                                disabled={!canOperate}
+                                onChange={(event) => {
+                                  setConstraints(event.target.value);
+                                  setFormDirty(true);
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex justify-end gap-2">
+                              <Button size="xs" variant="ghost" onClick={handleCancelEdit}>
+                                {t("Cancel")}
+                              </Button>
+                              <Button
+                                size="xs"
+                                disabled={saving || title.trim().length === 0}
+                                onClick={() => void handleSaveTask()}
+                              >
+                                {t("Save changes")}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-4">
+                            {hasReadableDetails ? (
+                              <>
+                                {task.description.trim().length > 0 ? (
+                                  <div className="flex flex-col gap-1.5">
+                                    <span className="text-2xs font-medium text-muted-foreground">
+                                      {t("Summary")}
+                                    </span>
+                                    <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
+                                      <ChatMarkdown text={task.description} cwd={undefined} />
+                                    </div>
+                                  </div>
+                                ) : null}
+
+                                {task.confirmedScope.trim().length > 0 ? (
+                                  <div className="flex flex-col gap-1.5">
+                                    <span className="text-2xs font-medium text-muted-foreground">
+                                      {t("Confirmed scope")}
+                                    </span>
+                                    <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
+                                      <ChatMarkdown text={task.confirmedScope} cwd={undefined} />
+                                    </div>
+                                  </div>
+                                ) : null}
+
+                                {task.rawInput.trim().length > 0 &&
+                                task.rawInput.trim() !== task.title.trim() &&
+                                task.rawInput.trim() !== task.description.trim() ? (
+                                  <div className="flex flex-col gap-1.5">
+                                    <span className="text-2xs font-medium text-muted-foreground">
+                                      {t("Original words")}
+                                    </span>
+                                    <div className="rounded-lg border border-border/50 bg-muted/25 px-3.5 py-2.5 text-sm leading-relaxed">
+                                      <ChatMarkdown text={task.rawInput} cwd={undefined} />
+                                    </div>
+                                  </div>
+                                ) : null}
+
+                                {task.constraints.trim().length > 0 ? (
+                                  <div className="flex flex-col gap-1.5">
+                                    <span className="text-2xs font-medium text-muted-foreground">
+                                      {t("Constraints and open questions")}
+                                    </span>
+                                    <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
+                                      <ChatMarkdown text={task.constraints} cwd={undefined} />
+                                    </div>
+                                  </div>
+                                ) : null}
+                              </>
+                            ) : (
+                              <p className="text-xs text-muted-foreground/75">
+                                {t("No details yet")}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Acceptance checklist (always interactive) */}
+                        <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
+                          <span className="text-2xs font-medium text-muted-foreground">
+                            {t("Acceptance criteria")}
+                          </span>
+                          <div className="flex flex-col gap-1.5">
+                            {acceptance.map((item) => (
+                              <div
+                                key={item.id}
+                                className="group/ac flex items-center justify-between gap-2 rounded-md border border-border/50 px-2.5 py-1.5"
+                              >
+                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
+                                  <Checkbox
+                                    checked={item.done}
+                                    disabled={!canOperate}
+                                    onCheckedChange={(checked) =>
+                                      handleToggleAcceptance(item.id, checked === true)
+                                    }
+                                  />
+                                  <span
+                                    className={
+                                      item.done
+                                        ? "text-muted-foreground line-through"
+                                        : "text-foreground"
+                                    }
+                                  >
+                                    {item.text}
+                                  </span>
+                                </label>
+                                {canOperate ? (
+                                  <div className="opacity-0 transition-opacity group-hover/ac:opacity-100 focus-within:opacity-100">
+                                    <Button
+                                      aria-label={t("Delete")}
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      onClick={() => handleRemoveAcceptance(item.id)}
+                                    >
+                                      <XIcon className="size-3" />
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                          {canOperate ? (
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                size="sm"
+                                value={newAcceptanceText}
+                                placeholder={t("Add acceptance item")}
+                                onChange={(event) => setNewAcceptanceText(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    handleAddAcceptance();
+                                  }
+                                }}
+                              />
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={newAcceptanceText.trim().length === 0}
+                                onClick={handleAddAcceptance}
+                              >
+                                <PlusIcon className="size-3.5" />
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        {/* Linked cross-environment threads */}
+                        <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-2xs font-medium text-muted-foreground">
+                              {t("Linked threads")}
+                            </span>
+                            {canOperate ? (
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => void handleSendToMasterBot()}
+                                >
+                                  <BotIcon className="size-3.5" />
+                                  {t("Send to Master Bot")}
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => setChatPickerOpen((prev) => !prev)}
+                                >
+                                  <MessageSquarePlusIcon className="size-3.5" />
+                                  {t("Start chat")}
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+
+                          {card.linkedThreads.length === 0 ? (
+                            <p className="text-xs text-muted-foreground/75">
+                              {t("No linked threads yet")}
+                            </p>
+                          ) : (
+                            <div className="flex flex-col gap-1.5">
+                              {card.linkedThreads.map((entry) => {
+                                const providerRecord =
+                                  entry.providerInstanceId !== null
+                                    ? (providersByEnv
+                                        .get(entry.environmentId)
+                                        ?.find(
+                                          (provider) =>
+                                            provider.instanceId === entry.providerInstanceId,
+                                        ) ?? null)
+                                    : null;
+                                return (
+                                  <div
+                                    key={`${entry.environmentId}:${entry.threadId}`}
+                                    className="flex items-center justify-between gap-2 rounded-md border border-border/65 bg-card/50 px-2.5 py-2 text-xs"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedThreadKey(
+                                          linkedThreadKey(entry.environmentId, entry.threadId),
+                                        );
+                                        setViewMode("chat");
+                                      }}
+                                      className="flex min-w-0 flex-1 items-center gap-2 text-left transition-opacity hover:opacity-80"
+                                    >
+                                      {providerRecord ? (
+                                        <ProviderInstanceIcon
+                                          driverKind={providerRecord.driver}
+                                          displayName={
+                                            providerRecord.displayName ?? providerRecord.instanceId
+                                          }
+                                          accentColor={providerRecord.accentColor}
+                                          size="compact"
+                                          showBadge={false}
+                                          className="shrink-0"
+                                        />
+                                      ) : null}
+                                      <div className="flex min-w-0 flex-col">
+                                        <span className="truncate font-medium text-foreground">
+                                          {entry.title}
+                                        </span>
+                                        <span className="truncate font-mono text-2xs text-muted-foreground">
+                                          {entry.environmentShortLabel}
+                                          {entry.model ? ` · ${entry.model}` : ""}
+                                        </span>
+                                      </div>
+                                    </button>
+                                    <div className="flex shrink-0 items-center gap-1">
+                                      <Button
+                                        aria-label={t("Jump to thread")}
+                                        size="icon-xs"
+                                        variant="ghost"
+                                        onClick={() =>
+                                          onJumpToThread(entry.environmentId, entry.threadId)
+                                        }
+                                      >
+                                        <ArrowUpRightIcon className="size-3.5" />
+                                      </Button>
+                                      {canOperate ? (
+                                        <Button
+                                          aria-label={t("Unlink thread")}
+                                          size="icon-xs"
+                                          variant="ghost"
+                                          onClick={() =>
+                                            void handleUnlink(entry.environmentId, entry.threadId)
+                                          }
+                                        >
+                                          <UnlinkIcon className="size-3 text-muted-foreground" />
+                                        </Button>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Optional manual review flag */}
+                        {canOperate && !task.manualNeedsYou && task.stage !== "done" ? (
+                          <div className="border-t border-border/60 pt-4">
+                            {manualFlagOpen ? (
+                              <div className="flex items-center gap-1.5">
+                                <Input
+                                  size="sm"
+                                  value={manualReasonDraft}
+                                  placeholder={t("Reason (optional)")}
+                                  onChange={(event) => setManualReasonDraft(event.target.value)}
+                                />
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => void handleToggleManualNeedsYou()}
+                                >
+                                  <FlagIcon className="size-3" />
+                                  {t("Flag for review")}
+                                </Button>
+                                <Button
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  aria-label={t("Cancel")}
+                                  onClick={() => setManualFlagOpen(false)}
+                                >
+                                  <XIcon className="size-3.5" />
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => setManualFlagOpen(true)}
+                              >
+                                <FlagIcon className="size-3 text-muted-foreground" />
+                                {t("Flag for review")}
+                              </Button>
+                            )}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
                   </div>
                 </div>
-              </div>
-            ) : null}
+
+                {task !== null && canOperate ? (
+                  <div
+                    data-slot="sheet-footer"
+                    className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-6 py-3"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <Button size="xs" variant="ghost" onClick={() => void handleDelete()}>
+                        <Trash2Icon className="size-3.5 text-muted-foreground" />
+                        {t("Delete task")}
+                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        {normalizeEditableStage(task.stage) !== "done" ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => void handleConfirmDone()}
+                          >
+                            <CheckCheckIcon className="size-3.5" />
+                            {t("Confirm done")}
+                          </Button>
+                        ) : null}
+                        <Button size="xs" variant="outline" onClick={() => void handleArchive()}>
+                          <ArchiveIcon className="size-3.5" />
+                          {t("Archive")}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
           </>
         ) : null}
       </SheetPopup>
