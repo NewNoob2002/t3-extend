@@ -1,19 +1,16 @@
 // fork: four-swimlane cross-environment project board page (Linear-style, icon-first, zero clutter).
-import type { BoardCard, BoardLaneId } from "@t3tools/client-runtime/fork/board/boardProjection";
+import type {
+  BoardCard,
+  BoardLaneId,
+  BoardOrdinaryThreadMode,
+} from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ForkBoardActiveStage, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArchiveIcon,
-  BotIcon,
-  LayoutGridIcon,
-  MessageSquareDotIcon,
-  PlusIcon,
-  Rows3Icon,
-} from "lucide-react";
+import { ArchiveIcon, BotIcon, LayoutGridIcon, PlusIcon, Rows3Icon } from "lucide-react";
 
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { Button } from "../../components/ui/button";
@@ -30,7 +27,6 @@ import { SidebarInset } from "../../components/ui/sidebar";
 import { toastManager } from "../../components/ui/toast";
 import { isElectron } from "../../env";
 import { useT } from "../../hooks/useT";
-import { cn } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { BoardDetailDrawer } from "./BoardDetailDrawer";
@@ -61,7 +57,7 @@ export function BoardPage() {
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
   const layout = useBoardUiStore((state) => state.layout);
-  const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
+  const ordinaryThreadMode = useBoardUiStore((state) => state.ordinaryThreadMode);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
   const selectedCardKey = useBoardUiStore((state) => state.selectedCardKey);
   const createDialogOpen = useBoardUiStore((state) => state.createDialogOpen);
@@ -71,9 +67,7 @@ export function BoardPage() {
   const setProjectKey = useBoardUiStore((state) => state.setProjectKey);
   const setFilterEnvironmentId = useBoardUiStore((state) => state.setFilterEnvironmentId);
   const setLayout = useBoardUiStore((state) => state.setLayout);
-  const toggleIncludeOrdinaryThreads = useBoardUiStore(
-    (state) => state.toggleIncludeOrdinaryThreads,
-  );
+  const setOrdinaryThreadMode = useBoardUiStore((state) => state.setOrdinaryThreadMode);
   const setSearchQuery = useBoardUiStore((state) => state.setSearchQuery);
   const setSelectedCardKey = useBoardUiStore((state) => state.setSelectedCardKey);
   const openCreateDialog = useBoardUiStore((state) => state.openCreateDialog);
@@ -209,6 +203,19 @@ export function BoardPage() {
       : (environments.find((env) => env.environmentId === filterEnvironmentId)?.label ??
         t("All hosts"));
 
+  const selectedOrdinaryModeLabel =
+    ordinaryThreadMode === "recent_24h"
+      ? t("Active 24h")
+      : ordinaryThreadMode === "running_only"
+        ? t("Running only")
+        : t("Tasks only");
+
+  const handleOrdinaryModeChange = (value: string | null) => {
+    if (value === "recent_24h" || value === "running_only" || value === "off") {
+      setOrdinaryThreadMode(value satisfies BoardOrdinaryThreadMode);
+    }
+  };
+
   return (
     <SidebarInset className="flex h-svh min-h-0 flex-col overflow-hidden md:h-dvh">
       <WorkspacePageHeader
@@ -220,7 +227,7 @@ export function BoardPage() {
             {t("Project board")}
           </h1>
 
-          <div className="hidden items-center gap-1.5 sm:flex">
+          <div className="hidden items-center gap-1.5 lg:flex">
             <Select
               value={projectKey ?? ALL_VALUE}
               onValueChange={(value) => setProjectKey(!value || value === ALL_VALUE ? null : value)}
@@ -259,6 +266,17 @@ export function BoardPage() {
               </SelectPopup>
             </Select>
 
+            <Select value={ordinaryThreadMode} onValueChange={handleOrdinaryModeChange}>
+              <SelectTrigger size="compact" variant="ghost">
+                <SelectValue>{selectedOrdinaryModeLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="recent_24h">{t("Active 24h")}</SelectItem>
+                <SelectItem value="running_only">{t("Running only")}</SelectItem>
+                <SelectItem value="off">{t("Tasks only")}</SelectItem>
+              </SelectPopup>
+            </Select>
+
             <div className="w-40">
               <Input
                 size="sm"
@@ -288,32 +306,6 @@ export function BoardPage() {
             ) : (
               <Rows3Icon className="size-4" />
             )}
-          </SharedTooltipTrigger>
-
-          <SharedTooltipTrigger
-            render={
-              <Button
-                aria-label={
-                  includeOrdinaryThreads
-                    ? t("Hide ordinary threads")
-                    : t("Include ordinary threads")
-                }
-                aria-pressed={includeOrdinaryThreads}
-                size="icon-sm"
-                variant="ghost"
-                onClick={toggleIncludeOrdinaryThreads}
-              />
-            }
-            label={
-              includeOrdinaryThreads ? t("Hide ordinary threads") : t("Include ordinary threads")
-            }
-          >
-            <MessageSquareDotIcon
-              className={cn(
-                "size-4",
-                includeOrdinaryThreads ? "text-foreground" : "text-muted-foreground/60",
-              )}
-            />
           </SharedTooltipTrigger>
 
           <SharedTooltipTrigger
@@ -363,7 +355,7 @@ export function BoardPage() {
       </WorkspacePageHeader>
 
       {/* Compact filter strip for narrow viewports */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-3.5 py-2 sm:hidden">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 px-3.5 py-2 lg:hidden">
         <Select
           value={projectKey ?? ALL_VALUE}
           onValueChange={(value) => setProjectKey(!value || value === ALL_VALUE ? null : value)}
@@ -397,6 +389,17 @@ export function BoardPage() {
                 {env.label}
               </SelectItem>
             ))}
+          </SelectPopup>
+        </Select>
+
+        <Select value={ordinaryThreadMode} onValueChange={handleOrdinaryModeChange}>
+          <SelectTrigger size="compact" variant="ghost">
+            <SelectValue>{selectedOrdinaryModeLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="recent_24h">{t("Active 24h")}</SelectItem>
+            <SelectItem value="running_only">{t("Running only")}</SelectItem>
+            <SelectItem value="off">{t("Tasks only")}</SelectItem>
           </SelectPopup>
         </Select>
 
