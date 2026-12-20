@@ -215,6 +215,7 @@ export function useOpenBoardTaskChat() {
     readonly task: ForkBoardTask;
     readonly masterEnvironmentId: EnvironmentId;
     readonly override?: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId };
+    readonly starterPrompt?: string;
   }): Promise<OpenBoardTaskChatOutcome> => {
     const projectRef = resolveProjectRefForTask(
       input.task,
@@ -224,7 +225,12 @@ export function useOpenBoardTaskChat() {
     if (projectRef === null) {
       return { opened: false, reason: "missing_project" };
     }
-    const opened = await openNewThreadAsPicked(() => openNewThread(projectRef));
+    const opened = await openNewThreadAsPicked(() =>
+      openNewThread(
+        projectRef,
+        input.starterPrompt !== undefined ? { prompt: input.starterPrompt } : undefined,
+      ),
+    );
     if (opened === null) {
       return { opened: false, reason: "failed" };
     }

@@ -107,6 +107,43 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
     prefix TEXT PRIMARY KEY,
     next_seq INTEGER NOT NULL
   )`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_suggestions (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    project_key TEXT,
+    project_label TEXT,
+    priority TEXT NOT NULL DEFAULT 'medium',
+    raw_input TEXT NOT NULL DEFAULT '',
+    confirmed_scope TEXT NOT NULL DEFAULT '',
+    constraints TEXT NOT NULL DEFAULT '',
+    acceptance_json TEXT NOT NULL DEFAULT '[]',
+    source_environment_id TEXT NOT NULL,
+    source_thread_id TEXT NOT NULL,
+    source_thread_title TEXT NOT NULL DEFAULT '',
+    source_run_id TEXT,
+    fingerprint TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`;
+
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_suggestions_status
+    ON fork_board_suggestions (status, created_at DESC)`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_intake_settings (
+    id TEXT PRIMARY KEY,
+    auto_extract_enabled INTEGER NOT NULL DEFAULT 1,
+    helper_model_selection_json TEXT,
+    updated_at TEXT NOT NULL
+  )`;
+
+  yield* sql`CREATE TABLE IF NOT EXISTS fork_board_scanned_runs (
+    thread_id TEXT PRIMARY KEY,
+    last_run_id TEXT NOT NULL,
+    scanned_at TEXT NOT NULL
+  )`;
 });
 
 export function slugifyBotId(botId: string): string {

@@ -1,13 +1,18 @@
 import {
   FORK_BOARD_WS_METHODS,
+  type ForkBoardBatchCreateTasksInput,
   type ForkBoardCreateTaskInput,
+  type ForkBoardExtractFromThreadInput,
   type ForkBoardLinkThreadInput,
   type ForkBoardMoveStageInput,
   type ForkBoardPromoteThreadInput,
+  type ForkBoardQuickCaptureInput,
   type ForkBoardRestoreTaskInput,
   type ForkBoardSetManualNeedsYouInput,
+  type ForkBoardSuggestionIdInput,
   type ForkBoardTaskIdInput,
   type ForkBoardUnlinkThreadInput,
+  type ForkBoardUpdateIntakeSettingsInput,
   type ForkBoardUpdateTaskInput,
   type ForkBotGetStateInput,
   type ForkBotNewTopicInput,
@@ -15,12 +20,14 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import * as ForkBoardIntakeService from "./ForkBoardIntakeService.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
 import * as ForkBotService from "./ForkBotService.ts";
 
 export const makeForkBoardRpcHandlers = Effect.fn("makeForkBoardRpcHandlers")(function* () {
   const board = yield* ForkBoardService.ForkBoardService;
   const bots = yield* ForkBotService.ForkBotService;
+  const intake = yield* ForkBoardIntakeService.ForkBoardIntakeService;
   const M = FORK_BOARD_WS_METHODS;
 
   return {
@@ -41,5 +48,17 @@ export const makeForkBoardRpcHandlers = Effect.fn("makeForkBoardRpcHandlers")(fu
     [M.boardPromoteThread]: (input: ForkBoardPromoteThreadInput) => board.promoteThread(input),
     [M.boardSetManualNeedsYou]: (input: ForkBoardSetManualNeedsYouInput) =>
       board.setManualNeedsYou(input),
+    [M.boardBatchCreateTasks]: (input: ForkBoardBatchCreateTasksInput) =>
+      board.batchCreateTasks(input.tasks).pipe(Effect.map((tasks) => ({ tasks: [...tasks] }))),
+    [M.boardQuickCapture]: (input: ForkBoardQuickCaptureInput) => intake.quickCapture(input),
+    [M.boardAcceptSuggestion]: (input: ForkBoardSuggestionIdInput) =>
+      board.acceptSuggestion(input.suggestionId),
+    [M.boardDismissSuggestion]: (input: ForkBoardSuggestionIdInput) =>
+      board.dismissSuggestion(input.suggestionId).pipe(Effect.as({})),
+    [M.boardDismissAllSuggestions]: () => board.dismissAllSuggestions.pipe(Effect.as({})),
+    [M.boardExtractFromThread]: (input: ForkBoardExtractFromThreadInput) =>
+      intake.extractFromThread(input),
+    [M.boardUpdateIntakeSettings]: (input: ForkBoardUpdateIntakeSettingsInput) =>
+      board.updateIntakeSettings(input),
   };
 });

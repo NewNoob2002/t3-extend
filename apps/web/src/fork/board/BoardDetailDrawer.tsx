@@ -29,6 +29,7 @@ import {
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
+  SplitIcon,
   Trash2Icon,
   UnlinkIcon,
   XIcon,
@@ -165,6 +166,9 @@ export function BoardDetailDrawer({
   const [saving, setSaving] = useState(false);
 
   const [chatPickerOpen, setChatPickerOpen] = useState(false);
+  const [chatPickerStarterPrompt, setChatPickerStarterPrompt] = useState<string | undefined>(
+    undefined,
+  );
   const [chatPickerEnvId, setChatPickerEnvId] = useState<string>(
     task?.preferredEnvironmentId ?? environments[0]?.environmentId ?? NONE_OPTION,
   );
@@ -190,6 +194,7 @@ export function BoardDetailDrawer({
     setManualReasonDraft(task?.manualNeedsYouReason ?? "");
     setManualFlagOpen(false);
     setChatPickerOpen(false);
+    setChatPickerStarterPrompt(undefined);
     setChatPickerEnvId(
       task?.preferredEnvironmentId ??
         masterEnvironmentId ??
@@ -452,28 +457,42 @@ export function BoardDetailDrawer({
     }
   };
 
-  const handleStartChat = async (override?: {
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
+  const handleStartChat = async (options?: {
+    readonly override?: {
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+    };
+    readonly starterPrompt?: string;
   }) => {
     if (!task || masterEnvironmentId === null || openingChat) return;
     setOpeningChat(true);
     const outcome = await openTaskChat({
       task,
       masterEnvironmentId,
-      ...(override ? { override } : {}),
+      ...(options?.override ? { override: options.override } : {}),
+      ...(options?.starterPrompt !== undefined ? { starterPrompt: options.starterPrompt } : {}),
     });
     setOpeningChat(false);
     if (outcome.opened) {
       setChatPickerOpen(false);
+      setChatPickerStarterPrompt(undefined);
       onClose();
       return;
     }
     if (outcome.reason === "missing_project") {
+      setChatPickerStarterPrompt(options?.starterPrompt);
       setChatPickerOpen(true);
       return;
     }
     toastManager.add({ type: "error", title: t("Could not open draft chat") });
+  };
+
+  const handleSplitInProject = () => {
+    void handleStartChat({
+      starterPrompt: t(
+        "Please read this project's codebase and split this task into 2 to 5 independent subtasks. List the proposed titles, scopes, and acceptance criteria for my confirmation first before creating board cards.",
+      ),
+    });
   };
 
   const handleSendToMasterBot = async () => {
@@ -613,6 +632,24 @@ export function BoardDetailDrawer({
                       <MessageSquarePlusIcon className="size-3.5" />
                       {t("Start chat")}
                     </SharedTooltipTrigger>
+                    {normalizeEditableStage(task.stage) === "todo" ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={openingChat}
+                            onClick={handleSplitInProject}
+                          />
+                        }
+                        label={t(
+                          "Open a draft chat in the project so the project agent can inspect code and propose subtasks for confirmation.",
+                        )}
+                      >
+                        <SplitIcon className="size-3" />
+                        {t("Split into tasks")}
+                      </SharedTooltipTrigger>
+                    ) : null}
                     <Button
                       size="xs"
                       variant={editing ? "secondary" : "outline"}
@@ -688,8 +725,13 @@ export function BoardDetailDrawer({
                         }
                         onClick={() =>
                           void handleStartChat({
-                            environmentId: chatPickerEnvId as EnvironmentId,
-                            projectId: chatPickerProjectId as ProjectId,
+                            override: {
+                              environmentId: chatPickerEnvId as EnvironmentId,
+                              projectId: chatPickerProjectId as ProjectId,
+                            },
+                            ...(chatPickerStarterPrompt !== undefined
+                              ? { starterPrompt: chatPickerStarterPrompt }
+                              : {}),
                           })
                         }
                       >
