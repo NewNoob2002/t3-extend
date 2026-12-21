@@ -6358,6 +6358,7 @@
   "8fd193dc021bfb86": "Quota d’utilisation des modèles tiers comme Claude, GPT et Gemini.",
   "0f3a7823d6ec8641": [["provider"], " sur ", ["environment"]],
   "efc8a6612d4bb7e9": "5-hour",
+  "47758ddf072d9633": "Session",
   "2e8ae3eb931fdfe5": "Weekly",
   "fafd130aa674dc4c": "Monthly",
   "2551c0a8344dd46f": "Monthly credit limit",
@@ -6377,6 +6378,7 @@
   "5a4ee24a9fb11b18": "Limits are not available while Antigravity uses your agy CLI sign-in on this system. Set Login source to Separate sign-in to see them.",
   "e06e5bd5f6109ff3": "Sign in with Google to see Antigravity limits.",
   "55f2692634a68afa": "This Antigravity sign-in no longer works. Sign in to the account again.",
+  "b2e5a7fd29541252": "Codex is using a custom endpoint. Enable \"Read subscription limits through a custom endpoint\" in Codex settings to show your signed-in ChatGPT account's limits.",
   "bab82f0afb2e27af": "Autorisez l'accès à l'utilisation pour afficher les limites de cet agent.",
   "8d4299c18369f2e4": "Ce compte n’a pas de limites d’abonnement.",
   "b44af9ec1c794684": "Impossible de lire les limites.",
@@ -23352,8 +23354,24 @@
   "1c882890d60a10ff": "Restaure",
   "978ddc74c8ebe025": ["+", ["percent"], " % du quota"],
   "a8a79aa2f38c0d46": "Segment",
+  "a8358b28ec9bcf39": "Switch to remaining",
+  "02498967de657411": "Switch to used",
+  "f98314f81baabaea": "Not used yet",
   "6bbf019322d4310a": "Plafond de 0 $",
   "809a44f7d19a7a67": "Gérer l’utilisation",
+  "46584a63459697ea": "Custom endpoint",
+  "039af18f563dc7d5": "Enable subscription limits",
+  "a1c9d0a0b52fb2e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " provider reporting limits"],
+        "other": [["count"], " providers reporting limits"]
+      }
+    ]
+  ],
+  "da123e4da8c9922e": "Usage display mode",
   "8df7cab528d61531": "utilisés",
   "a00e74aaa421c524": "restant",
   "79dc57b3b1a40f91": [
@@ -23377,6 +23395,7 @@
     }
   ],
   "25ec30a3a6efcc34": "T3 Extend ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
+  "fb9ea7b0a1eedbc3": "Codex is using a custom endpoint, so subscription limits are hidden by default. Enable reading to fetch your signed-in ChatGPT account's limits through Codex CLI.",
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",

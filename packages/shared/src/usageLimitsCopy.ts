@@ -1,7 +1,7 @@
 import {
   ANTIGRAVITY_USAGE_MIN_VERSION,
   type AntigravityQuotaGroup,
-  type AntigravityUsageNoticeCode,
+  type ForkUsageNoticeCode, // fork:
   type ProviderConsumeResetCreditInput,
   type ServerProviderResetCredits,
   type ServerProviderUsageLimits,
@@ -65,6 +65,7 @@ export function collectExternalUsageLinks(presentations: LimitPresentations, res
 // language. Names it does not know (a model family, a provider's own wording) stay as sent.
 const USAGE_WINDOW_COPY: ReadonlyMap<string, string | Msg> = new Map([
   ["5-hour", msg({ context: "usage limit window" })`5-hour`],
+  ["Session", msg({ context: "usage limit window" })`Session`],
   ["Weekly", msg({ context: "usage limit window" })`Weekly`],
   ["Monthly", msg({ context: "usage limit window" })`Monthly`],
   ["Monthly credit limit", msg("Monthly credit limit")],
@@ -100,8 +101,8 @@ export function antigravityQuotaGroupLabel(
   return group === "gemini" ? "Gemini" : resolve(msg("Claude & GPT"));
 }
 
-// fork: why Antigravity has no reading, by the `unavailable.code` the server sends with its English.
-const ANTIGRAVITY_NOTICE_COPY: Readonly<Record<AntigravityUsageNoticeCode, () => string | Msg>> = {
+// fork: why Antigravity or Codex has no reading, by the `unavailable.code` the server sends with its English.
+const FORK_USAGE_NOTICE_COPY: Readonly<Record<ForkUsageNoticeCode, () => string | Msg>> = {
   antigravityReadFailed: () => msg("Could not read Antigravity limits. Refresh to try again."),
   antigravityNoQuota: () => msg("Antigravity did not return usable quota information."),
   antigravityNeedsNewerAgy: () =>
@@ -115,12 +116,16 @@ const ANTIGRAVITY_NOTICE_COPY: Readonly<Record<AntigravityUsageNoticeCode, () =>
   antigravitySignedOut: () => msg("Sign in with Google to see Antigravity limits."),
   antigravitySignInRequired: () =>
     msg("This Antigravity sign-in no longer works. Sign in to the account again."),
+  codexCustomEndpointLimitsDisabled: () =>
+    msg(
+      'Codex is using a custom endpoint. Enable "Read subscription limits through a custom endpoint" in Codex settings to show your signed-in ChatGPT account\'s limits.',
+    ),
 };
 
 const unavailableMessage = (limits: ServerProviderUsageLimits, resolve: M) => {
   const code = limits.unavailable?.code;
-  return code !== undefined && Object.hasOwn(ANTIGRAVITY_NOTICE_COPY, code)
-    ? resolve(ANTIGRAVITY_NOTICE_COPY[code as AntigravityUsageNoticeCode]())
+  return code !== undefined && Object.hasOwn(FORK_USAGE_NOTICE_COPY, code)
+    ? resolve(FORK_USAGE_NOTICE_COPY[code as ForkUsageNoticeCode]())
     : limits.unavailable?.message;
 };
 
@@ -158,10 +163,13 @@ export function collectLimitNotices(
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
-      // A bare unsupported means the account has no limits; an external usage link shows its message.
+      // A bare unsupported means the account has no limits; an external usage link or Codex custom
+      // endpoint card shows its own message.
       if (
         limits?.unavailable?.reason === "unsupported" &&
-        (!limits.unavailable.message || limits.externalUsage)
+        (!limits.unavailable.message ||
+          limits.externalUsage ||
+          limits.unavailable.code === "codexCustomEndpointLimitsDisabled")
       ) {
         continue;
       }

@@ -22,11 +22,21 @@ export function FooterChip(props: {
   readonly compactLabel: ReactNode;
   readonly tone?: FooterLimitSeverity;
   readonly ariaLabel: string;
+  readonly popoverWidth?: "sm" | "md" | "lg";
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly children: ReactNode;
 }) {
-  const { icon, density, fullLabel, compactLabel, tone = "ok", ariaLabel, children } = props;
+  const {
+    icon,
+    density,
+    fullLabel,
+    compactLabel,
+    tone = "ok",
+    ariaLabel,
+    popoverWidth = "md",
+    children,
+  } = props;
   return (
     <Popover
       {...(props.open === undefined ? {} : { open: props.open })}
@@ -55,7 +65,14 @@ export function FooterChip(props: {
           </span>
         )}
       </PopoverTrigger>
-      <PopoverPopup side="top" align="start" padding="compact" width="md">
+      <PopoverPopup
+        side="top"
+        align="start"
+        padding="compact"
+        variant="solid"
+        width={popoverWidth}
+        initialFocus={false}
+      >
         {children}
       </PopoverPopup>
     </Popover>

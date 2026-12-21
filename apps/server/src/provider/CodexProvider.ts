@@ -144,6 +144,33 @@ export const codexRoutesSpendNativeQuota = (
   account.account?.type !== "apiKey" &&
   (readThroughCustomEndpoint || routesToNativeOpenai(config));
 
+// fork: true when a ChatGPT login skips rateLimits/read only because of a custom endpoint and the switch is off.
+const codexCustomEndpointLimitsBlocked = (
+  account: CodexSchema.V2GetAccountResponse,
+  config: unknown,
+  readThroughCustomEndpoint = false,
+): boolean =>
+  !readThroughCustomEndpoint &&
+  account.requiresOpenaiAuth &&
+  account.account?.type !== "apiKey" &&
+  !routesToNativeOpenai(config) &&
+  codexCustomEndpoint(config) !== undefined;
+
+const CODEX_CUSTOM_ENDPOINT_LIMITS_MESSAGE =
+  'Codex is using a custom endpoint. Enable "Read subscription limits through a custom endpoint" in Codex settings to show your signed-in ChatGPT account\'s limits.';
+
+const codexUnsupportedUsageLimits = (checkedAt: string, customEndpointBlocked: boolean) =>
+  makeUnavailableUsageLimits({
+    checkedAt,
+    reason: "unsupported",
+    ...(customEndpointBlocked
+      ? {
+          code: "codexCustomEndpointLimitsDisabled",
+          message: CODEX_CUSTOM_ENDPOINT_LIMITS_MESSAGE,
+        }
+      : {}),
+  });
+
 const CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER = "2 seconds" as const;
 const CODEX_CATALOG_REFRESH_TIMEOUT_MS = 3_000;
 const CODEX_CONFIG_PROBE_TIMEOUT_MS = 3_000;
@@ -166,6 +193,7 @@ export interface CodexAppServerProviderSnapshot {
   readonly account: CodexSchema.V2GetAccountResponse;
   readonly endpoint?: string | undefined;
   readonly nativeUsage?: boolean;
+  readonly customEndpointLimitsBlocked?: boolean; // fork:
   readonly rateLimits?: CodexRateLimitsProbe;
   readonly version: string | undefined;
   readonly models: ReadonlyArray<ServerProviderModel> | undefined;
@@ -837,6 +865,14 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
               config.config,
               input.readLimitsThroughCustomEndpoint, // fork:
             );
+          const customEndpointLimitsBlocked =
+            !input.skipNativeUsage &&
+            config !== undefined &&
+            codexCustomEndpointLimitsBlocked(
+              accountResponse,
+              config.config,
+              input.readLimitsThroughCustomEndpoint,
+            ); // fork:
           const readUsage: Effect.Effect<CodexRateLimitsProbe | undefined> = nativeUsage
             ? readCodexRateLimits(client, deadlineMs)
             : Effect.undefined;
@@ -844,6 +880,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
             Effect.map((rateLimits) => ({
               config: config?.config,
               nativeUsage,
+              customEndpointLimitsBlocked, // fork:
               rateLimits,
             })),
           );
@@ -861,13 +898,19 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     ],
     { concurrency: "unbounded" },
   );
-  const [skillsResponse, models, { config, nativeUsage, rateLimits }, requirements] = discovery;
+  const [
+    skillsResponse,
+    models,
+    { config, nativeUsage, customEndpointLimitsBlocked, rateLimits },
+    requirements,
+  ] = discovery;
 
   const cyberAccess = Option.getOrUndefined(decodeCodexCyberAccessConfig(config));
   return {
     account: accountResponse,
     endpoint: config ? codexCustomEndpoint(config) : undefined,
     nativeUsage,
+    ...(customEndpointLimitsBlocked ? { customEndpointLimitsBlocked } : {}), // fork:
     ...(rateLimits ? { rateLimits } : {}),
     version,
     models,
@@ -1071,9 +1114,22 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
             ...(baseAuth ? { auth: baseAuth } : {}),
           };
         }
-        if (!codexRoutesSpendNativeQuota(accountResponse, configResponse.config)) {
+        if (
+          !codexRoutesSpendNativeQuota(
+            accountResponse,
+            configResponse.config,
+            input.codexSettings.readLimitsThroughCustomEndpoint, // fork:
+          )
+        ) {
           return {
-            usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
+            usageLimits: codexUnsupportedUsageLimits(
+              checkedAt,
+              codexCustomEndpointLimitsBlocked(
+                accountResponse,
+                configResponse.config,
+                input.codexSettings.readLimitsThroughCustomEndpoint,
+              ),
+            ), // fork:
             ...(baseAuth ? { auth: baseAuth } : {}),
           };
         }
@@ -1358,7 +1414,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   // Sign-in guidance still applies when Codex itself says it needs an OpenAI login.
   const usageLimits =
     !snapshot.nativeUsage && !accountStatus.message
-      ? makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" })
+      ? codexUnsupportedUsageLimits(checkedAt, snapshot.customEndpointLimitsBlocked === true) // fork:
       : snapshot.rateLimits === undefined || "failure" in snapshot.rateLimits
         ? makeUnavailableUsageLimits({
             checkedAt,

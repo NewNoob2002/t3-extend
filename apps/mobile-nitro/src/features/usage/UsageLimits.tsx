@@ -2,8 +2,14 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime"; // fork:
 import {
+  AuthProvidersManageScope, // fork:
+  type EnvironmentId,
+  withCodexReadLimitsThroughCustomEndpoint, // fork:
+} from "@t3tools/contracts";
+import {
+  collectCodexCustomEndpointBlocked, // fork:
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
@@ -11,6 +17,7 @@ import {
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
+  type CodexCustomEndpointBlocked, // fork:
   type LimitAccount,
   type LimitPool,
   type LimitPoolWindow,
@@ -19,6 +26,7 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  usageWindowLabel, // fork:
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -32,6 +40,8 @@ import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts"; // fork:
+import { Button } from "../../ui/Button.tsx"; // fork:
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { OpenLink } from "../../ui/OpenLink.tsx";
@@ -206,7 +216,7 @@ function PoolWindowRow(props: {
         {props.heading ??
           (props.label !== null ? (
             <Text fontSize={14} color={theme.foreground} layout={{ flex: 1 }} numberOfLines={0}>
-              {props.label ?? pool.label}
+              {props.label ?? usageWindowLabel(pool.label, m) /* fork: */}
             </Text>
           ) : null)}
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
@@ -484,7 +494,7 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
                   layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
                 >
                   <Text fontSize={14} color={theme.secondary} layout={{ flexShrink: 1 }}>
-                    {window.label}
+                    {usageWindowLabel(window.label, m) /* fork: */}
                   </Text>
                   <Text fontSize={14} color={theme.secondary}>
                     {`${
@@ -498,6 +508,95 @@ const QuotaSourceCard = memo(function QuotaSourceCard(props: {
             })}
           </View>
         ))}
+      </View>
+    </View>
+  );
+});
+
+// fork: actionable card when Codex has a ChatGPT login behind a custom endpoint.
+const CodexCustomEndpointCard = memo(function CodexCustomEndpointCard(props: {
+  readonly item: CodexCustomEndpointBlocked;
+  readonly showEnvironment: boolean;
+}) {
+  const { item, showEnvironment } = props;
+  const theme = useTheme();
+  const m = useMessages();
+  const canManage = useEnvironmentScope(item.environmentId, AuthProvidersManageScope);
+  const [saving, setSaving] = useState(false);
+
+  const enable = async () => {
+    if (saving || !canManage) return;
+    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(item.environmentId));
+    if (config === null) return;
+    setSaving(true);
+    await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.mutateProviderInstance,
+      {
+        environmentId: item.environmentId,
+        input: {
+          patch: {},
+          providerInstanceMutation: {
+            operation: "upsert",
+            instanceId: item.instanceId,
+            instance: withCodexReadLimitsThroughCustomEndpoint(
+              config.settings.providerInstances[item.instanceId],
+              true,
+            ),
+          },
+        },
+      },
+      { reportFailure: false, reportDefect: false },
+    );
+    setSaving(false);
+  };
+
+  return (
+    <View layout={CARD_SLOT_LAYOUT}>
+      <View
+        layout={{ gap: 12, padding: 16 }}
+        style={{ background: theme.groupedCard, cornerRadius: 24, cornerCurve: "continuous" }}
+      >
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <ProviderIcon driver="codex" size={20} />
+          <View layout={{ flex: 1, gap: 2 }}>
+            <Text fontSize={16} fontWeight="medium" color={theme.foreground} numberOfLines={1}>
+              {item.displayName}
+            </Text>
+            {item.email ? (
+              <Text fontSize={12} color={theme.secondary} numberOfLines={1}>
+                {showEnvironment ? `${item.email} · ${item.environmentLabel}` : item.email}
+              </Text>
+            ) : showEnvironment ? (
+              <Text fontSize={12} color={theme.secondary} numberOfLines={1}>
+                {item.environmentLabel}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        {item.endpoint ? (
+          <View
+            layout={{ paddingLeft: 10, paddingRight: 10, paddingTop: 6, paddingBottom: 6 }}
+            style={{ background: theme.subtle, cornerRadius: 8 }}
+          >
+            <Text fontSize={12} color={theme.secondary} numberOfLines={1}>
+              {item.endpoint}
+            </Text>
+          </View>
+        ) : null}
+        <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+          {m(
+            msg(
+              "Codex is using a custom endpoint, so subscription limits are hidden by default. Enable reading to fetch your signed-in ChatGPT account's limits through Codex CLI.",
+            ),
+          )}
+        </Text>
+        <Button
+          label={saving ? m(msg("Enabling…")) : m(msg("Enable subscription limits"))}
+          tone="primary"
+          disabled={!canManage || saving}
+          onPress={() => void enable()}
+        />
       </View>
     </View>
   );
@@ -612,6 +711,7 @@ export function useUsageLimitBlocks(props: {
     if (!enabled) return [];
     const selected = selectPresentations(presentations, selectedEnvironmentIds);
     const pools = collectLimitPools(collectLimitAccounts(selected), now);
+    const codexBlocked = collectCodexCustomEndpointBlocked(selected); // fork:
     const quotaSources = collectHttpQuotaSources(selected);
     const notices = collectLimitNotices(selected, m);
     const externalLinks = collectExternalUsageLinks(selected, m);
@@ -619,6 +719,7 @@ export function useUsageLimitBlocks(props: {
       [];
     if (
       pools.length === 0 &&
+      codexBlocked.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
@@ -659,6 +760,13 @@ export function useUsageLimitBlocks(props: {
         key: `limits:pool:${pool.driver}`,
         signature: JSON.stringify([pool, now, environmentIds]),
         node: <LimitPoolCard pool={pool} now={now} environmentIds={environmentIds} />,
+      });
+    }
+    for (const item of codexBlocked) {
+      blocks.push({
+        key: `limits:codex-custom-endpoint:${item.environmentId}:${item.instanceId}`,
+        signature: JSON.stringify([item, selected.size > 1]),
+        node: <CodexCustomEndpointCard item={item} showEnvironment={selected.size > 1} />,
       });
     }
     for (const link of externalLinks) {

@@ -40,6 +40,7 @@ export function makeUnavailableUsageLimits(input: {
   readonly checkedAt: string;
   readonly reason: "unsupported" | "probeFailed";
   readonly message?: string;
+  readonly code?: string; // fork:
 }): ServerProviderUsageLimits {
   return {
     checkedAt: input.checkedAt,
@@ -47,6 +48,7 @@ export function makeUnavailableUsageLimits(input: {
     unavailable: {
       reason: input.reason,
       ...(input.message ? { message: input.message } : {}),
+      ...(input.code ? { code: input.code } : {}), // fork:
     },
   };
 }

@@ -56,6 +56,16 @@ describe("limitsNotice for Antigravity", () => {
         marked,
       ),
     ).toBe("«This Antigravity sign-in no longer works. Sign in to the account again.»");
+    expect(
+      limitsNotice(
+        limits({
+          reason: "unsupported",
+          code: "codexCustomEndpointLimitsDisabled",
+          message: "English",
+        }),
+        marked,
+      ),
+    ).toMatch(/^«Codex is using a custom endpoint\./);
   });
 
   it("falls back to the server's message for a code this client does not know", () => {

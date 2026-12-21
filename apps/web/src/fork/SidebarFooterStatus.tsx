@@ -46,12 +46,17 @@ export function SidebarFooterStatus(props: {
   const [available, setAvailable] = useState(Number.POSITIVE_INFINITY);
 
   const chips: FooterChipSpec[] = [];
-  if (limits.length > 0) {
+  if (limits.panels.length > 0) {
     chips.push({
       key: "limits",
       size: footerLimitsSize(limits),
       render: (density) => (
-        <FooterUsageLimits entries={limits} density={density} machineLabel={scope.machineLabel} />
+        <FooterUsageLimits
+          environmentId={scope.environmentId}
+          data={limits}
+          density={density}
+          machineLabel={scope.machineLabel}
+        />
       ),
     });
   }

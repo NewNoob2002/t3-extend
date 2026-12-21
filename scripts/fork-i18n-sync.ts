@@ -47,6 +47,8 @@ interface Overrides {
   readonly keepTermFor: Readonly<Record<string, string>>;
   /** English source -> the fork's whole zh translation. */
   readonly messages: Readonly<Record<string, string>>;
+  /** GT key -> zh translation when one English word has two contexts in zh. */
+  readonly keys?: Readonly<Record<string, string>>;
   /** English sources whose zh stays as written: proper names and terms the glossary does not translate. */
   readonly keepEnglish?: ReadonlyArray<string>;
 }
@@ -304,7 +306,7 @@ for (const [app, [command, ...args]] of Object.entries(GENERATE)) {
       if (typeof translated === "string" && typeof value !== "string")
         translated = icuToTree(translated);
       if (locale === "zh") {
-        const message = overrides.messages[treeToIcu(value) ?? ""];
+        const message = overrides.keys?.[key] ?? overrides.messages[treeToIcu(value) ?? ""];
         if (message !== undefined)
           translated = typeof value === "string" ? message : icuToTree(message);
         else if (translated !== undefined) {

@@ -21,6 +21,9 @@
   "keepTermFor": {
     "会话": "\\bsessions?\\b"
   },
+  "keys": {
+    "47758ddf072d9633": "当前时段"
+  },
   "messages": {
     "For thread titles and other generated text. Source control has its own setting.": "用于生成对话标题和其他文本。版本控制有单独的设置。",
     "Review guides require an agent that can read the checkout. Turn this off to use the writer model when supported.": "审查导览需要能读取工作目录的 Agent。关闭后，优先使用支持此功能的文案模型。",
@@ -129,6 +132,16 @@
     "Close navigation rail": "关闭导航栏",
     "Close to the left": "关闭左侧标签",
     "Code from the Antigravity page": "Antigravity 页面上的代码",
+    "Codex is using a custom endpoint. Enable \"Read subscription limits through a custom endpoint\" in Codex settings to show your signed-in ChatGPT account's limits.": "Codex 当前使用自定义端点。请在 Codex 设置中开启「通过自定义端点读取订阅额度」，以显示已登录 ChatGPT 账号的订阅额度。",
+    "Codex is using a custom endpoint, so subscription limits are hidden by default. Enable reading to fetch your signed-in ChatGPT account's limits through Codex CLI.": "Codex 当前使用自定义端点，默认不读取订阅额度。开启后会通过 Codex CLI 官方接口读取已登录 ChatGPT 账号的订阅额度。",
+    "Custom endpoint": "自定义端点",
+    "Enable subscription limits": "开启订阅额度读取",
+    "Enabling…": "正在启用…",
+    "Not used yet": "尚未使用",
+    "Switch to remaining": "切换为剩余比例",
+    "Switch to used": "切换为已用比例",
+    "Usage display mode": "用量显示方式",
+    "{count, plural, one {{count} provider reporting limits} other {{count} providers reporting limits}}": "{count, plural, other {共 {count} 个 provider 报告了订阅额度}}",
     "code size": "代码字号",
     "Collapse navigation rail": "收起导航栏",
     "Collapses the settled threads.": "收起已处理的对话。",

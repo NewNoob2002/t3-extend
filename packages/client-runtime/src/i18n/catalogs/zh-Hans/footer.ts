@@ -6,6 +6,20 @@ export default {
   "Show how much of each provider's subscription window is left.":
     "显示各 provider 订阅窗口还剩多少。",
   "Usage details": "用量详情",
+  "{used}% used": "已用 {used}%",
+  "{percent}% of window left": "窗口剩余 {percent}%",
+  "Not used yet": "尚未使用",
+  "Click to show remaining": "点击切换为剩余比例",
+  "Click to show used": "点击切换为已用比例",
+  "Other saved accounts ({count})": "其他已保存账号（{count}）",
+  "Codex uses a custom endpoint, so subscription limits are hidden by default. Enable reading to fetch your signed-in ChatGPT account's limits through Codex CLI.":
+    "Codex 当前使用自定义端点，默认不读取订阅额度。开启后会通过 Codex CLI 官方接口读取已登录 ChatGPT 账号的订阅额度。",
+  "Enable subscription limits": "开启订阅额度读取",
+  "Display mode": "显示方式",
+  Used: "已用",
+  "Subscription providers": "订阅 provider",
+  "Click a ring to switch left / used": "点击圆环切换剩余 / 已用",
+  "Could not update Codex settings": "无法更新 Codex 设置",
   "Resource usage": "资源占用",
   Power: "电源",
   "Show the CPU and memory T3 uses on the shown computer.":

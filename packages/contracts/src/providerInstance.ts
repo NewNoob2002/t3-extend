@@ -94,6 +94,23 @@ export const withProviderUsageAccess = (
   usageAccess: ProviderUsageAccess,
 ): ProviderInstanceConfig => ({ ...(instance ?? { driver }), usageAccess });
 
+/** fork: toggles `readLimitsThroughCustomEndpoint` on a Codex instance while preserving all other fields. */
+export const withCodexReadLimitsThroughCustomEndpoint = (
+  instance: ProviderInstanceConfig | undefined,
+  enabled: boolean,
+): ProviderInstanceConfig => {
+  const existingConfig =
+    instance?.config !== null &&
+    typeof instance?.config === "object" &&
+    !Array.isArray(instance.config)
+      ? (instance.config as Record<string, unknown>)
+      : {};
+  return {
+    ...(instance ?? { driver: ProviderDriverKind.make("codex") }),
+    config: { ...existingConfig, readLimitsThroughCustomEndpoint: enabled },
+  };
+};
+
 export const ProviderInstanceMutation = Schema.Union([
   Schema.Struct({
     operation: Schema.Literal("create"),
