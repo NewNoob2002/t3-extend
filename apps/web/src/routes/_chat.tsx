@@ -12,6 +12,7 @@ import { ChatTabsSync } from "../fork/ChatTabsSync"; // fork: chat tabs
 import { ChatTilesView } from "../fork/ChatTilesView"; // fork: chat tabs
 import { useChatTabsStore } from "../fork/chatTabsStore"; // fork: chat tabs
 import { ForkBotFloatingDock } from "../fork/bot/ForkBotFloatingDock"; // fork: floating bot dock
+import { ForkBoardSuggestionNotifier } from "../fork/board/ForkBoardSuggestionNotifier"; // fork: background todo detection toast
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 
 function ChatRouteLayout() {
@@ -36,6 +37,7 @@ function ChatRouteLayout() {
       {modalOpen ? <Outlet /> : null}
       <ChatTabsSync /> {/* fork: chat tabs */}
       <ForkBotFloatingDock hidden={modalOpen} /> {/* fork: floating bot dock */}
+      <ForkBoardSuggestionNotifier /> {/* fork: background todo detection toast */}
       <GlobalVoiceInputIndicator hidden={modalOpen} />
     </>
   );
