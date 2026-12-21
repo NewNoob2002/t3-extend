@@ -101,6 +101,10 @@ export const make = (
       ) {
         terms.push("schedule_task");
       }
+      // fork: master bot and kanban board — match English and Chinese board/kanban/todo queries
+      if (/(?:board|kanban|todo|backlog|card|看板|待办|任务卡)/iu.test(query)) {
+        terms.push("t3_board");
+      }
       const found = tools()
         .filter(
           (tool) =>

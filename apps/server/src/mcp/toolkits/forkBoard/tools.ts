@@ -61,7 +61,7 @@ export const ForkBoardToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false),
   Tool.make("t3_board_create_task", {
     description:
-      "Create a task card on the project board with optional four-section spec (rawInput, confirmedScope, constraints, acceptance).",
+      "Create a todo or kanban task card on the project board with optional four-section spec (rawInput, confirmedScope, constraints, acceptance). Project and source thread default to the calling thread when omitted.",
     parameters: Schema.Struct({
       environmentId: OrchestratorMcpEnvironmentTarget,
       title: TrimmedNonEmptyString.check(Schema.isMaxLength(240)).annotate({

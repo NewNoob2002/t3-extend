@@ -1,7 +1,10 @@
-import { ForkBoardError } from "@t3tools/contracts";
+import { FORK_BOT_PROJECT_ID_PREFIX, ForkBoardError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as ForkBoardService from "../../../fork/bots/ForkBoardService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
@@ -9,6 +12,7 @@ import { ForkBoardToolkit } from "./tools.ts";
 
 const make = Effect.gen(function* () {
   const board = yield* ForkBoardService.ForkBoardService;
+  const projectServiceOption = yield* Effect.serviceOption(ProjectService.ProjectService);
 
   return {
     t3_board_list: McpToolAccess.reads((input) =>
@@ -26,12 +30,51 @@ const make = Effect.gen(function* () {
     ),
     t3_board_create_task: McpToolAccess.writes((input) =>
       Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+
+        let inferredSourceEnvironmentId = input.sourceEnvironmentId;
+        let inferredSourceThreadId = input.sourceThreadId;
+        if (inferredSourceThreadId === undefined) {
+          if (scope.thread !== undefined) {
+            inferredSourceEnvironmentId = inferredSourceEnvironmentId ?? scope.environmentId;
+            inferredSourceThreadId = scope.thread.threadId;
+          } else if (scope.client?.senderThread !== undefined) {
+            inferredSourceEnvironmentId =
+              inferredSourceEnvironmentId ?? scope.client.senderThread.environmentId;
+            inferredSourceThreadId = scope.client.senderThread.threadId;
+          }
+        }
+
+        let inferredProjectKey = input.projectKey;
+        let inferredProjectLabel = input.projectLabel;
+        if (
+          inferredProjectKey === undefined &&
+          inferredProjectLabel === undefined &&
+          scope.thread !== undefined
+        ) {
+          const shell = yield* threads
+            .getThreadShell(scope.thread.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (shell !== null && !shell.projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) {
+            inferredProjectKey = shell.projectId;
+            if (Option.isSome(projectServiceOption)) {
+              const project = yield* projectServiceOption.value
+                .getById(shell.projectId)
+                .pipe(Effect.orElseSucceed(() => Option.none()));
+              if (Option.isSome(project)) {
+                inferredProjectLabel = project.value.title;
+              }
+            }
+          }
+        }
+
         const task = yield* board.createTask({
           title: input.title,
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(input.stage === undefined ? {} : { stage: input.stage }),
-          ...(input.projectKey === undefined ? {} : { projectKey: input.projectKey }),
-          ...(input.projectLabel === undefined ? {} : { projectLabel: input.projectLabel }),
+          ...(inferredProjectKey === undefined ? {} : { projectKey: inferredProjectKey }),
+          ...(inferredProjectLabel === undefined ? {} : { projectLabel: inferredProjectLabel }),
           ...(input.preferredEnvironmentId === undefined
             ? {}
             : { preferredEnvironmentId: input.preferredEnvironmentId }),
@@ -44,10 +87,12 @@ const make = Effect.gen(function* () {
           ...(input.manualNeedsYouReason === undefined
             ? {}
             : { manualNeedsYouReason: input.manualNeedsYouReason }),
-          ...(input.sourceEnvironmentId === undefined
+          ...(inferredSourceEnvironmentId === undefined
             ? {}
-            : { sourceEnvironmentId: input.sourceEnvironmentId }),
-          ...(input.sourceThreadId === undefined ? {} : { sourceThreadId: input.sourceThreadId }),
+            : { sourceEnvironmentId: inferredSourceEnvironmentId }),
+          ...(inferredSourceThreadId === undefined
+            ? {}
+            : { sourceThreadId: inferredSourceThreadId }),
         });
         return { task };
       }),
