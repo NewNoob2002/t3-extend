@@ -8,7 +8,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   BotIcon,
   CalendarClockIcon,
-  KanbanIcon,
+  LayoutDashboardIcon,
   Minimize2Icon,
   PlusIcon,
   Settings2Icon,
@@ -256,7 +256,7 @@ export function BotPage() {
             }
             label={t("Project board")}
           >
-            <KanbanIcon className="size-4" />
+            <LayoutDashboardIcon className="size-4" />
             {needsYouCount > 0 ? (
               <span
                 aria-hidden

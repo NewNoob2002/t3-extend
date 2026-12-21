@@ -10,7 +10,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { KanbanIcon, ListTodoIcon, SplitIcon } from "lucide-react";
+import { LayoutDashboardIcon, ListTodoIcon, SplitIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -95,7 +95,7 @@ export function ForkBoardChatActionsButton({ threadRef }: ForkBoardChatActionsBu
           }
           label={t("Board actions")}
         >
-          <KanbanIcon className="size-3.5 text-muted-foreground" />
+          <LayoutDashboardIcon className="size-3.5 text-muted-foreground" />
           {pendingSuggestionsCount > 0 ? (
             <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />
           ) : null}
@@ -112,7 +112,7 @@ export function ForkBoardChatActionsButton({ threadRef }: ForkBoardChatActionsBu
           </MenuItem>
           <MenuSeparator />
           <MenuItem onClick={() => void navigate({ to: "/board" })}>
-            <KanbanIcon className="size-3.5" />
+            <LayoutDashboardIcon className="size-3.5" />
             {pendingSuggestionsCount > 0
               ? t("Open Project Board ({count} suggestions)", { count: pendingSuggestionsCount })
               : t("Open Project Board")}

@@ -61,9 +61,21 @@ export function ForkBotFloatingDock({ hidden = false }: { readonly hidden?: bool
   const setMasterEnvironmentId = useBoardUiStore((state) => state.setMasterEnvironmentId);
 
   const onBotFullPage = pathname === "/bot" || pathname === "/bot/";
-  const visible = botDockOpen && !hidden && !onBotFullPage;
 
-  if (!visible) return null;
+  if (hidden || onBotFullPage) return null;
+
+  if (!botDockOpen) {
+    return (
+      <ForkBotFloatingLauncher
+        onOpen={(attentionThreadId) => {
+          if (attentionThreadId !== null) {
+            setSelectedTopicId(attentionThreadId);
+          }
+          setBotDockOpen(true);
+        }}
+      />
+    );
+  }
 
   return (
     <ForkBotFloatingDockContent
@@ -79,6 +91,51 @@ export function ForkBotFloatingDock({ hidden = false }: { readonly hidden?: bool
         void navigate({ to: "/bot" });
       }}
     />
+  );
+}
+
+function ForkBotFloatingLauncher({
+  onOpen,
+}: {
+  readonly onOpen: (attentionThreadId: ThreadId | null) => void;
+}) {
+  const t = useT();
+  const botAttention = useBotAttentionStatus();
+  const label = botAttention.hasAttention
+    ? t("Bot has new updates")
+    : botAttention.isWorking
+      ? t("Bot is working")
+      : t("Bot");
+
+  return (
+    <div className="fixed right-4 bottom-4 z-40 [-webkit-app-region:no-drag]">
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            data-fork-bot-launcher=""
+            aria-label={label}
+            onClick={() => onOpen(botAttention.latestAttentionThreadId)}
+            className="relative flex size-10 cursor-pointer items-center justify-center rounded-full border border-border/80 bg-card/95 text-foreground shadow-lg/20 ring-1 ring-black/5 backdrop-blur-sm transition-[background-color,border-color,box-shadow,transform] hover:border-border hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:scale-95 dark:ring-white/10"
+          />
+        }
+        label={label}
+        side="left"
+      >
+        <BotIcon className="size-4.5" />
+        {botAttention.hasAttention ? (
+          <span
+            aria-hidden
+            className="absolute top-0 right-0 size-2.5 rounded-full bg-warning ring-2 ring-background"
+          />
+        ) : botAttention.isWorking ? (
+          <span
+            aria-hidden
+            className="absolute top-0 right-0 size-2 rounded-full bg-info ring-2 ring-background"
+          />
+        ) : null}
+      </SharedTooltipTrigger>
+    </div>
   );
 }
 

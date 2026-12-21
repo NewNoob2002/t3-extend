@@ -181,7 +181,6 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { threadExportDialog } from "../fork/threadExportDialogState"; // fork: Markdown export
-import { ForkSidebarBotAndBoardNav } from "../fork/board/ForkSidebarBotAndBoardNav"; // fork: master bot and kanban board
 import { useT } from "../hooks/useT"; // fork: Markdown export
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -3831,7 +3830,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) setSearchHighlightKey(null);
             }}
           >
-            <ForkSidebarBotAndBoardNav /> {/* fork: master bot and kanban board */}
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               projectScope={

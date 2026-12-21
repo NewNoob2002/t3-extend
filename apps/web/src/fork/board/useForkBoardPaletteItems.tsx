@@ -1,6 +1,6 @@
 // fork: command palette entries for Bot and the four-swimlane Project Board.
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { BotIcon, KanbanIcon, PlusIcon } from "lucide-react";
+import { BotIcon, LayoutDashboardIcon, PlusIcon } from "lucide-react";
 
 import {
   ITEM_ICON_CLASS,
@@ -37,7 +37,7 @@ export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
       value: "action:fork:open-board",
       title: t("Open Project Board"),
       searchTerms: ["board", "kanban", "tasks", "swimlane", "看板", "项目看板"],
-      icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+      icon: <LayoutDashboardIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/board" });
       },

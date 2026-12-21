@@ -23,6 +23,7 @@ import { FORK } from "@t3tools/shared/forkIdentity"; // fork: brand
 import type { ScopedProjectRef } from "@t3tools/contracts"; // fork: footer status chips
 import { SidebarFooterStatus } from "../../fork/SidebarFooterStatus"; // fork: footer status chips
 import { sameScopedProjectRefs } from "../../fork/footerScope.logic"; // fork: footer status chips
+import { ForkSidebarBoardUtilityItem } from "../../fork/board/ForkSidebarBoardUtilityItem"; // fork: project board footer button
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -338,6 +339,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <ForkSidebarBoardUtilityItem /> {/* fork: project board footer button */}
         </>
       )}
       <SidebarThreadUndoNotice />
