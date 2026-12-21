@@ -61,7 +61,12 @@ import { ForkBoardIntakeSettingsDialog } from "./ForkBoardIntakeSettingsDialog";
 import { ForkBoardQuickCaptureBar } from "./ForkBoardQuickCaptureBar";
 import { ForkBoardSuggestionsBar } from "./ForkBoardSuggestionsBar";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
-import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardStore";
+import {
+  forkBoardCommands,
+  useBoardUiStore,
+  useBotAttentionStatus,
+  useProjectedBoard,
+} from "./boardStore";
 
 const ALL_VALUE = "__all__";
 const LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
@@ -122,6 +127,11 @@ export function BoardPage() {
   const openCreateDialog = useBoardUiStore((state) => state.openCreateDialog);
   const closeCreateDialog = useBoardUiStore((state) => state.closeCreateDialog);
   const setArchiveSheetOpen = useBoardUiStore((state) => state.setArchiveSheetOpen);
+  const toggleBotDock = useBoardUiStore((state) => state.toggleBotDock);
+  const setBotDockOpen = useBoardUiStore((state) => state.setBotDockOpen);
+  const setBotSelectedTopicId = useBoardUiStore((state) => state.setBotSelectedTopicId);
+  const botDockOpen = useBoardUiStore((state) => state.botDockOpen);
+  const botAttention = useBotAttentionStatus();
 
   const moveStage = useAtomCommand(forkBoardCommands.moveStage, { reportFailure: false });
   const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
@@ -505,15 +515,32 @@ export function BoardPage() {
           <SharedTooltipTrigger
             render={
               <Button
-                aria-label={t("Master Bot")}
+                aria-label={t("Bot")}
                 size="icon-sm"
                 variant="ghost"
-                onClick={() => void navigate({ to: "/bot" })}
+                className="relative"
+                onClick={() => {
+                  if (!botDockOpen && botAttention.latestAttentionThreadId !== null) {
+                    setBotSelectedTopicId(botAttention.latestAttentionThreadId);
+                  }
+                  toggleBotDock();
+                }}
               />
             }
-            label={t("Master Bot")}
+            label={t("Bot")}
           >
             <BotIcon className="size-4" />
+            {botAttention.hasAttention ? (
+              <span
+                aria-hidden
+                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning"
+              />
+            ) : botAttention.isWorking ? (
+              <span
+                aria-hidden
+                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-info"
+              />
+            ) : null}
           </SharedTooltipTrigger>
 
           {canOperate ? (
@@ -741,7 +768,7 @@ export function BoardPage() {
         canOperate={canOperate}
         onClose={handleCloseDrawer}
         onJumpToThread={handleJumpToThread}
-        onOpenMasterBot={() => void navigate({ to: "/bot" })}
+        onOpenMasterBot={() => setBotDockOpen(true)}
         onPromoted={handleSelectTaskId}
       />
 

@@ -4,8 +4,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ThreadId } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
-import { BotIcon, KanbanIcon, PlusIcon, Settings2Icon } from "lucide-react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  BotIcon,
+  CalendarClockIcon,
+  KanbanIcon,
+  Minimize2Icon,
+  PlusIcon,
+  Settings2Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import ChatView from "../../components/ChatView";
@@ -39,27 +46,39 @@ import {
   useBoardEnvironments,
   useBoardNeedsYouCount,
   useBoardUiStore,
+  useBotAttentionStatus,
+  useBotScheduledTasks,
   useCanOperateBoard,
   useForkBotState,
   useMasterBoardEnvironmentId,
 } from "../board/boardStore";
 import { BotSettingsDialog } from "./BotSettingsDialog";
+import { ForkBotSchedulesDialog } from "./ForkBotSchedulesDialog";
 
 export function BotPage() {
   const t = useT();
   const navigate = useNavigate();
+  const router = useRouter();
   const masterEnvironmentId = useMasterBoardEnvironmentId();
   const environments = useBoardEnvironments();
   const canOperate = useCanOperateBoard();
   const needsYouCount = useBoardNeedsYouCount();
   const { state: botState } = useForkBotState(masterEnvironmentId);
+  const botAttention = useBotAttentionStatus();
+  const { enabledCount: enabledSchedulesCount } = useBotScheduledTasks(
+    masterEnvironmentId,
+    botState?.bot.projectId ?? null,
+  );
   const setMasterEnvironmentId = useBoardUiStore((state) => state.setMasterEnvironmentId);
+  const selectedTopicId = useBoardUiStore((state) => state.botSelectedTopicId);
+  const setSelectedTopicId = useBoardUiStore((state) => state.setBotSelectedTopicId);
+  const setBotDockOpen = useBoardUiStore((state) => state.setBotDockOpen);
   const allThreads = useQuietThreadShells();
 
   const newTopic = useAtomCommand(forkBoardCommands.newBotTopic, { reportFailure: false });
-  const [selectedTopicId, setSelectedTopicId] = useState<ThreadId | null>(null);
   const [startingTopic, setStartingTopic] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
 
   const bot = botState?.bot ?? null;
   const recentThreadIds = botState?.recentThreadIds ?? [];
@@ -85,7 +104,18 @@ export function BotPage() {
   const recentTopicOptions = recentThreadIds.map((threadId) => ({
     threadId,
     title: titleByThreadId.get(threadId) ?? threadId,
+    needsAttention: botAttention.attentionThreadIds.has(threadId),
   }));
+  const botDisplayName = !bot?.name || bot.name === "主 Bot" ? t("Bot") : bot.name;
+
+  const handleMinimizeToFloating = () => {
+    setBotDockOpen(true);
+    if (router.history.canGoBack()) {
+      router.history.back();
+      return;
+    }
+    void navigate({ to: "/board" });
+  };
 
   const handleNewTopic = async () => {
     if (masterEnvironmentId === null || !canOperate || startingTopic) return;
@@ -124,7 +154,7 @@ export function BotPage() {
           <div className="flex items-center gap-2">
             <BotIcon className="size-4 text-muted-foreground" />
             <h1 className="truncate text-sm font-medium tracking-tight text-foreground">
-              {bot?.name ?? t("Master Bot")}
+              {botDisplayName}
             </h1>
           </div>
 
@@ -159,7 +189,12 @@ export function BotPage() {
                 <SelectPopup>
                   {recentTopicOptions.map((topic) => (
                     <SelectItem key={topic.threadId} value={topic.threadId}>
-                      {topic.title}
+                      <span className="flex items-center gap-1.5">
+                        {topic.needsAttention ? (
+                          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+                        ) : null}
+                        <span className="truncate">{topic.title}</span>
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectPopup>
@@ -186,6 +221,28 @@ export function BotPage() {
               <PlusIcon className="size-4" />
             </SharedTooltipTrigger>
           ) : null}
+
+          <SharedTooltipTrigger
+            render={
+              <Button
+                aria-label={t("Scheduled tasks")}
+                size="icon-sm"
+                variant="ghost"
+                className="relative"
+                disabled={masterEnvironmentId === null}
+                onClick={() => setSchedulesOpen(true)}
+              />
+            }
+            label={t("Scheduled tasks")}
+          >
+            <CalendarClockIcon className="size-4" />
+            {enabledSchedulesCount > 0 ? (
+              <span
+                aria-hidden
+                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-info"
+              />
+            ) : null}
+          </SharedTooltipTrigger>
 
           <SharedTooltipTrigger
             render={
@@ -224,6 +281,20 @@ export function BotPage() {
               <Settings2Icon className="size-4" />
             </SharedTooltipTrigger>
           ) : null}
+
+          <SharedTooltipTrigger
+            render={
+              <Button
+                aria-label={t("Switch to floating window")}
+                size="icon-sm"
+                variant="ghost"
+                onClick={handleMinimizeToFloating}
+              />
+            }
+            label={t("Switch to floating window")}
+          >
+            <Minimize2Icon className="size-4" />
+          </SharedTooltipTrigger>
         </div>
       </WorkspacePageHeader>
 
@@ -243,10 +314,10 @@ export function BotPage() {
               <EmptyMedia variant="icon">
                 <BotIcon />
               </EmptyMedia>
-              <EmptyTitle>{t("Start a conversation with Master Bot")}</EmptyTitle>
+              <EmptyTitle>{t("Start a conversation with Bot")}</EmptyTitle>
               <EmptyDescription>
                 {t(
-                  "Master Bot only coordinates requirements, board cards, and dispatches execution threads to your hosts. It never modifies business code directly.",
+                  "Bot coordinates requirements, board cards, scheduled check-ins, and dispatches execution threads to your hosts.",
                 )}
               </EmptyDescription>
             </EmptyHeader>
@@ -272,6 +343,14 @@ export function BotPage() {
           setSelectedTopicId(null);
         }}
         onOpenChange={setSettingsOpen}
+      />
+
+      <ForkBotSchedulesDialog
+        open={schedulesOpen}
+        bot={bot}
+        masterEnvironmentId={masterEnvironmentId}
+        activeThreadId={activeThreadId}
+        onOpenChange={setSchedulesOpen}
       />
     </SidebarInset>
   );

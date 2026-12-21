@@ -68,7 +68,7 @@ const FEATURES: Readonly<Record<string, ReadonlyArray<string>>> = {
 // Text that reads the same in Chinese: product and protocol names, units.
 // Token counts stay English by the glossary; font stacks are sample values.
 const ALWAYS_ENGLISH =
-  /^(?:[^a-z]*|T3 Extend|UnifiedPush|ntfy|frpc?|localhost|HTTPS?|PID|.*\btokens|[\w ]+, (?:serif|sans-serif|monospace))$/u;
+  /^(?:[^a-z]*|T3 Extend|Bot|UnifiedPush|ntfy|frpc?|localhost|HTTPS?|PID|.*\btokens|[\w ]+, (?:serif|sans-serif|monospace))$/u;
 
 const root = NodePath.resolve(import.meta.dirname, "..");
 const HAN = /\p{Script=Han}/u;

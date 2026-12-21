@@ -17,6 +17,7 @@ import {
   boardProjectMemberKey,
   captureBoardLaneOrder,
   countBoardNeedsYou,
+  deriveBotAttentionStatus,
   EMPTY_BOARD_LANE_ORDER,
   projectBoard,
   reconcileBoardGroupOrder,
@@ -734,4 +735,87 @@ it("prepends newly captured tasks in todo while keeping existing todo items in p
   });
   const reconciled = reconcileBoardLaneOrder(initialOrder, next.lanes);
   expect(reconciled.todo).toEqual(["task-new", "task-old", "task-mid"]);
+});
+
+it("derives Bot yellow attention dot for unread replies, scheduled runs, approvals, and working state", () => {
+  const botProj = ProjectId.make("project:fork-bot:master");
+  const tBotDone = ThreadId.make("t-bot-done");
+  const tBotWorking = ThreadId.make("t-bot-working");
+  const tNormal = ThreadId.make("t-normal");
+
+  const attention = deriveBotAttentionStatus({
+    masterEnvironmentId: envMini,
+    botProjectId: botProj,
+    threads: [
+      makeThread({
+        id: tNormal,
+        environmentId: envMini,
+        projectId: projA,
+        title: "Normal repo thread",
+        hasPendingApprovals: true,
+      }),
+      makeThread({
+        id: tBotDone,
+        environmentId: envMini,
+        projectId: botProj,
+        title: "Morning brief",
+        updatedAt: "2026-12-20T09:05:00.000Z",
+        lastVisitedAt: "2026-12-20T08:00:00.000Z",
+        latestRun: {
+          runId: "run-bot-1" as never,
+          status: "completed",
+          requestedAt: "2026-12-20T09:00:00.000Z",
+          startedAt: "2026-12-20T09:00:00.000Z",
+          completedAt: "2026-12-20T09:05:00.000Z",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-6.3-astra",
+        } as never,
+      }),
+    ],
+  });
+
+  expect(attention.hasAttention).toBe(true);
+  expect(attention.needsAttentionCount).toBe(1);
+  expect(attention.latestAttentionThreadId).toBe(tBotDone);
+  expect(attention.attentionThreadIds.has(tBotDone)).toBe(true);
+  expect(attention.isWorking).toBe(false);
+
+  // Marking the Bot thread visited clears the yellow dot.
+  const key = scopedThreadKey({ environmentId: envMini, threadId: tBotDone });
+  const cleared = deriveBotAttentionStatus({
+    masterEnvironmentId: envMini,
+    botProjectId: botProj,
+    localLastVisitedAtByKey: { [key]: "2026-12-20T09:06:00.000Z" },
+    threads: [
+      makeThread({
+        id: tBotDone,
+        environmentId: envMini,
+        projectId: botProj,
+        title: "Morning brief",
+        updatedAt: "2026-12-20T09:05:00.000Z",
+        lastVisitedAt: "2026-12-20T08:00:00.000Z",
+        latestRun: {
+          runId: "run-bot-1" as never,
+          status: "completed",
+          requestedAt: "2026-12-20T09:00:00.000Z",
+          startedAt: "2026-12-20T09:00:00.000Z",
+          completedAt: "2026-12-20T09:05:00.000Z",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-6.3-astra",
+        } as never,
+      }),
+      makeThread({
+        id: tBotWorking,
+        environmentId: envMini,
+        projectId: botProj,
+        title: "Active patrol",
+        updatedAt: "2026-12-20T09:07:00.000Z",
+        runtime: { status: "running" } as never,
+      }),
+    ],
+  });
+
+  expect(cleared.hasAttention).toBe(false);
+  expect(cleared.needsAttentionCount).toBe(0);
+  expect(cleared.isWorking).toBe(true);
 });

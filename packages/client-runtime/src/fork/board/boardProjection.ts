@@ -1,11 +1,12 @@
-import type {
-  EnvironmentId,
-  ForkBoardActiveStage,
-  ForkBoardStage,
-  ForkBoardTask,
-  ForkBoardTaskLink,
-  ProjectId,
-  ThreadId,
+import {
+  FORK_BOT_PROJECT_ID_PREFIX,
+  type EnvironmentId,
+  type ForkBoardActiveStage,
+  type ForkBoardStage,
+  type ForkBoardTask,
+  type ForkBoardTaskLink,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import { scopedThreadKey } from "../../environment/scoped.ts";
@@ -1123,4 +1124,97 @@ export function applyBoardGroupOrder(
     }
   }
   return orderedGroups;
+}
+
+export interface BotAttentionStatus {
+  readonly needsAttentionCount: number;
+  readonly hasAttention: boolean;
+  readonly isWorking: boolean;
+  readonly latestAttentionThreadId: ThreadId | null;
+  readonly attentionThreadIds: ReadonlySet<ThreadId>;
+}
+
+export interface DeriveBotAttentionInput {
+  readonly masterEnvironmentId: EnvironmentId | null;
+  readonly botProjectId: ProjectId | null;
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly localLastVisitedAtByKey?: Readonly<Record<string, string | undefined>> | undefined;
+}
+
+/**
+ * Summarizes whether Bot has unread replies, finished scheduled runs, pending approvals/questions,
+ * or active work on the master host so the sidebar Bot button can show an accurate status dot.
+ */
+export function deriveBotAttentionStatus(input: DeriveBotAttentionInput): BotAttentionStatus {
+  if (input.masterEnvironmentId === null) {
+    return {
+      needsAttentionCount: 0,
+      hasAttention: false,
+      isWorking: false,
+      latestAttentionThreadId: null,
+      attentionThreadIds: new Set<ThreadId>(),
+    };
+  }
+
+  const attentionThreadIds = new Set<ThreadId>();
+  let isWorking = false;
+  let latestAttentionThreadId: ThreadId | null = null;
+  let latestAttentionUpdatedAt = "";
+
+  for (const thread of input.threads) {
+    if (thread.environmentId !== input.masterEnvironmentId) continue;
+    if (thread.deletedAt !== null || thread.archivedAt !== null) continue;
+    if (
+      thread.lineage.relationshipToParent === "subagent" ||
+      thread.lineage.sideChat === true ||
+      thread.lineage.workflowStep === true
+    ) {
+      continue;
+    }
+    const isBotProject =
+      (input.botProjectId !== null && thread.projectId === input.botProjectId) ||
+      thread.projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX);
+    if (!isBotProject) continue;
+
+    const working = threadRuntimeIsActive(thread.runtime) || thread.remoteWorking === true;
+    const backgroundWait =
+      (thread.pendingBackgroundTasks?.length ?? 0) > 0 || thread.blockedOnThreadWait === true;
+    if (working || backgroundWait) {
+      isWorking = true;
+    }
+
+    const hasBlocker =
+      thread.hasPendingApprovals === true ||
+      thread.hasPendingUserInput === true ||
+      thread.pendingSubagentRequest != null ||
+      isThreadPlanReady(thread, working);
+
+    const effectiveLastVisitedAt = resolveEffectiveLastVisitedAt(
+      thread,
+      input.localLastVisitedAtByKey,
+    );
+    const visitSnapshot = {
+      latestRun: thread.latestRun,
+      lastVisitedAt: effectiveLastVisitedAt,
+    };
+    const unseenFailure = !working && !backgroundWait && hasUnseenRunFailure(visitSnapshot);
+    const unseenCompletion =
+      !working && !backgroundWait && !unseenFailure && hasUnseenCompletion(visitSnapshot);
+
+    if (hasBlocker || unseenFailure || unseenCompletion) {
+      attentionThreadIds.add(thread.id);
+      if (latestAttentionThreadId === null || thread.updatedAt > latestAttentionUpdatedAt) {
+        latestAttentionThreadId = thread.id;
+        latestAttentionUpdatedAt = thread.updatedAt;
+      }
+    }
+  }
+
+  return {
+    needsAttentionCount: attentionThreadIds.size,
+    hasAttention: attentionThreadIds.size > 0,
+    isWorking,
+    latestAttentionThreadId,
+    attentionThreadIds,
+  };
 }
