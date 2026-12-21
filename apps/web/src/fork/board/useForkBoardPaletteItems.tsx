@@ -1,5 +1,5 @@
-// fork: command palette entries for Master Bot and the four-swimlane Project Board.
-import { useNavigate } from "@tanstack/react-router";
+// fork: command palette entries for Bot and the four-swimlane Project Board.
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { BotIcon, KanbanIcon, PlusIcon } from "lucide-react";
 
 import {
@@ -7,22 +7,29 @@ import {
   type CommandPaletteActionItem,
 } from "../../components/CommandPalette.logic";
 import { useT } from "../../hooks/useT";
-import { useBoardUiStore, useCanOperateBoard } from "./boardStore";
+import { useBoardUiStore, useBotAttentionStatus, useCanOperateBoard } from "./boardStore";
 
 export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
   const t = useT();
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const canOperate = useCanOperateBoard();
+  const botAttention = useBotAttentionStatus();
 
   return [
     {
       kind: "action",
       value: "action:fork:open-master-bot",
-      title: t("Open Master Bot"),
+      title: t("Open Bot"),
       searchTerms: ["bot", "master", "coordinator", "主 bot", "助手"],
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await navigate({ to: "/bot" });
+        if (pathname === "/bot" || pathname === "/bot/") return;
+        const store = useBoardUiStore.getState();
+        if (botAttention.latestAttentionThreadId !== null) {
+          store.setBotSelectedTopicId(botAttention.latestAttentionThreadId);
+        }
+        store.setBotDockOpen(true);
       },
     },
     {

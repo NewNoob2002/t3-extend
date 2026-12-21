@@ -61,7 +61,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { BoardInlinePendingActions } from "./BoardInlinePendingActions";
 import { ForkBoardMiniChat } from "./ForkBoardMiniChat";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
-import { forkBoardCommands, refreshForkBotState } from "./boardStore";
+import { forkBoardCommands, refreshForkBotState, useBoardUiStore } from "./boardStore";
 
 const NONE_OPTION = "__none__";
 const MAX_BOT_TOPIC_TITLE_LEN = 200;
@@ -534,6 +534,7 @@ export function BoardDetailDrawer({
       },
     });
     if (result._tag === "Success") {
+      useBoardUiStore.getState().setBotSelectedTopicId(result.value.bot.activeThreadId);
       refreshForkBotState(masterEnvironmentId);
       onClose();
       onOpenMasterBot();
@@ -1407,7 +1408,7 @@ export function BoardDetailDrawer({
                                   onClick={() => void handleSendToMasterBot()}
                                 >
                                   <BotIcon className="size-3.5" />
-                                  {t("Send to Master Bot")}
+                                  {t("Send to Bot")}
                                 </Button>
                                 <Button
                                   size="xs"

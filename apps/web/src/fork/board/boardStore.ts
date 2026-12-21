@@ -3,12 +3,14 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   boardProjectMemberKey,
   countBoardNeedsYou,
+  deriveBotAttentionStatus,
   projectBoard,
   shortenEnvironmentLabel,
   type BoardDoneWindow,
   type BoardEnvironmentInfo,
   type BoardProjectInfo,
   type BoardProjectionResult,
+  type BotAttentionStatus,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -32,6 +34,7 @@ import {
   type ForkBotRecord,
   type ForkBotState,
   type ProjectId,
+  type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -45,6 +48,8 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useUiStateStore } from "../../uiStateStore";
 
@@ -224,6 +229,8 @@ interface BoardUiStoreState {
   readonly createDialogOpen: boolean;
   readonly createDialogStage: ForkBoardActiveStage;
   readonly archiveSheetOpen: boolean;
+  readonly botDockOpen: boolean;
+  readonly botSelectedTopicId: ThreadId | null;
   readonly setMasterEnvironmentId: (environmentId: EnvironmentId | null) => void;
   readonly setProjectKey: (projectKey: string | null) => void;
   readonly setFilterEnvironmentId: (environmentId: EnvironmentId | null) => void;
@@ -234,6 +241,9 @@ interface BoardUiStoreState {
   readonly openCreateDialog: (stage?: ForkBoardActiveStage) => void;
   readonly closeCreateDialog: () => void;
   readonly setArchiveSheetOpen: (open: boolean) => void;
+  readonly setBotDockOpen: (open: boolean) => void;
+  readonly toggleBotDock: () => void;
+  readonly setBotSelectedTopicId: (threadId: ThreadId | null) => void;
 }
 
 function normalizePersistedIncludeOrdinary(persisted: unknown): boolean {
@@ -276,6 +286,8 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       createDialogOpen: false,
       createDialogStage: "todo",
       archiveSheetOpen: false,
+      botDockOpen: false,
+      botSelectedTopicId: null,
       setMasterEnvironmentId: (masterEnvironmentId) => set({ masterEnvironmentId }),
       setProjectKey: (projectKey) => set({ projectKey }),
       setFilterEnvironmentId: (filterEnvironmentId) => set({ filterEnvironmentId }),
@@ -287,6 +299,9 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
         set({ createDialogOpen: true, createDialogStage: stage }),
       closeCreateDialog: () => set({ createDialogOpen: false }),
       setArchiveSheetOpen: (archiveSheetOpen) => set({ archiveSheetOpen }),
+      setBotDockOpen: (botDockOpen) => set({ botDockOpen }),
+      toggleBotDock: () => set((state) => ({ botDockOpen: !state.botDockOpen })),
+      setBotSelectedTopicId: (botSelectedTopicId) => set({ botSelectedTopicId }),
     }),
     {
       name: "t3x:fork-board-ui-v1",
@@ -437,6 +452,58 @@ export function useForkBotState(environmentId: EnvironmentId | null) {
   const state = AsyncResult.value(result).pipe(Option.getOrNull);
   const loading = AsyncResult.isWaiting(result) && state === null;
   return { state, loading };
+}
+
+/** Streaming-quiet Bot attention & running indicator for sidebar and topic picker. */
+export function useBotAttentionStatus(): BotAttentionStatus {
+  const masterEnvironmentId = useMasterBoardEnvironmentId();
+  const { state: botState } = useForkBotState(masterEnvironmentId);
+  const threads = useQuietThreadShells();
+  const localLastVisitedAtByKey = useUiStateStore((state) => state.threadLastVisitedAtById);
+
+  return deriveBotAttentionStatus({
+    masterEnvironmentId,
+    botProjectId: botState?.bot.projectId ?? null,
+    threads,
+    localLastVisitedAtByKey,
+  });
+}
+
+const EMPTY_FALSE_ATOM = Atom.make(false).pipe(Atom.withLabel("fork-bot:permission:empty"));
+
+export function useBotScheduledTasks(
+  environmentId: EnvironmentId | null,
+  botProjectId: ProjectId | null,
+): {
+  readonly tasks: ReadonlyArray<ScheduledTask>;
+  readonly enabledCount: number;
+  readonly timeZone: string | undefined;
+  readonly loading: boolean;
+  readonly canOperate: boolean;
+} {
+  const query = useEnvironmentQuery(
+    environmentId !== null
+      ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} })
+      : null,
+  );
+  const canOperate = useAtomValue(
+    environmentId !== null
+      ? serverEnvironment.upsertScheduledTask.permissionAtom(environmentId)
+      : EMPTY_FALSE_ATOM,
+  );
+  const tasks = (query.data?.tasks ?? []).filter(
+    (task) =>
+      (botProjectId !== null && task.projectId === botProjectId) ||
+      task.projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX),
+  );
+  const enabledCount = tasks.filter((task) => task.enabled).length;
+  return {
+    tasks,
+    enabledCount,
+    timeZone: query.data?.timeZone,
+    loading: query.isPending && query.data === null,
+    canOperate,
+  };
 }
 
 export interface ProjectedBoardContext {
