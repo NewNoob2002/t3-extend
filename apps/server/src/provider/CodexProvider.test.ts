@@ -20,8 +20,10 @@ import {
   codexCustomEndpoint,
   codexRoutesSpendNativeQuota,
   codexSupportedRuntimeModes,
+  makeCodexAppServerHelper,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
+  probeCodexUsageLimits,
 } from "./CodexProvider.ts";
 
 const defaultCodexSettings = Schema.decodeSync(CodexSettings)({});
@@ -417,3 +419,117 @@ it("offers only the modes whose sandbox Codex's managed requirements allow", () 
   assert.strictEqual(codexSupportedRuntimeModes({ requirements: {} }), undefined);
   assert.strictEqual(codexSupportedRuntimeModes(undefined), undefined);
 });
+
+it.effect("probeCodexUsageLimits honors readLimitsThroughCustomEndpoint", () =>
+  Effect.gen(function* () {
+    const methods: string[] = [];
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.gen(function* () {
+        const output = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const stop = Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(
+          Effect.andThen(Queue.end(output)),
+          Effect.asVoid,
+        );
+        const respond = (id: unknown, result: unknown) =>
+          Queue.offer(output, new TextEncoder().encode(`${JSON.stringify({ id, result })}\n`));
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(900_000_123),
+          exitCode: Deferred.await(exited),
+          exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited", code })),
+          isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
+          kill: () => stop,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.forEach((chunk: string | Uint8Array) =>
+            Effect.forEach(
+              (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk))
+                .split("\n")
+                .filter(Boolean),
+              (line) => {
+                const frame = JSON.parse(line) as { readonly id?: number; readonly method: string };
+                if (frame.id === undefined) return Effect.void;
+                methods.push(frame.method);
+                if (frame.method === "initialize") {
+                  return respond(frame.id, {
+                    codexHome: "/codex-home",
+                    platformFamily: "unix",
+                    platformOs: "linux",
+                    userAgent: "codex/0.179.0",
+                  });
+                }
+                if (frame.method === "account/read") {
+                  return respond(frame.id, {
+                    account: { type: "chatgpt", email: "user@example.com", planType: "pro" },
+                    requiresOpenaiAuth: true,
+                  });
+                }
+                if (frame.method === "config/read") {
+                  return respond(frame.id, {
+                    config: { openai_base_url: "http://127.0.0.1:3425/backend-api/codex" },
+                    origins: {},
+                  });
+                }
+                if (frame.method === "account/rateLimits/read") {
+                  return respond(frame.id, {
+                    rateLimits: {
+                      limitId: "codex",
+                      planType: "pro",
+                      primary: { usedPercent: 12, windowDurationMins: 10080, resetsAt: 1800000000 },
+                      secondary: null,
+                    },
+                    rateLimitsByLimitId: null,
+                    rateLimitResetCredits: { availableCount: 1, credits: [] },
+                    accountId: "ws-1",
+                  });
+                }
+                return respond(frame.id, {});
+              },
+              { discard: true },
+            ),
+          ),
+          stdout: Stream.fromQueue(output),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }),
+    );
+
+    const providerScope = yield* Scope.make();
+    const helper = yield* makeCodexAppServerHelper().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Scope.provide(providerScope),
+    );
+
+    const blocked = yield* probeCodexUsageLimits({
+      helper,
+      codexSettings: { ...defaultCodexSettings, enabled: true },
+      environment: {},
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    assert.strictEqual(
+      blocked && "usageLimits" in blocked ? blocked.usageLimits?.unavailable?.code : undefined,
+      "codexCustomEndpointLimitsDisabled",
+    );
+    assert.strictEqual(methods.includes("account/rateLimits/read"), false);
+
+    const allowed = yield* probeCodexUsageLimits({
+      helper,
+      codexSettings: {
+        ...defaultCodexSettings,
+        enabled: true,
+        readLimitsThroughCustomEndpoint: true,
+      },
+      environment: {},
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    assert.strictEqual(methods.includes("account/rateLimits/read"), true);
+    assert.deepStrictEqual(
+      allowed && "usageLimits" in allowed
+        ? allowed.usageLimits?.windows.map((entry) => [entry.id, entry.usedPercent])
+        : undefined,
+      [["primary", 12]],
+    );
+
+    yield* Scope.close(providerScope, Exit.void);
+  }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+);

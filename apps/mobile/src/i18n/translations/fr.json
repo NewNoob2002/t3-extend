@@ -4564,6 +4564,9 @@
   "552e139c0166cffe": "Dans le rythme",
   "e9a32d3bc6c4b17d": "En dessous du rythme",
   "b6ce3d3b43671157": "Compte",
+  "ff306a0aed02ac9c": "Codex is using a custom endpoint, so subscription limits are hidden by default. Enable reading to fetch your signed-in ChatGPT account's limits through Codex CLI.",
+  "087be4f220cd9c0d": "Enabling…",
+  "039af18f563dc7d5": "Enable subscription limits",
   "0feee62454e0bc13": [
     ["labels"],
     " n’a pas pu actualiser les limites. Affichage des dernières valeurs connues."
@@ -11257,6 +11260,7 @@
   "8fd193dc021bfb86": "Quota d’utilisation des modèles tiers comme Claude, GPT et Gemini.",
   "0f3a7823d6ec8641": [["provider"], " sur ", ["environment"]],
   "efc8a6612d4bb7e9": "5-hour",
+  "47758ddf072d9633": "Session",
   "2e8ae3eb931fdfe5": "Weekly",
   "fafd130aa674dc4c": "Monthly",
   "2551c0a8344dd46f": "Monthly credit limit",
@@ -11276,6 +11280,7 @@
   "5a4ee24a9fb11b18": "Limits are not available while Antigravity uses your agy CLI sign-in on this system. Set Login source to Separate sign-in to see them.",
   "e06e5bd5f6109ff3": "Sign in with Google to see Antigravity limits.",
   "55f2692634a68afa": "This Antigravity sign-in no longer works. Sign in to the account again.",
+  "b2e5a7fd29541252": "Codex is using a custom endpoint. Enable \"Read subscription limits through a custom endpoint\" in Codex settings to show your signed-in ChatGPT account's limits.",
   "bab82f0afb2e27af": "Autorisez l'accès à l'utilisation pour afficher les limites de cet agent.",
   "8d4299c18369f2e4": "Ce compte n’a pas de limites d’abonnement.",
   "b44af9ec1c794684": "Impossible de lire les limites.",
@@ -14594,6 +14599,7 @@
   "d0fa717d49d42313": "Masquer l’e-mail du compte",
   "9028c87074e02483": "Afficher l’e-mail du compte",
   "edc4b1ffd3f0bc44": "may be out of date",
+  "fb9ea7b0a1eedbc3": "Codex is using a custom endpoint, so subscription limits are hidden by default. Enable reading to fetch your signed-in ChatGPT account's limits through Codex CLI.",
   "ef6f24ec951d5f6b": [
     {
       "i": 1,

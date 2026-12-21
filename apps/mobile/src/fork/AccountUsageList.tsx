@@ -69,13 +69,13 @@ function Bar({
   readonly paceLeft: number | null;
 }) {
   return (
-    <View className="relative h-1 w-14 rounded-full bg-subtle-strong">
+    <View className="relative h-1.5 min-w-14 flex-1 rounded-full bg-subtle-strong">
       <View className="absolute inset-0 overflow-hidden rounded-full">
         <View
           className="absolute inset-y-0 left-0 rounded-full"
           style={{
             width: `${usageLimitDisplayPercent(remaining, showUsed)}%`,
-            backgroundColor: color,
+            backgroundColor: remaining < 5 ? "#ef4444" : remaining < 20 ? "#f59e0b" : color,
           }}
         />
         {remaining < 100 && refillPercent > 0 ? (

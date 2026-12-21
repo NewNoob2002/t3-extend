@@ -301,6 +301,47 @@ export function collectExternalUsageLinks(
   return [...links.values()];
 }
 
+/** fork: a Codex instance signed in with ChatGPT whose limits are hidden behind a custom endpoint. */
+export interface CodexCustomEndpointBlocked {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly displayName: string;
+  readonly email: string | undefined;
+  readonly plan: string | undefined;
+  readonly endpoint: string | undefined;
+}
+
+/** fork: Codex instances that only need `readLimitsThroughCustomEndpoint` enabled to read official ChatGPT limits. */
+export function collectCodexCustomEndpointBlocked(
+  presentations: LimitPresentations,
+): readonly CodexCustomEndpointBlocked[] {
+  const blocked: CodexCustomEndpointBlocked[] = [];
+  for (const [environmentId, presentation] of presentations) {
+    for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+      if (
+        provider.driver !== "codex" ||
+        provider.usageLimits?.unavailable?.code !== "codexCustomEndpointLimitsDisabled"
+      ) {
+        continue;
+      }
+      blocked.push({
+        environmentId,
+        environmentLabel: presentation.entry.target.label,
+        instanceId: provider.instanceId,
+        displayName:
+          provider.displayName?.trim() ||
+          PROVIDER_DISPLAY_NAMES[provider.driver] ||
+          String(provider.driver),
+        email: provider.auth.email,
+        plan: provider.auth.label,
+        endpoint: provider.auth.endpoint,
+      });
+    }
+  }
+  return blocked;
+}
+
 function accountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,

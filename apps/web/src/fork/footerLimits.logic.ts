@@ -1,9 +1,12 @@
 import {
   isProviderAvailable,
+  type ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderResetCredits,
+  type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { remainingPercent } from "@t3tools/shared/usageLimits";
+import { remainingPercent, sortUsageWindows } from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
 export type FooterLimitSeverity = "ok" | "warning" | "danger";
@@ -61,16 +64,101 @@ export function tightestUsageWindow(
   return tightest;
 }
 
+export interface FooterLimitOtherAccount {
+  readonly id: string;
+  readonly email: string | undefined;
+  readonly plan: string | undefined;
+  readonly remaining: number | null;
+  readonly severity: FooterLimitSeverity;
+  readonly hasFailedProbe: boolean;
+}
+
 export interface FooterLimitEntry {
-  readonly instanceId: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ServerProvider["driver"];
+  readonly accentColor: string | undefined;
   readonly label: string;
+  readonly email: string | undefined;
+  readonly plan: string | undefined;
   /** Share left in the tightest window that has not reset; 100 when every window has. */
   readonly remaining: number;
   /** Never above "ok" for an old reading. */
   readonly severity: FooterLimitSeverity;
+  readonly stale: boolean;
   readonly tightest: ServerProviderUsageWindow | null;
   readonly windows: readonly ServerProviderUsageWindow[];
   readonly checkedAt: string;
+  readonly resetCredits: ServerProviderResetCredits | undefined;
+  readonly otherAccounts: readonly FooterLimitOtherAccount[];
+}
+
+export type FooterLimitPanelItem =
+  | {
+      readonly kind: "limits";
+      readonly instanceId: ProviderInstanceId;
+      readonly driver: ServerProvider["driver"];
+      readonly accentColor: string | undefined;
+      readonly label: string;
+      readonly entry: FooterLimitEntry;
+    }
+  | {
+      readonly kind: "codexCustomEndpointBlocked";
+      readonly instanceId: ProviderInstanceId;
+      readonly driver: ServerProvider["driver"];
+      readonly accentColor: string | undefined;
+      readonly label: string;
+      readonly email: string | undefined;
+      readonly plan: string | undefined;
+      readonly endpoint: string | undefined;
+    }
+  | {
+      readonly kind: "unavailable";
+      readonly instanceId: ProviderInstanceId;
+      readonly driver: ServerProvider["driver"];
+      readonly accentColor: string | undefined;
+      readonly label: string;
+      readonly email: string | undefined;
+      readonly plan: string | undefined;
+      readonly limits: ServerProviderUsageLimits;
+    };
+
+function providerAccountMetadata(provider: ServerProvider, now: number) {
+  const accounts = provider.auth?.accounts ?? [];
+  const active = accounts.find((account) => account.current);
+  const email = active?.email ?? provider.auth?.email;
+  const plan = active?.plan ?? provider.usageLimits?.plan ?? provider.auth?.label;
+  const otherAccounts: FooterLimitOtherAccount[] = accounts
+    .filter((account) => !account.current)
+    .map((account) => {
+      const windows = account.usageLimits?.windows ?? [];
+      const activeWindows = windows.filter((window) => !windowHasReset(window, now));
+      const tightest = windows.length > 0 ? tightestUsageWindow(activeWindows) : null;
+      const remaining =
+        windows.length === 0 ? null : tightest === null ? 100 : remainingPercent(tightest);
+      return {
+        id: account.id,
+        email: account.email,
+        plan: account.plan,
+        remaining,
+        severity: remaining === null ? "ok" : footerLimitSeverity(remaining),
+        hasFailedProbe: account.usageProbeFailure !== undefined,
+      };
+    });
+  return { email, plan, otherAccounts };
+}
+
+function sortFooterWindows(
+  driver: ServerProvider["driver"],
+  windows: readonly ServerProviderUsageWindow[],
+): readonly ServerProviderUsageWindow[] {
+  if (driver === "antigravity") {
+    return sortUsageWindows(driver, windows);
+  }
+  return [...windows].sort(
+    (left, right) =>
+      KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
+      (left.windowDurationMins ?? 0) - (right.windowDurationMins ?? 0),
+  );
 }
 
 /**
@@ -101,21 +189,104 @@ export function collectFooterLimits(
     const remaining = tightest === null ? 100 : remainingPercent(tightest);
     const checkedAt = Date.parse(limits.checkedAt);
     const stale = Number.isFinite(checkedAt) && clock.now - checkedAt > clock.staleAfterMs;
+    const { email, plan, otherAccounts } = providerAccountMetadata(provider, clock.now);
     entries.push({
       instanceId: provider.instanceId,
+      driver: provider.driver,
+      accentColor: provider.accentColor,
       label: labelOf(provider),
+      email,
+      plan,
       remaining,
       severity: stale ? "ok" : footerLimitSeverity(remaining),
+      stale,
       tightest,
-      windows: [...limits.windows].sort(
-        (left, right) =>
-          KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
-          (left.windowDurationMins ?? 0) - (right.windowDurationMins ?? 0),
-      ),
+      windows: sortFooterWindows(provider.driver, limits.windows),
       checkedAt: limits.checkedAt,
+      resetCredits: limits.resetCredits,
+      otherAccounts,
     });
   }
   return entries;
+}
+
+/**
+ * All providers to show in the footer popover's switcher: usable providers first, followed by
+ * authenticated providers whose limits need setup, failed to probe, or link to an external page.
+ */
+export function collectFooterLimitPanels(
+  providers: readonly ServerProvider[],
+  labelOf: (provider: ServerProvider) => string,
+  clock: { readonly now: number; readonly staleAfterMs: number },
+): readonly FooterLimitPanelItem[] {
+  const usable = collectFooterLimits(providers, labelOf, clock);
+  const usableIds = new Set(usable.map((entry) => entry.instanceId));
+  const items: FooterLimitPanelItem[] = usable.map((entry) => ({
+    kind: "limits",
+    instanceId: entry.instanceId,
+    driver: entry.driver,
+    accentColor: entry.accentColor,
+    label: entry.label,
+    entry,
+  }));
+
+  for (const provider of providers) {
+    if (usableIds.has(provider.instanceId)) continue;
+    const limits = provider.usageLimits;
+    if (!limits || !provider.enabled || !provider.installed || !isProviderAvailable(provider)) {
+      continue;
+    }
+    const label = labelOf(provider);
+    const { email, plan } = providerAccountMetadata(provider, clock.now);
+    if (
+      provider.driver === "codex" &&
+      limits.unavailable?.code === "codexCustomEndpointLimitsDisabled"
+    ) {
+      items.push({
+        kind: "codexCustomEndpointBlocked",
+        instanceId: provider.instanceId,
+        driver: provider.driver,
+        accentColor: provider.accentColor,
+        label,
+        email,
+        plan,
+        endpoint: provider.auth?.endpoint,
+      });
+      continue;
+    }
+    if (
+      provider.auth?.status === "authenticated" &&
+      (limits.needsUsageAccess ||
+        limits.externalUsage !== undefined ||
+        limits.unavailable?.reason === "probeFailed" ||
+        (limits.unavailable?.reason === "unsupported" && Boolean(limits.unavailable.code)))
+    ) {
+      items.push({
+        kind: "unavailable",
+        instanceId: provider.instanceId,
+        driver: provider.driver,
+        accentColor: provider.accentColor,
+        label,
+        email,
+        plan,
+        limits,
+      });
+    }
+  }
+  return items;
+}
+
+/** Splits a translated window label like "Gemini · 5 小时" into family and period. */
+export function splitUsageWindowLabel(label: string): {
+  readonly family: string | null;
+  readonly period: string;
+} {
+  const separator = label.lastIndexOf(" · ");
+  if (separator <= 0) return { family: null, period: label };
+  return {
+    family: label.slice(0, separator),
+    period: label.slice(separator + 3),
+  };
 }
 
 /** The most urgent entry, which the compact chip stands for. */

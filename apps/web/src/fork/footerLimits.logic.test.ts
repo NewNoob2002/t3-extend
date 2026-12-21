@@ -2,10 +2,12 @@ import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contrac
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  collectFooterLimitPanels,
   collectFooterLimits,
   footerLimitSeverity,
   footerLimitsStaleAfterMs,
   mostUrgentLimit,
+  splitUsageWindowLabel,
   tightestUsageWindow,
 } from "./footerLimits.logic";
 
@@ -141,5 +143,53 @@ describe("footer limits", () => {
     // The line follows the server's refresh setting, and a refresh that is off uses the default.
     expect(footerLimitsStaleAfterMs(60_000)).toBe(120_000);
     expect(footerLimitsStaleAfterMs(0)).toBe(2 * FIVE_MINUTES);
+  });
+
+  it("includes custom-endpoint Codex and actionable unavailable providers in popover panels", () => {
+    const panels = collectFooterLimitPanels(
+      [
+        provider("antigravity", [window("gemini-weekly", "weekly", 19)], {
+          driver: "antigravity",
+          auth: { status: "authenticated", accounts: [] },
+        }),
+        provider("codex", [], {
+          driver: "codex",
+          auth: {
+            status: "authenticated",
+            email: "user@example.com",
+            label: "ChatGPT Pro Subscription",
+            endpoint: "http://127.0.0.1:3425",
+          },
+          usageLimits: {
+            checkedAt: CHECKED_AT,
+            windows: [],
+            unavailable: { reason: "unsupported", code: "codexCustomEndpointLimitsDisabled" },
+          },
+        }),
+        provider("api-only", [], {
+          driver: "codex",
+          auth: { status: "authenticated", type: "apiKey" },
+          usageLimits: {
+            checkedAt: CHECKED_AT,
+            windows: [],
+            unavailable: { reason: "unsupported" },
+          },
+        }),
+      ],
+      (entry) => entry.instanceId,
+      FRESH,
+    );
+    expect(panels.map((item) => [item.instanceId, item.kind])).toEqual([
+      ["antigravity", "limits"],
+      ["codex", "codexCustomEndpointBlocked"],
+    ]);
+  });
+
+  it("splits translated family and period window labels", () => {
+    expect(splitUsageWindowLabel("Gemini · 5 小时")).toEqual({
+      family: "Gemini",
+      period: "5 小时",
+    });
+    expect(splitUsageWindowLabel("每周")).toEqual({ family: null, period: "每周" });
   });
 });

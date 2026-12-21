@@ -1,4 +1,5 @@
-// fork: Usage > Limits for an Antigravity pool of several Google accounts, one compact row each.
+// fork: Usage > Limits for an Antigravity pool of several Google accounts, styled after Magpie's
+// nested account cards: pooled summary on top, then one crisp sub-card per saved account.
 // Everything the segment card shows is kept: the pooled share with its pace and next refill, a pace
 // tick on every bar, the refill hatching, reset credits, and the segment popover on each cell.
 import { useClientSettings } from "../hooks/useSettings";
@@ -64,6 +65,12 @@ import {
   type AccountUsageRefresh,
 } from "./RefreshAccountUsage";
 
+function barToneColor(remaining: number, color: string): string {
+  if (remaining < 5) return "var(--destructive)";
+  if (remaining < 20) return "var(--warning)";
+  return color;
+}
+
 function CellBar({
   remaining,
   showUsed,
@@ -81,18 +88,19 @@ function CellBar({
   const [barRef, paceMark] = usePaceMark(
     paceLeft === null ? null : usageLimitDisplayPercent(paceLeft, showUsed),
   );
+  const fill = barToneColor(remaining, color);
   return (
     <div
       ref={barRef}
       aria-hidden
-      className="relative h-1 w-14 shrink-0 rounded-full bg-foreground/10"
+      className="relative h-1.5 min-w-12 flex-1 rounded-full bg-foreground/10"
     >
-      <div className="absolute inset-0 overflow-hidden rounded-full">
+      <div className="absolute inset-0 overflow-hidden rounded-full" style={paceMark?.gap}>
         <div
           className="absolute inset-y-0 left-0 rounded-full"
           style={{
             width: `${usageLimitDisplayPercent(remaining, showUsed)}%`,
-            backgroundColor: color,
+            backgroundColor: fill,
           }}
         />
         {remaining < 100 && refillPercent > 0 ? (
@@ -101,14 +109,14 @@ function CellBar({
             style={{
               right: `${showUsed ? remaining : 0}%`,
               width: `${Math.min(100 - remaining, refillPercent)}%`,
-              backgroundImage: `repeating-linear-gradient(135deg, ${color} 0 1px, transparent 1px 3px)`,
+              backgroundImage: `repeating-linear-gradient(135deg, ${fill} 0 1px, transparent 1px 3px)`,
             }}
           />
         ) : null}
       </div>
       {paceMark ? (
         <span
-          className="absolute -inset-y-[3px] w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+          className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
           style={paceMark.tick}
         />
       ) : null}
@@ -168,45 +176,55 @@ function AccountCell({
   ]
     .filter(Boolean)
     .join(", ");
+  const valueTone =
+    remaining < 5
+      ? "text-destructive-foreground"
+      : remaining < 20
+        ? "text-warning-foreground"
+        : "text-foreground";
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="w-12 shrink-0 truncate text-2xs text-muted-foreground">{name}</span>
-      <PopoverTrigger
-        handle={popover}
-        payload={payload}
-        openOnHover
-        render={
-          <button
-            type="button"
-            aria-label={ariaLabel}
-            className="flex shrink-0 cursor-pointer items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/60"
-          />
-        }
-      >
-        <CellBar
-          remaining={remaining}
-          showUsed={showUsed}
-          color={color}
-          refillPercent={window.resetsAt ? member.refillPercent : 0}
-          paceLeft={timeLeft}
-        />
-        <span className="w-9 shrink-0 text-end text-xs font-medium text-foreground tabular-nums">
-          {displayed}%
-        </span>
-      </PopoverTrigger>
-      {pace ? <PaceIcon pace={pace} /> : null}
-      {resetsIn ? (
-        <span className="min-w-0 truncate text-2xs text-muted-foreground tabular-nums">
-          {resetsIn}
-        </span>
-      ) : null}
-      {credits ? (
-        <span
-          aria-hidden
-          className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold text-foreground"
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="w-11 shrink-0 truncate text-2xs text-muted-foreground">{name}</span>
+        <PopoverTrigger
+          handle={popover}
+          payload={payload}
+          openOnHover
+          render={
+            <button
+              type="button"
+              aria-label={ariaLabel}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/60"
+            />
+          }
         >
-          <TicketIcon className="size-3" aria-hidden />
-          {credits}
+          <CellBar
+            remaining={remaining}
+            showUsed={showUsed}
+            color={color}
+            refillPercent={window.resetsAt ? member.refillPercent : 0}
+            paceLeft={timeLeft}
+          />
+          <span
+            className={cn("w-9 shrink-0 text-end text-xs font-semibold tabular-nums", valueTone)}
+          >
+            {displayed}%
+          </span>
+        </PopoverTrigger>
+        {pace ? <PaceIcon pace={pace} /> : null}
+        {credits ? (
+          <span
+            aria-hidden
+            className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold text-foreground"
+          >
+            <TicketIcon className="size-3" aria-hidden />
+            {credits}
+          </span>
+        ) : null}
+      </div>
+      {resetsIn ? (
+        <span className="ps-13 truncate text-3xs text-muted-foreground tabular-nums">
+          {resetsIn}
         </span>
       ) : null}
     </div>
@@ -255,17 +273,17 @@ function FamilyGroup({
     <div
       role="group"
       aria-label={family ?? undefined}
-      className={cn("flex min-w-0 flex-col gap-0.5", muted && "opacity-50")}
+      className={cn("flex min-w-0 flex-col gap-1.5", muted && "opacity-50")}
     >
-      {family ? <span className="truncate text-2xs text-muted-foreground">{family}</span> : null}
+      {family ? (
+        <span className="truncate text-2xs font-medium text-muted-foreground">{family}</span>
+      ) : null}
       {children}
     </div>
   );
 }
 
-const GROUPS_GRID = "grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-6 gap-y-1.5";
-const ROW_GRID =
-  "grid gap-x-6 gap-y-1.5 px-3 py-2 @2xl/accounts:grid-cols-[18rem_minmax(0,1fr)] @2xl/accounts:items-center";
+const GROUPS_GRID = "grid grid-cols-1 gap-x-5 gap-y-2.5 sm:grid-cols-2";
 
 function PooledRow({
   windows,
@@ -285,25 +303,25 @@ function PooledRow({
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const count = accounts.length;
   return (
-    <li className={cn(ROW_GRID, "bg-muted/30")}>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="text-sm font-medium text-foreground">
+    <li className="flex flex-col gap-3 rounded-lg border border-border/50 bg-muted/35 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="text-xs font-semibold text-foreground">
             {gt({ context: "usage pooled over every saved account" })`All accounts`}
           </span>
-          <span className="shrink-0">
-            <RefreshAllAccountsButton accounts={accounts} controller={refresh} />
+          <span className="text-2xs text-muted-foreground tabular-nums">
+            {gt`${plural({ count }, { one: part`${{ count }} account`, other: part`${{ count }} accounts` })}`}
           </span>
         </div>
-        <span className="text-2xs text-muted-foreground tabular-nums">
-          {gt`${plural({ count }, { one: part`${{ count }} account`, other: part`${{ count }} accounts` })}`}
+        <span className="shrink-0">
+          <RefreshAllAccountsButton accounts={accounts} controller={refresh} />
         </span>
-        {refresh.failed ? (
-          <span role="status" className="text-2xs text-destructive">
-            {t("Could not start the refresh. Try again.")}
-          </span>
-        ) : null}
       </div>
+      {refresh.failed ? (
+        <span role="status" className="text-2xs text-destructive">
+          {t("Could not start the refresh. Try again.")}
+        </span>
+      ) : null}
       <div className={GROUPS_GRID}>
         {groups.map((group) => (
           <FamilyGroup key={group.family ?? ""} family={group.family}>
@@ -313,7 +331,7 @@ function PooledRow({
               const nextRefill = window.resets.find((reset) => reset.restoresPercent > 0);
               return (
                 <div key={index} className="flex min-w-0 items-center gap-2">
-                  <span className="w-12 shrink-0 truncate text-2xs text-muted-foreground">
+                  <span className="w-11 shrink-0 truncate text-2xs text-muted-foreground">
                     {name}
                   </span>
                   <CellBar
@@ -328,7 +346,7 @@ function PooledRow({
                   </span>
                   {window.pace ? <PaceIcon pace={window.pace} /> : null}
                   {nextRefill ? (
-                    <span className="text-2xs font-medium text-foreground tabular-nums">
+                    <span className="shrink-0 text-2xs font-medium text-foreground tabular-nums">
                       ↻ +{nextRefill.restoresPercent}%
                     </span>
                   ) : null}
@@ -375,13 +393,18 @@ function AccountUsageRowItem({
   const accent = normalizeProviderAccentColor(account.accentColor) ?? color;
   const refreshTarget = accountRefreshTarget(account);
   return (
-    <li className={cn(ROW_GRID, spent && "bg-muted/30")}>
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <li
+      className={cn(
+        "flex min-w-0 flex-col gap-2.5 rounded-lg border border-border/50 bg-background/65 p-3",
+        spent && "bg-muted/25",
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-1.5">
           {account.email ? <AccountChip email={account.email} /> : null}
           <span
             className={cn(
-              "min-w-0 truncate text-sm font-medium",
+              "min-w-0 flex-1 truncate text-xs font-medium",
               spent ? "text-muted-foreground" : "text-foreground",
             )}
           >
@@ -397,7 +420,6 @@ function AccountUsageRowItem({
             </span>
           )}
         </div>
-        {/* The badges sit under the name, so a long e-mail keeps the whole row to itself. */}
         {row.current || account.tier || note ? (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {row.current ? (
@@ -426,7 +448,7 @@ function AccountUsageRowItem({
         })}
         <ProbeFailureNote account={account} />
       </div>
-      <div className={cn(GROUPS_GRID, dimmed && "opacity-70", row.unread && "hidden")}>
+      <div className={cn(GROUPS_GRID, dimmed && "opacity-75", row.unread && "hidden")}>
         {groups.map((group) => (
           <FamilyGroup
             key={group.family ?? ""}
@@ -460,7 +482,7 @@ function AccountUsageRowItem({
   );
 }
 
-/** Names the machine, or machines, whose accounts follow; the same accounts as one flat list otherwise. */
+/** Names the machine, or machines, whose accounts follow; the same accounts as one flat grid otherwise. */
 function MachineSection({
   section,
   driver,
@@ -478,21 +500,15 @@ function MachineSection({
   const collapsed = useUsageCollapsed(collapseKey);
   const count = section.rows.length;
   return (
-    <li>
-      <section aria-labelledby={headingId}>
-        <h4
-          id={headingId}
-          className={cn(
-            "bg-muted/60 text-xs font-medium text-foreground",
-            !collapsed && "border-b border-border/60",
-          )}
-        >
+    <li className="flex flex-col gap-2">
+      <section aria-labelledby={headingId} className="flex flex-col gap-2">
+        <h4 id={headingId} className="text-xs font-medium text-foreground">
           <button
             type="button"
             aria-expanded={!collapsed}
             aria-controls={listId}
             onClick={() => toggleUsageCollapsed(collapseKey)}
-            className="flex w-full min-w-0 cursor-pointer items-baseline gap-2 px-3 py-1.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <span className="self-center">
               <FoldChevron open={!collapsed} />
@@ -506,7 +522,10 @@ function MachineSection({
             {collapsed ? <FoldSummary summary={accountRowsUsageSummary(section.rows)} /> : null}
           </button>
         </h4>
-        <ul id={listId} className="flex flex-col divide-y divide-border/60">
+        <ul
+          id={listId}
+          className={cn("grid grid-cols-1 gap-2.5 md:grid-cols-2", collapsed && "hidden")}
+        >
           {collapsed ? null : children}
         </ul>
       </section>
@@ -529,8 +548,9 @@ export function AccountUsageList({
   const columns = sent.map((column) => ({ ...column, label: usageWindowLabel(column.label, m) }));
   const groups = accountUsageGroups(columns);
   const refresh = useAccountUsageRefresh();
+  const hasMachineSections = sections.some((section) => section.label !== null);
   return (
-    <ul className="@container/accounts flex flex-col divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60">
+    <ul className="@container/accounts flex flex-col gap-2.5">
       <PooledRow
         windows={windows}
         groups={groups}
@@ -538,27 +558,50 @@ export function AccountUsageList({
         color={color}
         refresh={refresh}
       />
-      {sections.map((section) => {
-        const items = section.rows.map((row) => (
-          <AccountUsageRowItem
-            key={row.account.key}
-            row={row}
-            groups={groups}
-            columns={columns}
-            windows={windows}
-            color={color}
-            now={now}
-            refresh={refresh}
-          />
-        ));
-        return section.label === null ? (
-          items
-        ) : (
-          <MachineSection key={section.key} section={section} driver={pool.driver}>
-            {items}
-          </MachineSection>
-        );
-      })}
+      {hasMachineSections ? (
+        sections.map((section) => {
+          const items = section.rows.map((row) => (
+            <AccountUsageRowItem
+              key={row.account.key}
+              row={row}
+              groups={groups}
+              columns={columns}
+              windows={windows}
+              color={color}
+              now={now}
+              refresh={refresh}
+            />
+          ));
+          return section.label === null ? (
+            <li key={section.key}>
+              <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">{items}</ul>
+            </li>
+          ) : (
+            <MachineSection key={section.key} section={section} driver={pool.driver}>
+              {items}
+            </MachineSection>
+          );
+        })
+      ) : (
+        <li>
+          <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {sections.flatMap((section) =>
+              section.rows.map((row) => (
+                <AccountUsageRowItem
+                  key={row.account.key}
+                  row={row}
+                  groups={groups}
+                  columns={columns}
+                  windows={windows}
+                  color={color}
+                  now={now}
+                  refresh={refresh}
+                />
+              )),
+            )}
+          </ul>
+        </li>
+      )}
     </ul>
   );
 }

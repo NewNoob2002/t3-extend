@@ -22,6 +22,12 @@ export type AntigravityUsageNoticeCode =
   | "antigravitySignedOut"
   | "antigravitySignInRequired";
 
+/** fork: why Codex has no reading on a custom endpoint until the user opts in. */
+export type CodexUsageNoticeCode = "codexCustomEndpointLimitsDisabled";
+
+/** fork: every fork-defined usage notice code translated on clients. */
+export type ForkUsageNoticeCode = AntigravityUsageNoticeCode | CodexUsageNoticeCode;
+
 /** fork: the oldest agy that prints `/usage` instead of billing it as a prompt; servers check it, clients name it. */
 export const ANTIGRAVITY_USAGE_MIN_VERSION = "1.1.11";
 
