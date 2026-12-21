@@ -23,6 +23,7 @@ import { ServerConfig } from "../../config.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ForkBoardHandlers from "../../mcp/toolkits/forkBoard/handlers.ts";
 import { ForkBoardToolkit } from "../../mcp/toolkits/forkBoard/tools.ts";
@@ -569,6 +570,56 @@ it.effect(
         expect(listed.result).toMatchObject({
           tasks: [expect.objectContaining({ title: "Allowed on full-access link" })],
         });
+
+        // 4. Linked sender thread auto-fills sourceEnvironmentId / sourceThreadId when omitted.
+        const remoteSenderEnv = EnvironmentId.make("env-remote-laptop");
+        const remoteSenderThread = ThreadId.make("thread-remote-chat");
+        const fromLinkedThreadScope: McpInvocationContext.McpInvocationScope = {
+          environmentId: envId,
+          issuedAt: 0,
+          requestNamespace: "test",
+          thread: undefined,
+          capabilities: new Set(["orchestration"]),
+          client: {
+            sessionId: "sess:full",
+            label: "Master Bot Host",
+            access: "full-access",
+            linked: true,
+            senderThread: {
+              environmentId: remoteSenderEnv,
+              threadId: remoteSenderThread,
+              title: "AIforHere chat",
+            },
+          },
+        };
+        const createdWithSource = yield* callTool(
+          "t3_board_create_task",
+          { title: "Auto-linked from ordinary chat" },
+          fromLinkedThreadScope,
+        );
+        expect(createdWithSource.isFailure).toBe(false);
+        expect(createdWithSource.result).toMatchObject({
+          task: {
+            title: "Auto-linked from ordinary chat",
+            sourceEnvironmentId: remoteSenderEnv,
+            sourceThreadId: remoteSenderThread,
+          },
+        });
+
+        // 5. tool_search discovers t3_board_* for both English and Chinese board/todo queries.
+        const exposure = McpToolExposure.make(
+          () =>
+            Object.values(ForkBoardToolkit.tools).map((tool) => ({
+              name: tool.name,
+              description: tool.description ?? "",
+              inputSchema: {},
+            })),
+          () => Effect.void,
+        );
+        for (const query of ["看板 待办", "任务卡", "kanban todo", "t3_board"]) {
+          const hits = yield* exposure.search("sess-search", query, { mode: "deferred-proxy" });
+          expect(hits.some((tool) => tool.name === "t3_board_create_task")).toBe(true);
+        }
       }).pipe(Effect.provide(toolkitLayer));
     }),
 );
