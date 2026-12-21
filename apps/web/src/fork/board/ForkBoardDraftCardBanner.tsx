@@ -1,5 +1,5 @@
 // fork: compact draft-composer banner displaying the attached board task card (expandable preview + one-click detach).
-import { ChevronDownIcon, ChevronUpIcon, KanbanIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, LayoutDashboardIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
@@ -31,7 +31,7 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <KanbanIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <LayoutDashboardIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0 font-mono text-2xs text-muted-foreground">{attached.code}</span>
           <span className="truncate font-medium text-foreground">{attached.title}</span>
           <span className="hidden shrink-0 text-2xs text-muted-foreground/80 sm:inline">

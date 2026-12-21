@@ -25,14 +25,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArchiveIcon,
-  BotIcon,
-  LayoutGridIcon,
-  PlusIcon,
-  Rows3Icon,
-  Settings2Icon,
-} from "lucide-react";
+import { ArchiveIcon, LayoutGridIcon, PlusIcon, Rows3Icon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
@@ -61,12 +54,7 @@ import { ForkBoardIntakeSettingsDialog } from "./ForkBoardIntakeSettingsDialog";
 import { ForkBoardQuickCaptureBar } from "./ForkBoardQuickCaptureBar";
 import { ForkBoardSuggestionsBar } from "./ForkBoardSuggestionsBar";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
-import {
-  forkBoardCommands,
-  useBoardUiStore,
-  useBotAttentionStatus,
-  useProjectedBoard,
-} from "./boardStore";
+import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardStore";
 
 const ALL_VALUE = "__all__";
 const LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
@@ -127,11 +115,7 @@ export function BoardPage() {
   const openCreateDialog = useBoardUiStore((state) => state.openCreateDialog);
   const closeCreateDialog = useBoardUiStore((state) => state.closeCreateDialog);
   const setArchiveSheetOpen = useBoardUiStore((state) => state.setArchiveSheetOpen);
-  const toggleBotDock = useBoardUiStore((state) => state.toggleBotDock);
   const setBotDockOpen = useBoardUiStore((state) => state.setBotDockOpen);
-  const setBotSelectedTopicId = useBoardUiStore((state) => state.setBotSelectedTopicId);
-  const botDockOpen = useBoardUiStore((state) => state.botDockOpen);
-  const botAttention = useBotAttentionStatus();
 
   const moveStage = useAtomCommand(forkBoardCommands.moveStage, { reportFailure: false });
   const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
@@ -510,37 +494,6 @@ export function BoardPage() {
             label={t("Archived tasks")}
           >
             <ArchiveIcon className="size-4" />
-          </SharedTooltipTrigger>
-
-          <SharedTooltipTrigger
-            render={
-              <Button
-                aria-label={t("Bot")}
-                size="icon-sm"
-                variant="ghost"
-                className="relative"
-                onClick={() => {
-                  if (!botDockOpen && botAttention.latestAttentionThreadId !== null) {
-                    setBotSelectedTopicId(botAttention.latestAttentionThreadId);
-                  }
-                  toggleBotDock();
-                }}
-              />
-            }
-            label={t("Bot")}
-          >
-            <BotIcon className="size-4" />
-            {botAttention.hasAttention ? (
-              <span
-                aria-hidden
-                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning"
-              />
-            ) : botAttention.isWorking ? (
-              <span
-                aria-hidden
-                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-info"
-              />
-            ) : null}
           </SharedTooltipTrigger>
 
           {canOperate ? (

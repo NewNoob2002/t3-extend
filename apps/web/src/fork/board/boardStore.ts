@@ -242,7 +242,6 @@ interface BoardUiStoreState {
   readonly closeCreateDialog: () => void;
   readonly setArchiveSheetOpen: (open: boolean) => void;
   readonly setBotDockOpen: (open: boolean) => void;
-  readonly toggleBotDock: () => void;
   readonly setBotSelectedTopicId: (threadId: ThreadId | null) => void;
 }
 
@@ -300,7 +299,6 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       closeCreateDialog: () => set({ createDialogOpen: false }),
       setArchiveSheetOpen: (archiveSheetOpen) => set({ archiveSheetOpen }),
       setBotDockOpen: (botDockOpen) => set({ botDockOpen }),
-      toggleBotDock: () => set((state) => ({ botDockOpen: !state.botDockOpen })),
       setBotSelectedTopicId: (botSelectedTopicId) => set({ botSelectedTopicId }),
     }),
     {
