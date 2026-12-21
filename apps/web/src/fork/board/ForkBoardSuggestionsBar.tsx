@@ -1,9 +1,5 @@
 // fork: calm collapsible suggestions bar for auto-extracted follow-up tasks from everyday chats.
 import type { BoardProjectInfo } from "@t3tools/client-runtime/fork/board/boardProjection";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   ArrowUpRightIcon,
@@ -16,10 +12,9 @@ import {
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { forkBoardCommands, type ScopedBoardSuggestion } from "./boardStore";
+import type { ScopedBoardSuggestion } from "./boardStore";
+import { useForkBoardSuggestionActions } from "./useForkBoardSuggestionActions";
 
 interface ForkBoardSuggestionsBarProps {
   readonly suggestions: ReadonlyArray<ScopedBoardSuggestion>;
@@ -28,17 +23,6 @@ interface ForkBoardSuggestionsBarProps {
   readonly canOperate: boolean;
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onAccepted: (taskId: string) => void;
-}
-
-function toastFailure(
-  result: { readonly _tag: "Success" } | { readonly _tag: "Failure"; readonly cause: unknown },
-) {
-  if (result._tag !== "Failure" || isAtomCommandInterrupted(result as never)) return;
-  const failure = squashAtomCommandFailure(result as never);
-  toastManager.add({
-    type: "error",
-    title: failure instanceof Error ? failure.message : String(failure),
-  });
 }
 
 export function ForkBoardSuggestionsBar({
@@ -51,112 +35,21 @@ export function ForkBoardSuggestionsBar({
 }: ForkBoardSuggestionsBarProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  const acceptSuggestion = useAtomCommand(forkBoardCommands.acceptSuggestion, {
-    reportFailure: false,
-  });
-  const createTask = useAtomCommand(forkBoardCommands.createTask, { reportFailure: false });
-  const dismissSuggestion = useAtomCommand(forkBoardCommands.dismissSuggestion, {
-    reportFailure: false,
-  });
-  const dismissAllSuggestions = useAtomCommand(forkBoardCommands.dismissAllSuggestions, {
-    reportFailure: false,
+  const { busyKey, acceptOne, dismissOne, dismissAllHosts } = useForkBoardSuggestionActions({
+    masterEnvironmentId,
+    projects,
+    canOperate,
   });
 
   if (suggestions.length === 0) return null;
 
-  const resolveUnifiedProject = (entry: ScopedBoardSuggestion) => {
-    const rawKey = entry.suggestion.projectKey;
-    if (rawKey) {
-      const matched = projects.find(
-        (project) =>
-          project.projectKey === rawKey ||
-          project.projectIds?.has(rawKey) ||
-          project.memberKeys.has(`${entry.suggestion.sourceEnvironmentId}:${rawKey}`),
-      );
-      if (matched) {
-        return { projectKey: matched.projectKey, projectLabel: matched.label };
-      }
-    }
-    return {
-      projectKey: entry.suggestion.projectKey,
-      projectLabel: entry.suggestion.projectLabel,
-    };
-  };
-
   const handleAccept = async (entry: ScopedBoardSuggestion) => {
-    if (!canOperate || masterEnvironmentId === null || busyId !== null) return;
-    setBusyId(entry.suggestion.id);
-
-    if (entry.hostEnvironmentId === masterEnvironmentId) {
-      const result = await acceptSuggestion({
-        environmentId: masterEnvironmentId,
-        input: { suggestionId: entry.suggestion.id },
-      });
-      setBusyId(null);
-      if (result._tag === "Success") {
-        toastManager.add({ type: "success", title: t("Added to Todo") });
-        onAccepted(result.value.id);
-      } else {
-        toastFailure(result);
-      }
-      return;
-    }
-
-    const unifiedProject = resolveUnifiedProject(entry);
-    const created = await createTask({
-      environmentId: masterEnvironmentId,
-      input: {
-        title: entry.suggestion.title,
-        description: entry.suggestion.description,
-        stage: "todo",
-        projectKey: unifiedProject.projectKey,
-        projectLabel: unifiedProject.projectLabel,
-        preferredEnvironmentId: entry.suggestion.sourceEnvironmentId,
-        priority: entry.suggestion.priority,
-        rawInput: entry.suggestion.rawInput,
-        confirmedScope: entry.suggestion.confirmedScope,
-        constraints: entry.suggestion.constraints,
-        acceptance: [...entry.suggestion.acceptance],
-        sourceEnvironmentId: entry.suggestion.sourceEnvironmentId,
-        sourceThreadId: entry.suggestion.sourceThreadId,
-      },
-    });
-    if (created._tag !== "Success") {
-      setBusyId(null);
-      toastFailure(created);
-      return;
-    }
-    await dismissSuggestion({
-      environmentId: entry.hostEnvironmentId,
-      input: { suggestionId: entry.suggestion.id },
-    });
-    setBusyId(null);
-    toastManager.add({ type: "success", title: t("Added to Todo") });
-    onAccepted(created.value.id);
-  };
-
-  const handleDismiss = async (entry: ScopedBoardSuggestion) => {
-    if (!canOperate || busyId !== null) return;
-    setBusyId(entry.suggestion.id);
-    const result = await dismissSuggestion({
-      environmentId: entry.hostEnvironmentId,
-      input: { suggestionId: entry.suggestion.id },
-    });
-    setBusyId(null);
-    if (result._tag !== "Success") toastFailure(result);
+    const taskId = await acceptOne(entry);
+    if (taskId !== null) onAccepted(taskId);
   };
 
   const handleDismissAll = async () => {
-    if (!canOperate || busyId !== null) return;
-    setBusyId("__all__");
-    const hosts = [...new Set(suggestions.map((entry) => entry.hostEnvironmentId))];
-    for (const hostId of hosts) {
-      const result = await dismissAllSuggestions({ environmentId: hostId, input: {} });
-      if (result._tag !== "Success") toastFailure(result);
-    }
-    setBusyId(null);
+    await dismissAllHosts(suggestions);
     setExpanded(false);
   };
 
@@ -190,7 +83,7 @@ export function ForkBoardSuggestionsBar({
             <Button
               size="xs"
               variant="ghost"
-              disabled={busyId !== null}
+              disabled={busyKey !== null}
               onClick={() => void handleDismissAll()}
             >
               {t("Dismiss all")}
@@ -203,7 +96,7 @@ export function ForkBoardSuggestionsBar({
         <div className="mt-2.5 flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
           {suggestions.map((entry) => {
             const item = entry.suggestion;
-            const busy = busyId === item.id || busyId === "__all__";
+            const busy = busyKey === item.id || busyKey === "__all__";
             return (
               <div
                 key={`${entry.hostEnvironmentId}:${item.id}`}
@@ -245,7 +138,7 @@ export function ForkBoardSuggestionsBar({
                       variant="ghost"
                       aria-label={t("Dismiss")}
                       disabled={busy}
-                      onClick={() => void handleDismiss(entry)}
+                      onClick={() => void dismissOne(entry)}
                     >
                       <XIcon className="size-3.5 text-muted-foreground" />
                     </Button>
