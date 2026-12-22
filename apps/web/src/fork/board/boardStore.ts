@@ -260,6 +260,8 @@ interface BoardUiStoreState {
   readonly archiveSheetOpen: boolean;
   readonly botDockOpen: boolean;
   readonly botSelectedTopicId: ThreadId | null;
+  readonly botDraftMode: boolean;
+  readonly botSidebarOpen: boolean;
   readonly setMasterEnvironmentId: (environmentId: EnvironmentId | null) => void;
   readonly setProjectKey: (projectKey: string | null) => void;
   readonly setFilterEnvironmentId: (environmentId: EnvironmentId | null) => void;
@@ -272,6 +274,8 @@ interface BoardUiStoreState {
   readonly setArchiveSheetOpen: (open: boolean) => void;
   readonly setBotDockOpen: (open: boolean) => void;
   readonly setBotSelectedTopicId: (threadId: ThreadId | null) => void;
+  readonly setBotDraftMode: (draftMode: boolean) => void;
+  readonly setBotSidebarOpen: (open: boolean) => void;
 }
 
 function normalizePersistedIncludeOrdinary(persisted: unknown): boolean {
@@ -316,6 +320,8 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       archiveSheetOpen: false,
       botDockOpen: false,
       botSelectedTopicId: null,
+      botDraftMode: false,
+      botSidebarOpen: true,
       setMasterEnvironmentId: (masterEnvironmentId) => set({ masterEnvironmentId }),
       setProjectKey: (projectKey) => set({ projectKey }),
       setFilterEnvironmentId: (filterEnvironmentId) => set({ filterEnvironmentId }),
@@ -328,7 +334,13 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       closeCreateDialog: () => set({ createDialogOpen: false }),
       setArchiveSheetOpen: (archiveSheetOpen) => set({ archiveSheetOpen }),
       setBotDockOpen: (botDockOpen) => set({ botDockOpen }),
-      setBotSelectedTopicId: (botSelectedTopicId) => set({ botSelectedTopicId }),
+      setBotSelectedTopicId: (botSelectedTopicId) =>
+        set((state) => ({
+          botSelectedTopicId,
+          botDraftMode: botSelectedTopicId !== null ? false : state.botDraftMode,
+        })),
+      setBotDraftMode: (botDraftMode) => set({ botDraftMode }),
+      setBotSidebarOpen: (botSidebarOpen) => set({ botSidebarOpen }),
     }),
     {
       name: "t3x:fork-board-ui-v1",
@@ -337,6 +349,7 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
         layout: state.layout,
         includeOrdinaryThreads: state.includeOrdinaryThreads,
         doneWindow: state.doneWindow,
+        botSidebarOpen: state.botSidebarOpen,
       }),
       merge: (persistedState, currentState) => {
         const persisted =
