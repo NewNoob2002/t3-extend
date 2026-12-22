@@ -204,7 +204,7 @@ function MiniQuotaRing({
   return (
     <span
       aria-hidden
-      className="inline-grid size-4 shrink-0 place-items-center rounded-full"
+      className="inline-grid size-3.5 shrink-0 place-items-center rounded-full"
       style={{ background: `conic-gradient(${fill} ${clamped}%, ${track} 0)` }}
     >
       <span className="size-2.5 rounded-full bg-popover" />
@@ -439,18 +439,18 @@ function WindowBarRow({
           {displayed}%
         </span>
       </div>
-      <div ref={barRef} aria-hidden className="relative h-1.5 w-full rounded-full bg-foreground/12">
+      <div ref={barRef} aria-hidden className="relative h-1 w-full rounded-full bg-foreground/10">
         <div className="absolute inset-0 overflow-hidden rounded-full" style={paceMark?.gap}>
           {displayed > 0 ? (
             <div
-              className="absolute inset-y-0 left-0 rounded-full"
+              className="absolute inset-y-0 left-0 min-w-1 rounded-full"
               style={{ width: `${displayed}%`, backgroundColor: fill }}
             />
           ) : null}
         </div>
         {paceMark ? (
           <span
-            className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground ring-1 ring-popover"
+            className="absolute -inset-y-0.5 w-px -translate-x-1/2 rounded-full bg-foreground/75"
             style={paceMark.tick}
           />
         ) : null}
@@ -866,15 +866,15 @@ function ReadyDetailFlyout({
   };
 
   return (
-    <div className={cn("flex w-76 shrink-0 flex-col", POPOVER_CARD_CLASS)}>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2">
+    <div className={cn("flex w-72 shrink-0 flex-col", POPOVER_CARD_CLASS)}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <ProviderInstanceIcon
             driverKind={entry.driver}
             displayName={entry.label}
             accentColor={entry.accentColor}
             indicatorBackground="var(--popover)"
-            className="size-4.5"
+            className="size-4"
             iconClassName="size-3.5 text-foreground/85"
           />
           <span className="truncate font-semibold text-foreground text-xs">{entry.label}</span>
@@ -899,8 +899,8 @@ function ReadyDetailFlyout({
         </div>
       </div>
 
-      <div className="flex max-h-[min(58vh,380px)] min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5">
-        <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-background/65 p-2.5">
+      <div className="flex max-h-[min(56vh,360px)] min-h-0 flex-col gap-1.5 overflow-y-auto overscroll-contain p-2">
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-background/65 p-2">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-2xs font-medium text-foreground">
               {entry.email ?? t("System default")}
@@ -908,10 +908,10 @@ function ReadyDetailFlyout({
             <button
               type="button"
               onClick={onToggleMode}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-2xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-3xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               <span>{showUsed ? t("Used") : t("Left")}</span>
-              <ArrowUpDownIcon className="size-3" aria-hidden />
+              <ArrowUpDownIcon className="size-2.5" aria-hidden />
             </button>
           </div>
 
@@ -989,7 +989,7 @@ function CodexCustomEndpointFlyout({
   const enabling = environmentId !== null && isEnabling(environmentId, item.instanceId);
 
   return (
-    <div className={cn("flex w-76 shrink-0 flex-col gap-2.5 p-3", POPOVER_CARD_CLASS)}>
+    <div className={cn("flex w-72 shrink-0 flex-col gap-2 p-2.5", POPOVER_CARD_CLASS)}>
       <div className="flex items-center gap-2">
         <ProviderInstanceIcon
           driverKind={item.driver}
@@ -1050,7 +1050,7 @@ function UnavailableFlyout({
   const external = item.limits.externalUsage;
 
   return (
-    <div className={cn("flex w-76 shrink-0 flex-col gap-2 p-3", POPOVER_CARD_CLASS)}>
+    <div className={cn("flex w-72 shrink-0 flex-col gap-2 p-2.5", POPOVER_CARD_CLASS)}>
       <div className="flex items-center gap-2">
         <ProviderInstanceIcon
           driverKind={item.driver}
@@ -1103,21 +1103,23 @@ function EnvironmentSwitcher({
 
   if (environments.length <= 1) {
     const label = environments[0]?.label ?? fallbackLabel;
-    return label ? <span className="truncate text-2xs text-muted-foreground">{label}</span> : null;
+    return label ? (
+      <span className="min-w-0 truncate text-2xs text-muted-foreground">{label}</span>
+    ) : null;
   }
 
   const current =
     environments.find((env) => env.environmentId === activeEnvironmentId) ?? environments[0]!;
 
   return (
-    <div className="relative min-w-0">
+    <div className="relative min-w-0 max-w-full">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         aria-label={t("Switch environment")}
         onClick={() => setMenuOpen((open) => !open)}
-        className="flex max-w-36 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ServerIcon className="size-3 shrink-0" aria-hidden />
         <span className="truncate">{current.label}</span>
@@ -1232,9 +1234,9 @@ function LimitsPanel(props: {
   return (
     <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-end">
       {/* Compact main quick-view card */}
-      <div className={cn("flex w-80 shrink-0 flex-col", POPOVER_CARD_CLASS)}>
-        <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border/50 px-3 py-2">
-          <div className="flex min-w-0 items-center gap-1.5">
+      <div className={cn("flex w-76 shrink-0 flex-col", POPOVER_CARD_CLASS)}>
+        <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border/50 px-2.5 py-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <span className="shrink-0 font-semibold text-foreground text-xs">
               {t("Subscription limits")}
             </span>
@@ -1313,7 +1315,7 @@ function LimitsPanel(props: {
         <div
           role="tablist"
           aria-label={t("Subscription providers")}
-          className="flex max-h-60 flex-col gap-0.5 overflow-y-auto p-1.5"
+          className="flex max-h-56 flex-col gap-0.5 overflow-y-auto p-1"
         >
           {panels.length === 0 ? (
             <div className="flex min-h-20 items-center justify-center px-3 py-4 text-center text-2xs text-muted-foreground">
@@ -1350,7 +1352,7 @@ function LimitsPanel(props: {
                   onFocus={() => setActiveId(item.instanceId)}
                   onClick={() => setActiveId(item.instanceId)}
                   className={cn(
-                    "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     isSelected
                       ? "bg-muted/80 text-foreground"
                       : "text-foreground/90 hover:bg-muted/50",
@@ -1361,7 +1363,7 @@ function LimitsPanel(props: {
                     displayName={item.label}
                     accentColor={item.accentColor}
                     indicatorBackground="var(--popover)"
-                    className="size-4.5"
+                    className="size-4"
                     iconClassName="size-3.5"
                   />
                   <span className="flex min-w-0 flex-1 items-baseline gap-1">
@@ -1375,7 +1377,7 @@ function LimitsPanel(props: {
                   {item.kind === "limits" && percent !== null ? (
                     <span className="flex shrink-0 items-center gap-1.5">
                       {countdown ? (
-                        <span className="max-w-16 truncate text-3xs text-muted-foreground tabular-nums">
+                        <span className="max-w-20 truncate text-3xs text-muted-foreground tabular-nums">
                           {countdown}
                         </span>
                       ) : null}
@@ -1384,17 +1386,19 @@ function LimitsPanel(props: {
                       ) : (
                         <span
                           aria-hidden
-                          className="relative h-1.5 w-9 shrink-0 overflow-hidden rounded-full bg-foreground/14"
+                          className="relative h-1 w-7 shrink-0 overflow-hidden rounded-full bg-foreground/12"
                         >
-                          <span
-                            className="absolute inset-y-0 left-0 rounded-full"
-                            style={{ width: `${percent}%`, backgroundColor: fill }}
-                          />
+                          {percent > 0 ? (
+                            <span
+                              className="absolute inset-y-0 left-0 min-w-1 rounded-full"
+                              style={{ width: `${percent}%`, backgroundColor: fill }}
+                            />
+                          ) : null}
                         </span>
                       )}
                       <span
                         className={cn(
-                          "w-8 shrink-0 text-end text-xs font-semibold tabular-nums",
+                          "w-7 shrink-0 text-end text-2xs font-semibold tabular-nums",
                           tone === "ok" ? "text-foreground" : FOOTER_TONE_CLASS[tone],
                         )}
                       >
@@ -1436,12 +1440,12 @@ function LimitsPanel(props: {
             render={
               <button
                 type="button"
-                className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1 text-2xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               />
             }
           >
             <span>{t("Usage details & history")}</span>
-            <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden />
+            <ChevronRightIcon className="size-3 shrink-0" aria-hidden />
           </PopoverClose>
         </div>
       </div>

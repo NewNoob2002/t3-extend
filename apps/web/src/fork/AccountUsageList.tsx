@@ -100,20 +100,23 @@ function CellBar({
     paceLeft === null ? null : usageLimitDisplayPercent(paceLeft, showUsed),
   );
   const fill = barToneColor(remaining, color);
+  const displayed = usageLimitDisplayPercent(remaining, showUsed);
   return (
     <div
       ref={barRef}
       aria-hidden
-      className="relative h-1.5 min-w-12 flex-1 rounded-full bg-foreground/10"
+      className="relative h-1 min-w-12 flex-1 rounded-full bg-foreground/10"
     >
       <div className="absolute inset-0 overflow-hidden rounded-full" style={paceMark?.gap}>
-        <div
-          className="absolute inset-y-0 left-0 rounded-full"
-          style={{
-            width: `${usageLimitDisplayPercent(remaining, showUsed)}%`,
-            backgroundColor: fill,
-          }}
-        />
+        {displayed > 0 ? (
+          <div
+            className="absolute inset-y-0 left-0 min-w-1 rounded-full"
+            style={{
+              width: `${displayed}%`,
+              backgroundColor: fill,
+            }}
+          />
+        ) : null}
         {remaining < 100 && refillPercent > 0 ? (
           <div
             className="absolute inset-y-0 opacity-60"
@@ -127,7 +130,7 @@ function CellBar({
       </div>
       {paceMark ? (
         <span
-          className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+          className="absolute -inset-y-0.5 w-px -translate-x-1/2 rounded-full bg-foreground/75"
           style={paceMark.tick}
         />
       ) : null}
@@ -145,6 +148,7 @@ function AccountCell({
   now,
   redeem,
   style,
+  alignResetColumn = false,
 }: {
   readonly row: AccountUsageRow;
   readonly member: LimitPoolMember;
@@ -156,6 +160,7 @@ function AccountCell({
   readonly now: number;
   readonly redeem: ReturnType<typeof useResetCredit> | null;
   readonly style: UsageLimitsDisplayStyle;
+  readonly alignResetColumn?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -242,49 +247,51 @@ function AccountCell({
     );
   }
 
+  const resetOrIdle = resetsIn ?? (window.usedPercent === 0 ? gt`Not used yet` : null);
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="w-11 shrink-0 truncate text-2xs text-muted-foreground">{name}</span>
-        <PopoverTrigger
-          handle={popover}
-          payload={payload}
-          openOnHover
-          render={
-            <button
-              type="button"
-              aria-label={ariaLabel}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/60"
-            />
-          }
-        >
-          <CellBar
-            remaining={remaining}
-            showUsed={showUsed}
-            color={color}
-            refillPercent={window.resetsAt ? member.refillPercent : 0}
-            paceLeft={timeLeft}
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="w-12 shrink-0 truncate text-2xs text-muted-foreground">{name}</span>
+      <PopoverTrigger
+        handle={popover}
+        payload={payload}
+        openOnHover
+        render={
+          <button
+            type="button"
+            aria-label={ariaLabel}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/60"
           />
-          <span
-            className={cn("w-9 shrink-0 text-end text-xs font-semibold tabular-nums", valueTone)}
-          >
-            {displayed}%
-          </span>
-        </PopoverTrigger>
-        {pace ? <PaceIcon pace={pace} /> : null}
-        {credits ? (
-          <span
-            aria-hidden
-            className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold text-foreground"
-          >
-            <TicketIcon className="size-3" aria-hidden />
-            {credits}
-          </span>
-        ) : null}
-      </div>
-      {resetsIn ? (
-        <span className="ps-13 truncate text-3xs text-muted-foreground tabular-nums">
-          {resetsIn}
+        }
+      >
+        <CellBar
+          remaining={remaining}
+          showUsed={showUsed}
+          color={color}
+          refillPercent={window.resetsAt ? member.refillPercent : 0}
+          paceLeft={timeLeft}
+        />
+        <span className={cn("w-8 shrink-0 text-end text-xs font-semibold tabular-nums", valueTone)}>
+          {displayed}%
+        </span>
+      </PopoverTrigger>
+      {alignResetColumn || resetOrIdle || pace ? (
+        <span
+          className={cn(
+            "flex shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums",
+            alignResetColumn && "w-36",
+          )}
+        >
+          {resetOrIdle ? <span className="truncate">{resetOrIdle}</span> : null}
+          {pace ? <PaceIcon pace={pace} /> : null}
+        </span>
+      ) : null}
+      {credits ? (
+        <span
+          aria-hidden
+          className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold text-foreground"
+        >
+          <TicketIcon className="size-3" aria-hidden />
+          {credits}
         </span>
       ) : null}
     </div>
@@ -492,6 +499,9 @@ function AccountUsageRowItem({
       : formatReadAgo(row.readAgoMs, m);
   const accent = normalizeProviderAccentColor(account.accentColor) ?? color;
   const refreshTarget = accountRefreshTarget(account);
+  const hasAnyResetMeta = row.cells.some(
+    (cell) => cell !== null && (Boolean(cell.window.resetsAt) || cell.window.usedPercent === 0),
+  );
   return (
     <li
       className={cn(
@@ -548,7 +558,7 @@ function AccountUsageRowItem({
         })}
         <ProbeFailureNote account={account} />
       </div>
-      <div className={cn(GROUPS_GRID, dimmed && "opacity-75", row.unread && "hidden")}>
+      <div className={cn("flex flex-col gap-2", dimmed && "opacity-75", row.unread && "hidden")}>
         {groups.map((group) => (
           <FamilyGroup
             key={group.family ?? ""}
@@ -557,7 +567,7 @@ function AccountUsageRowItem({
           >
             <div
               className={
-                style === "ring" ? "grid grid-cols-2 gap-1.5" : "flex min-w-0 flex-col gap-1.5"
+                style === "ring" ? "grid grid-cols-2 gap-1.5" : "flex min-w-0 flex-col gap-1"
               }
             >
               {group.windows.map(({ index, name: windowName }) => {
@@ -574,6 +584,7 @@ function AccountUsageRowItem({
                   color: accent,
                   now,
                   style,
+                  alignResetColumn: hasAnyResetMeta,
                 };
                 return account.redeem ? (
                   <RedeemableCell key={index} redeemAt={account.redeem} {...props} />

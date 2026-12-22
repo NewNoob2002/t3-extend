@@ -3,9 +3,9 @@ import { cn } from "../lib/utils";
 import type { FooterLimitSeverity } from "./footerLimits.logic";
 
 const RING_SIZE = {
-  sm: { outer: "size-9", inner: "size-[29px]", text: "text-[10px]" },
-  md: { outer: "size-10", inner: "size-[32px]", text: "text-[11px]" },
-  lg: { outer: "size-12", inner: "size-[39px]", text: "text-xs" },
+  sm: { outer: "size-8", inner: "size-[26px]", text: "text-3xs" },
+  md: { outer: "size-9", inner: "size-[30px]", text: "text-2xs" },
+  lg: { outer: "size-10", inner: "size-[34px]", text: "text-2xs" },
 } as const;
 
 const RING_TEXT_TONE: Record<FooterLimitSeverity, string> = {
@@ -79,7 +79,7 @@ export function QuotaRing({
         >
           <span
             className={cn(
-              "mx-auto block w-0.5 -translate-y-0.5 rounded-full bg-foreground ring-1 ring-popover",
+              "mx-auto block w-px -translate-y-0.5 rounded-full bg-foreground/80",
               size === "sm" ? "h-1.5" : "h-2",
             )}
           />

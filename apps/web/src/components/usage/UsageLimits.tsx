@@ -173,7 +173,7 @@ function WindowBar({
           role="img"
           aria-label={summary}
           tabIndex={0}
-          className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="relative h-5 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background" // fork: slim hit area for 4px hairline bar
         />
       }
       label={
@@ -204,12 +204,12 @@ function WindowBar({
         </>
       }
     >
-      {/* Clip both layers so the gap exposes even a translucent composer surface. */}
-      <div className="absolute inset-0" style={paceMark?.gap}>
-        <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
+      {/* fork: slim Magpie-style 4px hairline track with crisp 1px pace tick */}
+      <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2" style={paceMark?.gap}>
+        <div className="absolute inset-0 rounded-full bg-foreground/10" />
         {displayed > 0 ? (
           <div
-            className="absolute inset-y-1.5 left-0 rounded-full"
+            className="absolute inset-y-0 left-0 min-w-1 rounded-full"
             style={{ width: `${displayed}%`, backgroundColor: color }}
           />
         ) : null}
@@ -217,7 +217,7 @@ function WindowBar({
       {paceMark ? (
         <span
           aria-hidden
-          className="absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+          className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/75"
           style={paceMark.tick}
         />
       ) : null}
