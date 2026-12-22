@@ -1,3 +1,4 @@
+import type { HostResourcesOverview } from "@t3tools/client-runtime/fork/hostResources/summary";
 import type { ResourceTelemetryProcess, ResourceTelemetrySnapshot } from "@t3tools/contracts";
 
 import { formatBytes } from "../lib/formatBytes";
@@ -143,4 +144,37 @@ export function footerResourcesLabels(
 } {
   const memory = formatBytes(summary.rssBytes);
   return { full: `${formatCpuPercent(summary.cpuPercent)} · ${memory}`, compact: memory };
+}
+
+/**
+ * Chip labels preferring host CPU, memory, and remaining disk capacity, with fallback to T3
+ * process telemetry when host metrics have not loaded yet.
+ */
+export function footerHostResourcesLabels(
+  host: Pick<HostResourcesOverview, "cpuPercent" | "memoryPercent" | "disk"> | null,
+  processes: Pick<FooterResourceSummary, "cpuPercent" | "rssBytes"> | null,
+  formatDiskFree: (free: string) => string = (free) => `${free} free`,
+): {
+  readonly full: string;
+  readonly compact: string;
+} {
+  if (host !== null) {
+    const cpu = host.cpuPercent === null ? null : `${Math.round(host.cpuPercent)}%`;
+    const memory = `${Math.round(host.memoryPercent)}%`;
+    const diskFreeRaw = host.disk === null ? null : formatBytes(host.disk.primary.freeBytes);
+    const diskFreeLabel = diskFreeRaw === null ? null : formatDiskFree(diskFreeRaw);
+    const fullParts = [cpu, memory, diskFreeLabel].filter((part): part is string => part !== null);
+    const compact =
+      cpu !== null && diskFreeRaw !== null
+        ? `${cpu} · ${diskFreeRaw}`
+        : (diskFreeRaw ?? (cpu !== null ? `${cpu} · ${memory}` : memory));
+    return {
+      full: fullParts.join(" · "),
+      compact,
+    };
+  }
+  if (processes !== null) {
+    return footerResourcesLabels(processes);
+  }
+  return { full: "", compact: "" };
 }

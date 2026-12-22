@@ -132,6 +132,14 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+// fork: single host CPU/memory sample retained in the server's rolling trend window.
+export const HostResourceHistoryPoint = Schema.Struct({
+  sampledAt: NonNegativeInt,
+  cpuPercent: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  memoryPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+});
+export type HostResourceHistoryPoint = typeof HostResourceHistoryPoint.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
@@ -143,6 +151,17 @@ export const HostResourcesSnapshot = Schema.Struct({
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** Mounted local storage volumes on the host; absent from older servers or when unreadable. */
   disks: Schema.optionalKey(Schema.Array(HostDiskSnapshot)),
+  /** fork: 1/5/15-minute load averages; null on Windows or absent from older servers. */
+  loadAverage: Schema.optionalKey(
+    Schema.NullOr(Schema.Tuple([Schema.Number, Schema.Number, Schema.Number])),
+  ),
+  /** fork: host uptime in seconds; absent from older servers. */
+  uptimeSeconds: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** fork: host network download/upload throughput in bytes/sec; null when unreadable. */
+  networkRxBytesPerSecond: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  networkTxBytesPerSecond: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  /** fork: bounded rolling history of host CPU% and memory% (up to 24h). */
+  history: Schema.optionalKey(Schema.Array(HostResourceHistoryPoint)),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

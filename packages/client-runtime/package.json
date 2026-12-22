@@ -924,6 +924,10 @@
       "types": "./src/fork/board/*.ts",
       "default": "./src/fork/board/*.ts"
     },
+    "./fork/hostResources/*": {
+      "types": "./src/fork/hostResources/*.ts",
+      "default": "./src/fork/hostResources/*.ts"
+    },
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"

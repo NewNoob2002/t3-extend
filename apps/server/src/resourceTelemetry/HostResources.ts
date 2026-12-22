@@ -35,6 +35,17 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as Config from "../config.ts";
+import {
+  clampPercent,
+  formatLoadAverageTriple,
+  formatUptimeSeconds,
+  HostNetworkRateTracker,
+  HostResourceHistoryBuffer,
+  parseDarwinNetstat,
+  parseLinuxMeminfoPercent,
+  parseLinuxNetDev,
+  parseLinuxProcStatCpu,
+} from "../fork/hostResourceExtras.ts"; // fork: host net/load/uptime/history extras
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -74,6 +85,7 @@ export const HostSystemProbes = Context.Reference<{
   readonly freemem: () => number;
   readonly loadavg: () => ReadonlyArray<number>;
   readonly availableParallelism: () => number;
+  readonly uptime?: () => number; // fork: host uptime
 }>("t3/resourceTelemetry/HostResources/HostSystemProbes", {
   defaultValue: () => ({
     statfs: (path) => NodeFSP.statfs(path),
@@ -83,6 +95,7 @@ export const HostSystemProbes = Context.Reference<{
     freemem: () => NodeOS.freemem(),
     loadavg: () => NodeOS.loadavg(),
     availableParallelism: () => NodeOS.availableParallelism(),
+    uptime: () => NodeOS.uptime(), // fork: host uptime
   }),
 });
 
@@ -702,8 +715,32 @@ const make = Effect.fn("makeHostResources")(function* () {
     readonly at: number;
     readonly usage: ReadonlyMap<string, number>;
   } | null>(null);
+  // fork: host network throughput tracker and rolling 24h CPU/memory trend buffer.
+  const networkTracker = new HostNetworkRateTracker();
+  const resourceHistory = new HostResourceHistoryBuffer();
+  let lastPassiveProcCpu: { readonly idle: number; readonly total: number } | null = null;
+  let lastPassiveHistoryAt = 0;
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
+
+  // fork: read cumulative host network rx/tx bytes without spawning on Linux or Windows.
+  const readNetworkCounters = Effect.gen(function* () {
+    if (platform === "linux") {
+      return parseLinuxNetDev(yield* readFile("/proc/net/dev"));
+    }
+    if (platform === "darwin") {
+      const output = yield* spawner
+        .string(
+          ChildProcess.make("/usr/sbin/netstat", ["-ibn"], { stdin: "ignore", stderr: "ignore" }),
+        )
+        .pipe(
+          Effect.timeout("1 second"),
+          Effect.orElseSucceed(() => ""),
+        );
+      return parseDarwinNetstat(output);
+    }
+    return null;
+  });
 
   const cgroupRoot = yield* Effect.cached(
     readFile("/proc/self/mountinfo").pipe(Effect.map(cgroup2MountPoint)),
@@ -1155,6 +1192,28 @@ const make = Effect.fn("makeHostResources")(function* () {
     } satisfies PressureLevels;
     yield* Ref.set(levels, next);
     const now = yield* Clock.currentTimeMillis;
+    // fork: passively record Linux host trend points every 60s via /proc (zero subprocesses).
+    if (
+      platform === "linux" &&
+      now - lastPassiveHistoryAt >= 60_000 &&
+      now - resourceHistory.latestSampledAt() >= 60_000
+    ) {
+      lastPassiveHistoryAt = now;
+      const procCpu = parseLinuxProcStatCpu(yield* readFile("/proc/stat"));
+      const memPct = parseLinuxMeminfoPercent(meminfo || (yield* readFile("/proc/meminfo")));
+      let cpuPct: number | null = null;
+      if (procCpu !== null && lastPassiveProcCpu !== null) {
+        const totalDelta = procCpu.total - lastPassiveProcCpu.total;
+        const idleDelta = procCpu.idle - lastPassiveProcCpu.idle;
+        if (totalDelta > 0 && idleDelta >= 0) {
+          cpuPct = clampPercent((1 - idleDelta / totalDelta) * 100);
+        }
+      }
+      if (procCpu !== null) lastPassiveProcCpu = procCpu;
+      if (memPct !== null && cpuPct !== null) {
+        resourceHistory.push({ sampledAt: now, cpuPercent: cpuPct, memoryPercent: memPct });
+      }
+    }
     const sampledBefore = yield* Ref.getAndSet(lastSampledAt, now);
     const unwatched = sampledBefore === null || now - sampledBefore > EPISODE_GAP_MS;
     const since = yield* Ref.updateAndGet(severeSince, (previous) =>
@@ -1264,8 +1323,15 @@ const make = Effect.fn("makeHostResources")(function* () {
   const sample = Effect.fn("HostResources.sample")(function* () {
     const cgroup = yield* serverCgroup;
     const previousCpu = yield* readServerCpu(cgroup);
+    // fork: prime network counters before the existing 200ms CPU window when stale.
+    if (networkTracker.needsWarmup(previousCpu.at)) {
+      const beforeNet = yield* readNetworkCounters;
+      if (beforeNet !== null) networkTracker.record(previousCpu.at, beforeNet);
+    }
     yield* Effect.sleep("200 millis");
     const cpu = yield* readServerCpu(cgroup);
+    const afterNet = yield* readNetworkCounters; // fork: host network throughput
+    const networkRate = afterNet === null ? null : networkTracker.record(cpu.at, afterNet); // fork: host network throughput
     const elapsedMicros = (cpu.at - previousCpu.at) * 1000;
     const totalDelta = cpu.total - previousCpu.total;
     const idleDelta = cpu.idle - previousCpu.idle;
@@ -1331,15 +1397,29 @@ const make = Effect.fn("makeHostResources")(function* () {
       );
     }
     const { disk, disks } = yield* sampleDisks;
+    const sampledAt = DateTime.toEpochMillis(yield* DateTime.now);
+    const clampedAvailableMemory = Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes));
+    // fork: attach load avg, uptime, network throughput, and rolling 24h trend history.
+    const cpuPercent = cpuUtilization === null ? null : clampPercent(cpuUtilization * 100);
+    const memoryPercent =
+      totalMemoryBytes > 0
+        ? clampPercent(((totalMemoryBytes - clampedAvailableMemory) / totalMemoryBytes) * 100)
+        : 0;
+    resourceHistory.push({ sampledAt, cpuPercent, memoryPercent });
     return {
-      sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
+      sampledAt,
       cpuUtilization,
       cpuCount,
-      availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
+      availableMemoryBytes: clampedAvailableMemory,
       totalMemoryBytes,
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
       ...(disks.length > 0 ? { disks } : {}),
+      loadAverage: platform === "win32" ? null : formatLoadAverageTriple(probes.loadavg()),
+      uptimeSeconds: formatUptimeSeconds((probes.uptime ?? NodeOS.uptime)()),
+      networkRxBytesPerSecond: networkRate?.rxBytesPerSecond ?? null,
+      networkTxBytesPerSecond: networkRate?.txBytesPerSecond ?? null,
+      history: resourceHistory.snapshot(sampledAt),
     };
   });
 
