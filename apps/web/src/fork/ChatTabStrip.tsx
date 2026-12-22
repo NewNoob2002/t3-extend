@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  resolveProjectDisplayTitle,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
@@ -32,6 +36,7 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "../composerD
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { isElectron } from "../env";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useClientSettings } from "../hooks/useSettings";
 import { shortcutLabelForCommand } from "../keybindings";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { cn } from "../lib/utils";
@@ -41,15 +46,20 @@ import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProject,
+  useProjects,
   useQuietThreadShell,
 } from "../state/entities";
+import { useProjectIconFallbacks } from "../state/projects";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import type { ThreadRouteTarget } from "../threadRoutes";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
-import { buildChatTabContextMenuItems } from "./chatTabContextMenu.logic";
+import {
+  buildChatTabContextMenuItems,
+  buildChatTabStripContextMenuItems,
+} from "./chatTabContextMenu.logic";
 import { closeChatTabs, reopenChatTab } from "./chatTabsActions";
 import { useChatTabDrag } from "./chatTabsDrag";
 import { navigateToTabTarget } from "./chatTabsNavigation";
@@ -72,9 +82,15 @@ export function useTabTitle(tab: ChatTab, threadRef: ScopedThreadRef | null): st
   return threadRef === null ? gt`New thread` : gt`Thread`;
 }
 
-/** Shows the project's configured icon/logo for a pinned tab, falling back when still loading. */
-function ChatTabProjectLogo(props: { readonly target: ThreadRouteTarget }) {
-  const { target } = props;
+/** Shows the project's configured icon/logo for a tab, falling back while still loading. */
+function ChatTabProjectLogo(props: {
+  readonly target: ThreadRouteTarget;
+  readonly className?: string;
+  readonly iconClassName?: string;
+  readonly showTooltip?: boolean;
+}) {
+  const { target, className, iconClassName = "size-4", showTooltip = false } = props;
+  const gt = useGT();
   const serverRef = target.kind === "server" ? target.threadRef : null;
   const draftId = target.kind === "draft" ? target.draftId : null;
   const shell = useQuietThreadShell(serverRef);
@@ -91,18 +107,53 @@ function ChatTabProjectLogo(props: { readonly target: ThreadRouteTarget }) {
       ? scopeProjectRef(draftProject.environmentId, draftProject.projectId)
       : null;
   const project = useProject(projectRef);
+  const projects = useProjects();
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const iconFallbacks = useProjectIconFallbacks(project, projectGroupingSettings);
+
   if (project === null) {
     return (
-      <MessageSquareIcon
-        aria-hidden="true"
+      <span
         data-chat-tab-logo=""
-        className="size-3.5 shrink-0 text-muted-foreground"
-      />
+        className={cn("inline-flex shrink-0 items-center justify-center", className)}
+      >
+        <MessageSquareIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      </span>
     );
   }
+
+  const projectName = showTooltip
+    ? project.isScratch
+      ? gt`No project`
+      : resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
+    : null;
+  const icon = (
+    <ProjectFavicon project={project} fallbackProjects={iconFallbacks} className={iconClassName} />
+  );
+
+  if (projectName !== null) {
+    return (
+      <span
+        data-chat-tab-logo=""
+        className={cn("inline-flex shrink-0 cursor-pointer items-center justify-center", className)}
+      >
+        <SharedTooltipTrigger
+          render={<span className="inline-flex shrink-0 items-center justify-center" />}
+          label={projectName}
+          side="bottom"
+        >
+          {icon}
+        </SharedTooltipTrigger>
+      </span>
+    );
+  }
+
   return (
-    <span data-chat-tab-logo="" className="inline-flex shrink-0 items-center justify-center">
-      <ProjectFavicon project={project} className="size-4" />
+    <span
+      data-chat-tab-logo=""
+      className={cn("inline-flex shrink-0 items-center justify-center", className)}
+    >
+      {icon}
     </span>
   );
 }
@@ -159,6 +210,7 @@ function ChatTabItem(props: {
   readonly tab: ChatTab;
   readonly active: boolean;
   readonly renaming: boolean;
+  readonly showProjectIcon: boolean;
   readonly onContextMenu: (event: MouseEvent, tab: ChatTab) => void;
   readonly onCommitRename: (
     threadRef: ScopedThreadRef,
@@ -167,7 +219,7 @@ function ChatTabItem(props: {
   ) => void;
   readonly onCancelRename: () => void;
 }) {
-  const { tab, active, renaming } = props;
+  const { tab, active, renaming, showProjectIcon } = props;
   const gt = useGT();
   const router = useRouter();
   const threadRef = tab.target.kind === "server" ? tab.target.threadRef : null;
@@ -241,7 +293,12 @@ function ChatTabItem(props: {
     >
       {renaming && threadRef !== null ? (
         <>
-          {tab.pinned ? <ChatTabProjectLogo target={tab.target} /> : null}
+          {tab.pinned || showProjectIcon ? (
+            <ChatTabProjectLogo
+              target={tab.target}
+              iconClassName={tab.pinned ? "size-4" : "size-3.5"}
+            />
+          ) : null}
           <ChatTabRenameInput
             initialTitle={title}
             onCommit={(nextTitle) => props.onCommitRename(threadRef, title, nextTitle)}
@@ -266,13 +323,24 @@ function ChatTabItem(props: {
         </SharedTooltipTrigger>
       ) : (
         <>
+          {showProjectIcon ? (
+            <ChatTabProjectLogo
+              target={tab.target}
+              showTooltip
+              className="pl-2"
+              iconClassName="size-3.5"
+            />
+          ) : null}
           {threadRef === null ? null : <ChatTabStatus threadRef={threadRef} />}
           <SharedTooltipTrigger
             render={
               <button
                 type="button"
                 data-chat-tab-title=""
-                className="min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pl-2.5 pr-6 text-left outline-none group-has-[[data-chat-tab-status]]/tab:pl-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className={cn(
+                  "min-w-0 flex-1 cursor-pointer truncate rounded-md py-0 pr-6 text-left outline-none group-has-[[data-chat-tab-status]]/tab:pl-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  showProjectIcon ? "pl-1.5" : "pl-2.5",
+                )}
               />
             }
             label={title}
@@ -346,6 +414,7 @@ function ChatTabStripBar(props: ChatTabStripProps) {
   const router = useRouter();
   const tabs = useChatTabsStore((state) => state.tabs);
   const activeId = useChatTabsStore((state) => state.activeId);
+  const showProjectIcons = useChatTabsStore((state) => state.showProjectIcons);
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -528,6 +597,31 @@ function ChatTabStripBar(props: ChatTabStripProps) {
     })();
   };
 
+  const handleStripContextMenu = (event: MouseEvent) => {
+    if (event.target instanceof Element && event.target.closest("[data-chat-tab], button, input")) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const api = readLocalApi();
+    if (!api) return;
+    const items = buildChatTabStripContextMenuItems(
+      { showProjectIcons: useChatTabsStore.getState().showProjectIcons },
+      messages,
+    );
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
+
+    void (async () => {
+      const clicked = await settlePromise(() => api.contextMenu.show(items, position, source));
+      if (clicked._tag === "Failure" || clicked.value === null) return;
+      if (clicked.value === "toggle-project-icons") {
+        const current = useChatTabsStore.getState().showProjectIcons;
+        useChatTabsStore.getState().setShowProjectIcons(!current);
+      }
+    })();
+  };
+
   const projectRef = activeThread
     ? scopeProjectRef(activeThread.environmentId, activeThread.projectId)
     : activeDraftThread
@@ -553,6 +647,7 @@ function ChatTabStripBar(props: ChatTabStripProps) {
       tab={tab}
       active={tab.id === activeId}
       renaming={tab.id === effectiveRenamingTabId}
+      showProjectIcon={showProjectIcons}
       onContextMenu={handleTabContextMenu}
       onCommitRename={commitRename}
       onCancelRename={() => setRenamingTabId(null)}
@@ -563,6 +658,7 @@ function ChatTabStripBar(props: ChatTabStripProps) {
     <div
       role="tablist"
       data-chat-tab-strip
+      onContextMenu={handleStripContextMenu}
       className={cn(
         "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 border-b border-border/60 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
         // The same padding animation as the header below, so both follow the sidebar together.

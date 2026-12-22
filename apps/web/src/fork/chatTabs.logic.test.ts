@@ -347,6 +347,20 @@ describe("persistence", () => {
     expect(titles(data)).toEqual(["b", "d", "a", "c"]);
     expect(data.tabs.map((tab) => tab.pinned)).toEqual([true, true, false, false]);
     expect(data.activeId).toBe("t3");
+    expect(data.showProjectIcons).toBe(true);
+  });
+
+  it("defaults showProjectIcons to true and restores an explicit false", () => {
+    expect(sanitizeChatTabs({ tabs: [{ id: "t1", target: thread("a") }] }).showProjectIcons).toBe(
+      true,
+    );
+    expect(
+      sanitizeChatTabs({
+        tabs: [{ id: "t1", target: thread("a") }],
+        showProjectIcons: false,
+      }).showProjectIcons,
+    ).toBe(false);
+    expect(sanitizeChatTabs(null).showProjectIcons).toBe(true);
   });
 });
 

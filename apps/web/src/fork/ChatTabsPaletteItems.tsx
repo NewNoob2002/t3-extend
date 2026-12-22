@@ -1,8 +1,17 @@
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, ArrowRightIcon, LayoutGridIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LayoutGridIcon,
+  RotateCcwIcon,
+  XIcon,
+} from "lucide-react";
 
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "../components/CommandPalette.logic";
+import { tabStripShouldShow } from "./chatTabs.logic";
 import {
   closeCurrentChatTab,
   cycleChatTab,
@@ -15,11 +24,13 @@ import { chatTabReopenPending, useChatTabsStore } from "./chatTabsStore";
 export function useChatTabsPaletteItems(): CommandPaletteActionItem[] {
   const gt = useGT();
   const router = useRouter();
-  const tabCount = useChatTabsStore((state) => state.tabs.length);
+  const tabs = useChatTabsStore((state) => state.tabs);
+  const tabCount = tabs.length;
   const activePinned = useChatTabsStore(
     (state) => state.tabs.find((tab) => tab.id === state.activeId)?.pinned === true,
   );
   const tiled = useChatTabsStore((state) => state.tiled);
+  const showProjectIcons = useChatTabsStore((state) => state.showProjectIcons);
   const canReopen = useChatTabsStore(() => chatTabReopenPending());
   const items: CommandPaletteActionItem[] = [];
   if (tabCount >= 2) {
@@ -73,6 +84,22 @@ export function useChatTabsPaletteItems(): CommandPaletteActionItem[] {
         },
       },
     );
+  }
+  if (tabStripShouldShow(tabs)) {
+    items.push({
+      kind: "action",
+      value: "action:chat-tabs:toggle-project-icons",
+      title: showProjectIcons ? gt`Hide tab project icons` : gt`Show tab project icons`,
+      searchTerms: ["project", "icon", "icons", "tab", "tabs", "hide", "show", "项目", "图标"],
+      icon: showProjectIcons ? (
+        <EyeOffIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <EyeIcon className={ITEM_ICON_CLASS} />
+      ),
+      run: async () => {
+        useChatTabsStore.getState().setShowProjectIcons(!showProjectIcons);
+      },
+    });
   }
   if (canReopen) {
     items.push({

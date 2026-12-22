@@ -9457,6 +9457,8 @@
   "6292b3261c117cdc": "Fermer l’onglet de chat",
   "a2f498d9d1d7226b": "Onglet de chat suivant",
   "b5d3a75d9fa997b2": "Onglet de chat précédent",
+  "4e2a50d379f28b87": "Hide tab project icons",
+  "e216618d1b0e4ca4": "Show tab project icons",
   "f8aa657622af5eee": "Rouvrir l’onglet de chat fermé",
   "cc818b9c04ff70a3": "Panneaux",
   "9fec2f3db8026965": "Tiroir du terminal",
@@ -9482,6 +9484,7 @@
   "902839a3573d25fe": "Pin tab",
   "641da20a65c0e777": "Reopen closed tab",
   "4ff3f89d244fdcd5": "Close to the left",
+  "391df6c57a0c7841": "Show project icons",
   "fc37d0dc21caa8aa": [
     [
       "count",

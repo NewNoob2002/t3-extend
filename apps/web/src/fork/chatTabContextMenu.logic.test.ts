@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildChatTabContextMenuItems,
+  buildChatTabStripContextMenuItems,
   type ChatTabContextMenuState,
 } from "./chatTabContextMenu.logic";
 
@@ -80,5 +81,16 @@ describe("buildChatTabContextMenuItems", () => {
     const regen = regenerating.find((item) => item.id === "regenerate-title");
     expect(regen?.disabled).toBe(true);
     expect(regen?.label).toBe("Regenerating…");
+  });
+});
+
+describe("buildChatTabStripContextMenuItems", () => {
+  it("reflects whether tab project icons are shown", () => {
+    expect(buildChatTabStripContextMenuItems({ showProjectIcons: true })).toEqual([
+      { id: "toggle-project-icons", label: "Show project icons", checked: true },
+    ]);
+    expect(buildChatTabStripContextMenuItems({ showProjectIcons: false })).toEqual([
+      { id: "toggle-project-icons", label: "Show project icons", checked: false },
+    ]);
   });
 });

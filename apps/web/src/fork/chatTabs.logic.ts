@@ -57,6 +57,8 @@ export interface ChatTabsData {
   readonly closed: readonly ThreadRouteTarget[];
   /** Last number used in a tab id, so ids are never reused. */
   readonly seq: number;
+  /** Whether unpinned tabs show their project icon on the left. */
+  readonly showProjectIcons: boolean;
 }
 
 const MAX_TILES = 12;
@@ -80,6 +82,7 @@ export const EMPTY_TABS: ChatTabsData = {
   edges: DEFAULT_EDGES,
   closed: [],
   seq: 0,
+  showProjectIcons: true,
 };
 
 export function targetKey(target: ThreadRouteTarget): string {
@@ -665,5 +668,6 @@ export function sanitizeChatTabs(raw: unknown): ChatTabsData {
     edges: sanitizeEdges(raw.edges),
     closed,
     seq: highest,
+    showProjectIcons: raw.showProjectIcons !== false,
   };
 }
