@@ -55,7 +55,12 @@ import {
   usageSectionCollapseKey,
 } from "@t3tools/client-runtime/fork/usageCollapse/collapse";
 import { PlanBadge } from "./PlanBadge";
+import { QuotaRing } from "./QuotaRing";
 import { toggleUsageCollapsed, useUsageCollapsed } from "./usageCollapseStore";
+import {
+  useUsageLimitsDisplayStyle,
+  type UsageLimitsDisplayStyle,
+} from "./usageLimitsDisplayStore";
 import { FoldChevron, FoldSummary } from "./UsageFold";
 import {
   ProbeFailureNote,
@@ -69,6 +74,12 @@ function barToneColor(remaining: number, color: string): string {
   if (remaining < 5) return "var(--destructive)";
   if (remaining < 20) return "var(--warning)";
   return color;
+}
+
+function cellTone(remaining: number): "ok" | "warning" | "danger" {
+  if (remaining < 5) return "danger";
+  if (remaining < 20) return "warning";
+  return "ok";
 }
 
 function CellBar({
@@ -133,6 +144,7 @@ function AccountCell({
   color,
   now,
   redeem,
+  style,
 }: {
   readonly row: AccountUsageRow;
   readonly member: LimitPoolMember;
@@ -143,6 +155,7 @@ function AccountCell({
   readonly color: string;
   readonly now: number;
   readonly redeem: ReturnType<typeof useResetCredit> | null;
+  readonly style: UsageLimitsDisplayStyle;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -153,6 +166,7 @@ function AccountCell({
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = row.paceMeaningful ? paceRemainingPercent(window, now) : null;
+  const pacePercent = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const pace = row.paceMeaningful ? paceOf(window, now) : null;
   const resetsIn = formatResetsIn(window, now, m);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
@@ -176,12 +190,58 @@ function AccountCell({
   ]
     .filter(Boolean)
     .join(", ");
+  const tone = cellTone(remaining);
   const valueTone =
-    remaining < 5
+    tone === "danger"
       ? "text-destructive-foreground"
-      : remaining < 20
+      : tone === "warning"
         ? "text-warning-foreground"
         : "text-foreground";
+
+  if (style === "ring") {
+    return (
+      <PopoverTrigger
+        handle={popover}
+        payload={payload}
+        openOnHover
+        render={
+          <button
+            type="button"
+            aria-label={ariaLabel}
+            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border/45 bg-muted/20 px-2 py-1.5 text-start transition-colors outline-none hover:border-border hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/50"
+          />
+        }
+      >
+        <QuotaRing
+          percent={displayed}
+          color={color}
+          tone={tone}
+          size="sm"
+          pacePercent={pacePercent}
+          innerSurfaceClassName="bg-card"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex items-center gap-1">
+            <span className="truncate text-2xs font-medium text-foreground">{name}</span>
+            {pace ? <PaceIcon pace={pace} /> : null}
+            {credits ? (
+              <span
+                aria-hidden
+                className="ms-auto inline-flex shrink-0 items-center gap-0.5 text-3xs font-semibold text-foreground"
+              >
+                <TicketIcon className="size-2.5" aria-hidden />
+                {credits}
+              </span>
+            ) : null}
+          </div>
+          {resetsIn ? (
+            <span className="truncate text-3xs text-muted-foreground tabular-nums">{resetsIn}</span>
+          ) : null}
+        </div>
+      </PopoverTrigger>
+    );
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
@@ -291,12 +351,14 @@ function PooledRow({
   accounts,
   color,
   refresh,
+  style,
 }: {
   readonly windows: ReadonlyArray<LimitPoolWindow>;
   readonly groups: ReadonlyArray<AccountUsageGroup>;
   readonly accounts: ReadonlyArray<LimitAccount>;
   readonly color: string;
   readonly refresh: AccountUsageRefresh;
+  readonly style: UsageLimitsDisplayStyle;
 }) {
   const gt = useGT();
   const t = useT();
@@ -325,34 +387,70 @@ function PooledRow({
       <div className={GROUPS_GRID}>
         {groups.map((group) => (
           <FamilyGroup key={group.family ?? ""} family={group.family}>
-            {group.windows.map(({ index, name }) => {
-              const window = windows[index];
-              if (!window) return null;
-              const nextRefill = window.resets.find((reset) => reset.restoresPercent > 0);
-              return (
-                <div key={index} className="flex min-w-0 items-center gap-2">
-                  <span className="w-11 shrink-0 truncate text-2xs text-muted-foreground">
-                    {name}
-                  </span>
-                  <CellBar
-                    remaining={window.remainingPercent}
-                    showUsed={showUsed}
-                    color={color}
-                    refillPercent={0}
-                    paceLeft={null}
-                  />
-                  <span className="w-9 shrink-0 text-end text-xs font-semibold text-foreground tabular-nums">
-                    {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
-                  </span>
-                  {window.pace ? <PaceIcon pace={window.pace} /> : null}
-                  {nextRefill ? (
-                    <span className="shrink-0 text-2xs font-medium text-foreground tabular-nums">
-                      ↻ +{nextRefill.restoresPercent}%
+            <div
+              className={
+                style === "ring" ? "grid grid-cols-2 gap-1.5" : "flex min-w-0 flex-col gap-1.5"
+              }
+            >
+              {group.windows.map(({ index, name }) => {
+                const window = windows[index];
+                if (!window) return null;
+                const nextRefill = window.resets.find((reset) => reset.restoresPercent > 0);
+                const displayed = usageLimitDisplayPercent(window.remainingPercent, showUsed);
+                if (style === "ring") {
+                  return (
+                    <div
+                      key={index}
+                      className="flex min-w-0 items-center gap-2 rounded-lg border border-border/40 bg-background/55 px-2 py-1.5"
+                    >
+                      <QuotaRing
+                        percent={displayed}
+                        color={color}
+                        tone={cellTone(window.remainingPercent)}
+                        size="sm"
+                        innerSurfaceClassName="bg-card"
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate text-2xs font-medium text-foreground">
+                            {name}
+                          </span>
+                          {window.pace ? <PaceIcon pace={window.pace} /> : null}
+                        </div>
+                        {nextRefill ? (
+                          <span className="truncate text-3xs font-medium text-muted-foreground tabular-nums">
+                            ↻ +{nextRefill.restoresPercent}%
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={index} className="flex min-w-0 items-center gap-2">
+                    <span className="w-11 shrink-0 truncate text-2xs text-muted-foreground">
+                      {name}
                     </span>
-                  ) : null}
-                </div>
-              );
-            })}
+                    <CellBar
+                      remaining={window.remainingPercent}
+                      showUsed={showUsed}
+                      color={color}
+                      refillPercent={0}
+                      paceLeft={null}
+                    />
+                    <span className="w-9 shrink-0 text-end text-xs font-semibold text-foreground tabular-nums">
+                      {displayed}%
+                    </span>
+                    {window.pace ? <PaceIcon pace={window.pace} /> : null}
+                    {nextRefill ? (
+                      <span className="shrink-0 text-2xs font-medium text-foreground tabular-nums">
+                        ↻ +{nextRefill.restoresPercent}%
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
           </FamilyGroup>
         ))}
       </div>
@@ -368,6 +466,7 @@ function AccountUsageRowItem({
   color,
   now,
   refresh,
+  style,
 }: {
   readonly row: AccountUsageRow;
   readonly groups: ReadonlyArray<AccountUsageGroup>;
@@ -376,6 +475,7 @@ function AccountUsageRowItem({
   readonly color: string;
   readonly now: number;
   readonly refresh: AccountUsageRefresh;
+  readonly style: UsageLimitsDisplayStyle;
 }) {
   const gt = useGT();
   const t = useT();
@@ -455,26 +555,33 @@ function AccountUsageRowItem({
             family={group.family}
             muted={accountUsageFamilySpent(row, columns, group)}
           >
-            {group.windows.map(({ index, name: windowName }) => {
-              const member = row.cells[index];
-              if (!member) return null;
-              const props = {
-                row,
-                member,
-                reset: windows[index]?.resets.find(
-                  (entry) => entry.member.account.key === account.key,
-                ),
-                label: columns[index]?.label ?? windowName,
-                name: windowName,
-                color: accent,
-                now,
-              };
-              return account.redeem ? (
-                <RedeemableCell key={index} redeemAt={account.redeem} {...props} />
-              ) : (
-                <AccountCell key={index} redeem={null} {...props} />
-              );
-            })}
+            <div
+              className={
+                style === "ring" ? "grid grid-cols-2 gap-1.5" : "flex min-w-0 flex-col gap-1.5"
+              }
+            >
+              {group.windows.map(({ index, name: windowName }) => {
+                const member = row.cells[index];
+                if (!member) return null;
+                const props = {
+                  row,
+                  member,
+                  reset: windows[index]?.resets.find(
+                    (entry) => entry.member.account.key === account.key,
+                  ),
+                  label: columns[index]?.label ?? windowName,
+                  name: windowName,
+                  color: accent,
+                  now,
+                  style,
+                };
+                return account.redeem ? (
+                  <RedeemableCell key={index} redeemAt={account.redeem} {...props} />
+                ) : (
+                  <AccountCell key={index} redeem={null} {...props} />
+                );
+              })}
+            </div>
           </FamilyGroup>
         ))}
       </div>
@@ -544,6 +651,7 @@ export function AccountUsageList({
 }) {
   const { columns: sent, windows, sections } = accountUsageRows(pool, now);
   const m = useMessages();
+  const style = useUsageLimitsDisplayStyle();
   // The family headings, window names and screen reader labels all come from these.
   const columns = sent.map((column) => ({ ...column, label: usageWindowLabel(column.label, m) }));
   const groups = accountUsageGroups(columns);
@@ -557,6 +665,7 @@ export function AccountUsageList({
         accounts={pool.accounts}
         color={color}
         refresh={refresh}
+        style={style}
       />
       {hasMachineSections ? (
         sections.map((section) => {
@@ -570,6 +679,7 @@ export function AccountUsageList({
               color={color}
               now={now}
               refresh={refresh}
+              style={style}
             />
           ));
           return section.label === null ? (
@@ -596,6 +706,7 @@ export function AccountUsageList({
                   color={color}
                   now={now}
                   refresh={refresh}
+                  style={style}
                 />
               )),
             )}

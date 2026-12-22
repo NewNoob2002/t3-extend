@@ -1,7 +1,9 @@
 import {
   isProviderAvailable,
+  type EnvironmentId,
   type ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderAccount,
   type ServerProviderResetCredits,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
@@ -64,12 +66,25 @@ export function tightestUsageWindow(
   return tightest;
 }
 
+export interface FooterLimitEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}
+
 export interface FooterLimitOtherAccount {
   readonly id: string;
   readonly email: string | undefined;
   readonly plan: string | undefined;
   readonly remaining: number | null;
   readonly severity: FooterLimitSeverity;
+  readonly stale: boolean;
+  readonly checkedAt: string | undefined;
+  readonly windows: readonly ServerProviderUsageWindow[];
+  readonly exhaustedUntil: string | undefined;
+  readonly exhaustedGroups: ServerProviderAccount["exhaustedGroups"];
+  readonly usageProbeFailure: ServerProviderAccount["usageProbeFailure"];
+  readonly refreshable: boolean;
+  readonly resetCredits: ServerProviderResetCredits | undefined;
   readonly hasFailedProbe: boolean;
 }
 
@@ -122,7 +137,10 @@ export type FooterLimitPanelItem =
       readonly limits: ServerProviderUsageLimits;
     };
 
-function providerAccountMetadata(provider: ServerProvider, now: number) {
+function providerAccountMetadata(
+  provider: ServerProvider,
+  clock: { readonly now: number; readonly staleAfterMs: number },
+) {
   const accounts = provider.auth?.accounts ?? [];
   const active = accounts.find((account) => account.current);
   const email = active?.email ?? provider.auth?.email;
@@ -130,17 +148,28 @@ function providerAccountMetadata(provider: ServerProvider, now: number) {
   const otherAccounts: FooterLimitOtherAccount[] = accounts
     .filter((account) => !account.current)
     .map((account) => {
-      const windows = account.usageLimits?.windows ?? [];
-      const activeWindows = windows.filter((window) => !windowHasReset(window, now));
+      const limits = account.usageLimits;
+      const windows = limits ? sortFooterWindows(provider.driver, limits.windows) : [];
+      const activeWindows = windows.filter((window) => !windowHasReset(window, clock.now));
       const tightest = windows.length > 0 ? tightestUsageWindow(activeWindows) : null;
       const remaining =
         windows.length === 0 ? null : tightest === null ? 100 : remainingPercent(tightest);
+      const checkedAtMs = limits ? Date.parse(limits.checkedAt) : Number.NaN;
+      const stale = Number.isFinite(checkedAtMs) && clock.now - checkedAtMs > clock.staleAfterMs;
       return {
         id: account.id,
         email: account.email,
-        plan: account.plan,
+        plan: account.plan ?? limits?.plan,
         remaining,
-        severity: remaining === null ? "ok" : footerLimitSeverity(remaining),
+        severity: remaining === null || stale ? "ok" : footerLimitSeverity(remaining),
+        stale,
+        checkedAt: limits?.checkedAt,
+        windows,
+        exhaustedUntil: account.exhaustedUntil,
+        exhaustedGroups: account.exhaustedGroups,
+        usageProbeFailure: account.usageProbeFailure,
+        refreshable: account.refreshable === true,
+        resetCredits: limits?.resetCredits,
         hasFailedProbe: account.usageProbeFailure !== undefined,
       };
     });
@@ -189,7 +218,7 @@ export function collectFooterLimits(
     const remaining = tightest === null ? 100 : remainingPercent(tightest);
     const checkedAt = Date.parse(limits.checkedAt);
     const stale = Number.isFinite(checkedAt) && clock.now - checkedAt > clock.staleAfterMs;
-    const { email, plan, otherAccounts } = providerAccountMetadata(provider, clock.now);
+    const { email, plan, otherAccounts } = providerAccountMetadata(provider, clock);
     entries.push({
       instanceId: provider.instanceId,
       driver: provider.driver,
@@ -237,7 +266,7 @@ export function collectFooterLimitPanels(
       continue;
     }
     const label = labelOf(provider);
-    const { email, plan } = providerAccountMetadata(provider, clock.now);
+    const { email, plan } = providerAccountMetadata(provider, clock);
     if (
       provider.driver === "codex" &&
       limits.unavailable?.code === "codexCustomEndpointLimitsDisabled"

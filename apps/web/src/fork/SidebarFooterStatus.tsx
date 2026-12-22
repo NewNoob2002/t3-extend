@@ -53,6 +53,7 @@ export function SidebarFooterStatus(props: {
       render: (density) => (
         <FooterUsageLimits
           environmentId={scope.environmentId}
+          environments={scope.connectedEnvironments}
           data={limits}
           density={density}
           machineLabel={scope.machineLabel}
