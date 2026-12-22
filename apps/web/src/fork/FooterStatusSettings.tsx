@@ -43,7 +43,7 @@ export function FooterStatusSettings() {
       <ToggleRow
         toggle="resources"
         title={t("Resource usage")}
-        description={t("Show the CPU and memory T3 uses on the shown computer.")}
+        description={t("Show CPU, memory, and free disk space on your connected computers.")}
       />
       <ToggleRow
         toggle="ports"

@@ -1,6 +1,7 @@
 import type { ScopedProjectRef } from "@t3tools/contracts";
 import { type ReactNode, useState } from "react";
 
+import { useT } from "../hooks/useT";
 import { observeResize } from "../lib/observeResize";
 import {
   type FooterChipSize,
@@ -30,6 +31,7 @@ interface FooterChipSpec {
 export function SidebarFooterStatus(props: {
   readonly scopedProjectRefs: readonly ScopedProjectRef[];
 }) {
+  const t = useT();
   const limitsOn = useFooterStatusToggle("limits");
   const resourcesOn = useFooterStatusToggle("resources");
   const portsOn = useFooterStatusToggle("ports");
@@ -64,10 +66,12 @@ export function SidebarFooterStatus(props: {
   if (resources !== null) {
     chips.push({
       key: "resources",
-      size: footerResourcesSize(resources),
+      size: footerResourcesSize(resources, (free) => t("{free} free", { free })),
       render: (density) => (
         <FooterResources
-          summary={resources}
+          environmentId={scope.environmentId}
+          environments={scope.connectedEnvironments}
+          data={resources}
           density={density}
           machineLabel={scope.machineLabel}
           open={resourcesOpen}

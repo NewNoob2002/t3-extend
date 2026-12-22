@@ -1718,6 +1718,15 @@ export function createServerEnvironmentAtoms<R, E>(
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),
+    // fork: slow 60s poll for the sidebar footer resource chip when the panel is closed.
+    backgroundHostResources: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:background-host-resources",
+      idleTtlMs: 0,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 60_000,
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
+        request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
+    }),
     processResourceHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-resource-history",
       tag: WS_METHODS.serverGetProcessResourceHistory,
