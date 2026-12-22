@@ -28,6 +28,14 @@ export default {
   "Resettable {count} time(s)": "可重置 {count} 次",
   "No reading yet": "暂无读数",
   "may be out of date": "可能已过时",
+  "Will run out early": "会提前用完",
+  "At this pace, runs out around {time}; ~{gap} wait until reset":
+    "照这个速度约 {time} 用完，离刷新空窗约 {gap}",
+  "At this pace, ~{remaining}% left at reset": "按当前速度，刷新时预计剩 {remaining}%",
+  "At this pace, lasts until reset": "按当前速度可撑到刷新",
+  "~{percent}%/day left": "日均可用 {percent}%",
+  Forecast: "消耗预测",
+  "Daily budget": "日均可用",
   "No provider on this environment reports subscription limits.":
     "当前环境没有 provider 报告订阅额度。",
   "Click a ring to switch left / used": "点击圆环切换剩余 / 已用",

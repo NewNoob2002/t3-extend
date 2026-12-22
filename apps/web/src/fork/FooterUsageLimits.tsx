@@ -11,6 +11,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import { forecastWindowUsage } from "@t3tools/shared/fork/usageForecast";
 import {
   paceRemainingPercent,
   remainingPercent,
@@ -42,7 +43,7 @@ import {
   ServerIcon,
   TicketIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 import { Badge } from "../components/ui/badge";
@@ -89,6 +90,7 @@ import {
 import { PlanBadge } from "./PlanBadge";
 import { QuotaRing } from "./QuotaRing";
 import { RefreshAccountButton, useAccountUsageRefresh } from "./RefreshAccountUsage";
+import { EarlyExhaustionCallout, useUsageForecastText } from "./UsageForecastNote";
 import { useEnableCodexCustomEndpointLimits } from "./useEnableCodexCustomEndpointLimits";
 import {
   setUsageLimitsDisplayStyle,
@@ -255,6 +257,8 @@ function WindowRingTile({
     hasFutureReset && window.resetsAt
       ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
       : null;
+  const forecast = !stale && !reset ? forecastWindowUsage(window, now) : null;
+  const forecastText = useUsageForecastText(forecast, now);
 
   return (
     <SharedTooltipTrigger
@@ -291,6 +295,31 @@ function WindowRingTile({
             </span>
           ) : reset ? (
             <span className="text-muted-foreground">{t("resets now")}</span>
+          ) : null}
+          {forecastText.dailyBudget ? (
+            <span
+              className={cn(
+                "tabular-nums",
+                forecast?.willRunOutEarly
+                  ? FOOTER_TONE_CLASS[forecast.severity]
+                  : "text-muted-foreground",
+              )}
+            >
+              {forecastText.dailyBudget}
+            </span>
+          ) : null}
+          {forecastText.summary ? (
+            <span
+              className={cn(
+                "tabular-nums",
+                forecast?.willRunOutEarly
+                  ? FOOTER_TONE_CLASS[forecast.severity]
+                  : "text-muted-foreground",
+              )}
+            >
+              {forecastText.badge ? `${forecastText.badge} · ` : ""}
+              {forecastText.summary}
+            </span>
           ) : null}
           <span className="text-muted-foreground/80">
             {showUsed ? t("Click to show remaining") : t("Click to show used")}
@@ -332,6 +361,18 @@ function WindowRingTile({
             )}
           >
             {resetCaption}
+          </span>
+        ) : null}
+        {forecast?.willRunOutEarly && forecast.waitUntilResetMs !== null ? (
+          <span
+            className={cn(
+              "truncate text-3xs font-medium leading-tight tabular-nums",
+              FOOTER_TONE_CLASS[forecast.severity],
+            )}
+          >
+            {featured && forecastText.summary
+              ? `${forecastText.badge} · ${forecastText.summary}`
+              : `${forecastText.badge} · ${formatDuration(forecast.waitUntilResetMs, m)}`}
           </span>
         ) : null}
       </div>
@@ -381,6 +422,8 @@ function WindowBarRow({
       ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
       : null;
   const fill = barFillColor(color, tone);
+  const forecast = !stale && !reset ? forecastWindowUsage(window, now) : null;
+  const forecastText = useUsageForecastText(forecast, now);
 
   return (
     <SharedTooltipTrigger
@@ -414,6 +457,31 @@ function WindowBarRow({
             </span>
           ) : reset ? (
             <span className="text-muted-foreground">{t("resets now")}</span>
+          ) : null}
+          {forecastText.dailyBudget ? (
+            <span
+              className={cn(
+                "tabular-nums",
+                forecast?.willRunOutEarly
+                  ? FOOTER_TONE_CLASS[forecast.severity]
+                  : "text-muted-foreground",
+              )}
+            >
+              {forecastText.dailyBudget}
+            </span>
+          ) : null}
+          {forecastText.summary ? (
+            <span
+              className={cn(
+                "tabular-nums",
+                forecast?.willRunOutEarly
+                  ? FOOTER_TONE_CLASS[forecast.severity]
+                  : "text-muted-foreground",
+              )}
+            >
+              {forecastText.badge ? `${forecastText.badge} · ` : ""}
+              {forecastText.summary}
+            </span>
           ) : null}
           <span className="text-muted-foreground/80">
             {showUsed ? t("Click to show remaining") : t("Click to show used")}
@@ -455,6 +523,15 @@ function WindowBarRow({
           />
         ) : null}
       </div>
+      {forecast?.willRunOutEarly ? (
+        <EarlyExhaustionCallout
+          forecast={forecast}
+          now={now}
+          compact
+          showDailyBudget
+          className="pt-0.5"
+        />
+      ) : null}
     </SharedTooltipTrigger>
   );
 }
@@ -518,11 +595,13 @@ function FooterResetCreditsSection({
   instanceId,
   credits,
   now,
+  onConfirmingChange,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly instanceId: ProviderInstanceId;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
+  readonly onConfirmingChange?: (open: boolean) => void;
 }) {
   if (credits.availableCount === 0) return null;
   if (environmentId === null) {
@@ -534,6 +613,7 @@ function FooterResetCreditsSection({
       instanceId={instanceId}
       credits={credits}
       now={now}
+      onConfirmingChange={onConfirmingChange}
     />
   );
 }
@@ -575,11 +655,13 @@ function RedeemableFooterResetCredits({
   instanceId,
   credits,
   now,
+  onConfirmingChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
+  readonly onConfirmingChange?: ((open: boolean) => void) | undefined;
 }) {
   const t = useT();
   const m = useMessages();
@@ -590,6 +672,16 @@ function RedeemableFooterResetCredits({
   const hasMultipleOptions = Boolean(credits.options && credits.options.length > 1);
   const revealClass =
     "shrink-0 pointer-events-none opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100";
+
+  const openConfirm = (choice: (typeof choices)[number]) => {
+    onConfirmingChange?.(true);
+    redeem.confirm(choice);
+  };
+
+  const handleOpenChange = (open: boolean) => {
+    redeem.setConfirming(open);
+    onConfirmingChange?.(open);
+  };
 
   return (
     <div className="group flex flex-col gap-1 border-t border-border/50 pt-2">
@@ -606,7 +698,7 @@ function RedeemableFooterResetCredits({
                   size="xs"
                   variant="outline"
                   disabled={redeem.busy || !redeem.canManageProviders}
-                  onClick={() => redeem.confirm(choice)}
+                  onClick={() => openConfirm(choice)}
                 >
                   {redeem.busy ? t("Using…") : choice.actionLabel}
                 </Button>
@@ -637,7 +729,7 @@ function RedeemableFooterResetCredits({
                 disabled={redeem.busy || !redeem.canManageProviders}
                 onClick={() => {
                   const first = choices[0];
-                  if (first) redeem.confirm(first);
+                  if (first) openConfirm(first);
                 }}
               >
                 {redeem.busy ? t("Using…") : choices[0].actionLabel}
@@ -653,9 +745,12 @@ function RedeemableFooterResetCredits({
       ) : null}
       <ResetCreditDialog
         open={redeem.confirming}
-        onOpenChange={redeem.setConfirming}
+        onOpenChange={handleOpenChange}
         choice={redeem.choice}
-        onConfirm={() => void redeem.redeem()}
+        onConfirm={() => {
+          onConfirmingChange?.(false);
+          void redeem.redeem();
+        }}
         disabled={!redeem.canManageProviders}
       />
     </div>
@@ -825,6 +920,7 @@ function ReadyDetailFlyout({
   refreshing,
   onRefresh,
   onToggleMode,
+  onConfirmingChange,
 }: {
   readonly entry: FooterLimitEntry;
   readonly environmentId: EnvironmentId | null;
@@ -834,6 +930,7 @@ function ReadyDetailFlyout({
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
   readonly onToggleMode: () => void;
+  readonly onConfirmingChange: (open: boolean) => void;
 }) {
   const t = useT();
   const m = useMessages();
@@ -931,6 +1028,7 @@ function ReadyDetailFlyout({
               instanceId={entry.instanceId}
               credits={entry.resetCredits}
               now={now}
+              onConfirmingChange={onConfirmingChange}
             />
           ) : null}
         </div>
@@ -1192,10 +1290,44 @@ function LimitsPanel(props: {
     reportFailure: false,
   });
   const [refreshing, setRefreshing] = useState(false);
-  // Hovered or clicked provider row opens the compact right-side detail flyout.
+  // Flyout opens only while hovering/focusing a provider row and closes once the pointer leaves.
   const [activeId, setActiveId] = useState<ProviderInstanceId | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
+  const dialogOpenRef = useRef(false);
   // Only mounted while the panel is open, so the minute clock runs only then.
   const now = Date.parse(`${useNowMinute()}Z`);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      globalThis.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openFlyout = (id: ProviderInstanceId) => {
+    clearCloseTimer();
+    setActiveId(id);
+  };
+
+  const scheduleCloseFlyout = () => {
+    clearCloseTimer();
+    if (dialogOpenRef.current) return;
+    closeTimerRef.current = globalThis.setTimeout(() => {
+      closeTimerRef.current = null;
+      if (!dialogOpenRef.current) setActiveId(null);
+    }, 140);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the pending hover-close timeout on unmount
+  useEffect(
+    () => () => {
+      if (closeTimerRef.current !== null) {
+        globalThis.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   const activeEnvironmentId =
     pickedEnvironmentId !== null &&
@@ -1208,9 +1340,7 @@ function LimitsPanel(props: {
   const panels = switchedEnvironment ? switchedData.panels : scopeData.panels;
 
   const activePanel =
-    (activeId !== null ? panels.find((item) => item.instanceId === activeId) : undefined) ??
-    (panels.length === 1 ? panels[0] : null) ??
-    null;
+    activeId !== null ? (panels.find((item) => item.instanceId === activeId) ?? null) : null;
 
   const toggleMode = () => {
     void updateClientSettings({ usageLimitsShowUsed: !showUsed });
@@ -1315,6 +1445,7 @@ function LimitsPanel(props: {
         <div
           role="tablist"
           aria-label={t("Subscription providers")}
+          onMouseLeave={scheduleCloseFlyout}
           className="flex max-h-56 flex-col gap-0.5 overflow-y-auto p-1"
         >
           {panels.length === 0 ? (
@@ -1348,9 +1479,9 @@ function LimitsPanel(props: {
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onMouseEnter={() => setActiveId(item.instanceId)}
-                  onFocus={() => setActiveId(item.instanceId)}
-                  onClick={() => setActiveId(item.instanceId)}
+                  onMouseEnter={() => openFlyout(item.instanceId)}
+                  onFocus={() => openFlyout(item.instanceId)}
+                  onClick={() => openFlyout(item.instanceId)}
                   className={cn(
                     "flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     isSelected
@@ -1450,25 +1581,35 @@ function LimitsPanel(props: {
         </div>
       </div>
 
-      {/* Compact side detail flyout (shown when a provider is hovered/selected, or when alone) */}
+      {/* Compact side detail flyout (shown only while hovering a provider row or the flyout itself) */}
       {activePanel !== null ? (
-        activePanel.kind === "limits" ? (
-          <ReadyDetailFlyout
-            key={`${activeEnvironmentId ?? "local"}:${activePanel.instanceId}`}
-            entry={activePanel.entry}
-            environmentId={activeEnvironmentId}
-            now={now}
-            showUsed={showUsed}
-            style={style}
-            refreshing={refreshing}
-            onRefresh={() => void handleRefresh()}
-            onToggleMode={toggleMode}
-          />
-        ) : activePanel.kind === "codexCustomEndpointBlocked" ? (
-          <CodexCustomEndpointFlyout item={activePanel} environmentId={activeEnvironmentId} />
-        ) : (
-          <UnavailableFlyout item={activePanel} />
-        )
+        <div
+          onMouseEnter={clearCloseTimer}
+          onMouseLeave={scheduleCloseFlyout}
+          className="flex shrink-0"
+        >
+          {activePanel.kind === "limits" ? (
+            <ReadyDetailFlyout
+              key={`${activeEnvironmentId ?? "local"}:${activePanel.instanceId}`}
+              entry={activePanel.entry}
+              environmentId={activeEnvironmentId}
+              now={now}
+              showUsed={showUsed}
+              style={style}
+              refreshing={refreshing}
+              onRefresh={() => void handleRefresh()}
+              onToggleMode={toggleMode}
+              onConfirmingChange={(open) => {
+                dialogOpenRef.current = open;
+                if (open) clearCloseTimer();
+              }}
+            />
+          ) : activePanel.kind === "codexCustomEndpointBlocked" ? (
+            <CodexCustomEndpointFlyout item={activePanel} environmentId={activeEnvironmentId} />
+          ) : (
+            <UnavailableFlyout item={activePanel} />
+          )}
+        </div>
       ) : null}
     </div>
   );

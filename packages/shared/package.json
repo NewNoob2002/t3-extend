@@ -374,6 +374,10 @@
       "types": "./src/fork/turnSpeed.ts",
       "import": "./src/fork/turnSpeed.ts"
     },
+    "./fork/usageForecast": {
+      "types": "./src/fork/usageForecast.ts",
+      "import": "./src/fork/usageForecast.ts"
+    },
     "./fork/antigravityNoticeCopy": {
       "types": "./src/fork/antigravityNoticeCopy.ts",
       "import": "./src/fork/antigravityNoticeCopy.ts"

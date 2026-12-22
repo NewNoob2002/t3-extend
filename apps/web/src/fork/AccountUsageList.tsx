@@ -15,6 +15,7 @@ import {
   type AccountUsageSection,
 } from "@t3tools/client-runtime/fork/antigravityAccounts/usageRows";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { forecastWindowUsage } from "@t3tools/shared/fork/usageForecast";
 import {
   paceOf,
   paceRemainingPercent,
@@ -27,6 +28,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import {
   antigravityQuotaGroupLabel,
+  formatDuration,
   formatReadAgo,
   formatResetsIn,
   usageWindowLabel,
@@ -56,6 +58,7 @@ import {
 } from "@t3tools/client-runtime/fork/usageCollapse/collapse";
 import { PlanBadge } from "./PlanBadge";
 import { QuotaRing } from "./QuotaRing";
+import { EarlyExhaustionCallout, useUsageForecastText } from "./UsageForecastNote";
 import { toggleUsageCollapsed, useUsageCollapsed } from "./usageCollapseStore";
 import {
   useUsageLimitsDisplayStyle,
@@ -173,6 +176,8 @@ function AccountCell({
   const timeLeft = row.paceMeaningful ? paceRemainingPercent(window, now) : null;
   const pacePercent = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const pace = row.paceMeaningful ? paceOf(window, now) : null;
+  const forecast = row.paceMeaningful ? forecastWindowUsage(window, now) : null;
+  const forecastText = useUsageForecastText(forecast, now);
   const resetsIn = formatResetsIn(window, now, m);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const payload: SegmentPayload = {
@@ -242,6 +247,18 @@ function AccountCell({
           {resetsIn ? (
             <span className="truncate text-3xs text-muted-foreground tabular-nums">{resetsIn}</span>
           ) : null}
+          {forecast?.willRunOutEarly && forecast.waitUntilResetMs !== null ? (
+            <span
+              className={cn(
+                "truncate text-3xs font-medium tabular-nums",
+                forecast.severity === "danger"
+                  ? "text-destructive-foreground"
+                  : "text-warning-foreground",
+              )}
+            >
+              {forecastText.badge} · {formatDuration(forecast.waitUntilResetMs, m)}
+            </span>
+          ) : null}
         </div>
       </PopoverTrigger>
     );
@@ -249,50 +266,63 @@ function AccountCell({
 
   const resetOrIdle = resetsIn ?? (window.usedPercent === 0 ? gt`Not used yet` : null);
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="w-12 shrink-0 truncate text-2xs text-muted-foreground">{name}</span>
-      <PopoverTrigger
-        handle={popover}
-        payload={payload}
-        openOnHover
-        render={
-          <button
-            type="button"
-            aria-label={ariaLabel}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/60"
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="w-12 shrink-0 truncate text-2xs text-muted-foreground">{name}</span>
+        <PopoverTrigger
+          handle={popover}
+          payload={payload}
+          openOnHover
+          render={
+            <button
+              type="button"
+              aria-label={ariaLabel}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:bg-muted/60"
+            />
+          }
+        >
+          <CellBar
+            remaining={remaining}
+            showUsed={showUsed}
+            color={color}
+            refillPercent={window.resetsAt ? member.refillPercent : 0}
+            paceLeft={timeLeft}
           />
-        }
-      >
-        <CellBar
-          remaining={remaining}
-          showUsed={showUsed}
-          color={color}
-          refillPercent={window.resetsAt ? member.refillPercent : 0}
-          paceLeft={timeLeft}
+          <span
+            className={cn("w-8 shrink-0 text-end text-xs font-semibold tabular-nums", valueTone)}
+          >
+            {displayed}%
+          </span>
+        </PopoverTrigger>
+        {alignResetColumn || resetOrIdle || pace ? (
+          <span
+            className={cn(
+              "flex shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums",
+              alignResetColumn && "w-36",
+            )}
+          >
+            {resetOrIdle ? <span className="truncate">{resetOrIdle}</span> : null}
+            {pace ? <PaceIcon pace={pace} /> : null}
+          </span>
+        ) : null}
+        {credits ? (
+          <span
+            aria-hidden
+            className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold text-foreground"
+          >
+            <TicketIcon className="size-3" aria-hidden />
+            {credits}
+          </span>
+        ) : null}
+      </div>
+      {forecast?.willRunOutEarly ? (
+        <EarlyExhaustionCallout
+          forecast={forecast}
+          now={now}
+          compact
+          showDailyBudget
+          className="ps-14 pb-0.5"
         />
-        <span className={cn("w-8 shrink-0 text-end text-xs font-semibold tabular-nums", valueTone)}>
-          {displayed}%
-        </span>
-      </PopoverTrigger>
-      {alignResetColumn || resetOrIdle || pace ? (
-        <span
-          className={cn(
-            "flex shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums",
-            alignResetColumn && "w-36",
-          )}
-        >
-          {resetOrIdle ? <span className="truncate">{resetOrIdle}</span> : null}
-          {pace ? <PaceIcon pace={pace} /> : null}
-        </span>
-      ) : null}
-      {credits ? (
-        <span
-          aria-hidden
-          className="inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold text-foreground"
-        >
-          <TicketIcon className="size-3" aria-hidden />
-          {credits}
-        </span>
       ) : null}
     </div>
   );

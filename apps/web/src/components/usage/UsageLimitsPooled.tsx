@@ -1,4 +1,5 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts"; // fork:
+import { forecastWindowUsage } from "@t3tools/shared/fork/usageForecast"; // fork:
 import {
   CHATGPT_USAGE_URL,
   collectCodexCustomEndpointBlocked, // fork:
@@ -46,6 +47,7 @@ import {
   useClientSettings,
   usePrimarySettings,
 } from "../../hooks/useSettings";
+import { useT } from "../../hooks/useT"; // fork:
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -80,6 +82,7 @@ import { listsAccountUsage } from "@t3tools/client-runtime/fork/antigravityAccou
 import { AccountUsageList } from "../../fork/AccountUsageList"; // fork:
 import { PlanBadge } from "../../fork/PlanBadge"; // fork:
 import { QuotaRing } from "../../fork/QuotaRing"; // fork:
+import { EarlyExhaustionCallout, useUsageForecastText } from "../../fork/UsageForecastNote"; // fork:
 import { useEnableCodexCustomEndpointLimits } from "../../fork/useEnableCodexCustomEndpointLimits"; // fork:
 import {
   setUsageLimitsDisplayStyle,
@@ -214,9 +217,12 @@ function SegmentPopover({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
+  const t = useT(); // fork:
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceMeaningful === false ? null : paceRemainingPercent(window, now); // fork:
+  const forecast = paceMeaningful === false ? null : forecastWindowUsage(window, now); // fork:
+  const forecastText = useUsageForecastText(forecast, now); // fork:
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -293,6 +299,25 @@ function SegmentPopover({
             {showUsed
               ? gt`${{ elapsed: usageLimitDisplayPercent(timeLeft, true) }}% used by now`
               : gt`${{ timeLeft }}% left by now`}
+          </Row>
+        ) : null}
+        {forecastText.dailyBudget ? ( // fork:
+          <Row label={t("Daily budget")}>{forecastText.dailyBudget}</Row>
+        ) : null}
+        {forecastText.summary ? ( // fork:
+          <Row label={t("Forecast")}>
+            <span
+              className={
+                forecast?.willRunOutEarly
+                  ? forecast.severity === "danger"
+                    ? "text-destructive-foreground"
+                    : "text-warning-foreground"
+                  : undefined
+              }
+            >
+              {forecastText.badge ? `${forecastText.badge} · ` : ""}
+              {forecastText.summary}
+            </span>
           </Row>
         ) : null}
         {reset && reset.restoresPercent > 0 ? (
@@ -450,6 +475,8 @@ function SingleAccountWindowMeter({
     resetsAt && resetDuration
       ? `${resetsAt} · ${resetDuration}`
       : (resetsIn ?? (window.usedPercent === 0 ? gt`Not used yet` : ""));
+  const forecast = forecastWindowUsage(window, now);
+  const forecastText = useUsageForecastText(forecast, now);
 
   if (style === "ring") {
     return (
@@ -498,18 +525,24 @@ function SingleAccountWindowMeter({
               </SharedTooltipTrigger>
             </div>
             <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground tabular-nums">
-              <span className="min-w-0 truncate">{compactResetText}</span>
+              <span className="min-w-0 truncate">
+                {compactResetText}
+                {forecastText.dailyBudget ? ` · ${forecastText.dailyBudget}` : ""}
+              </span>
               {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
             </div>
           </div>
         </div>
+        {forecast?.willRunOutEarly ? (
+          <EarlyExhaustionCallout forecast={forecast} now={now} compact />
+        ) : null}
         {description ? <p className="text-2xs text-muted-foreground">{description}</p> : null}
       </div>
     );
   }
 
   return (
-    <div className="col-span-full grid grid-cols-subgrid items-center gap-y-0.5">
+    <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1">
       <span className="max-w-32 truncate text-xs text-muted-foreground">
         {title ?? usageWindowLabel(pool.label, m)}
       </span>
@@ -566,8 +599,24 @@ function SingleAccountWindowMeter({
 
       <span className="flex items-center justify-end gap-1.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
         {compactResetText ? <span>{compactResetText}</span> : null}
+        {forecast?.willRunOutEarly && forecastText.dailyBudget ? (
+          <span
+            className={cn(
+              "font-medium",
+              forecast.severity === "danger"
+                ? "text-destructive-foreground"
+                : "text-warning-foreground",
+            )}
+          >
+            {forecastText.dailyBudget}
+          </span>
+        ) : null}
         {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
       </span>
+
+      {forecast?.willRunOutEarly ? (
+        <EarlyExhaustionCallout forecast={forecast} now={now} className="col-span-full pb-0.5" />
+      ) : null}
 
       {description ? (
         <p className="col-span-full text-2xs text-muted-foreground">{description}</p>
