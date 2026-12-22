@@ -9,8 +9,8 @@ import { cn } from "../lib/utils";
 import { FOOTER_TONE_CLASS } from "./FooterChip";
 
 const CX = 60;
-const CY = 56;
-const RADIUS = 41;
+const CY = 55;
+const RADIUS = 44;
 const START_DEG = 135;
 const SWEEP_DEG = 270;
 const THRESHOLD_PERCENT = 80;
@@ -41,14 +41,14 @@ const TRACK_PATH = describeArc(CX, CY, RADIUS, START_DEG, START_DEG + SWEEP_DEG)
 
 const OUTER_TICKS = Array.from({ length: TICK_COUNT }, (_, index) => {
   const angle = START_DEG + (index / (TICK_COUNT - 1)) * SWEEP_DEG;
-  const inner = polarToCartesian(CX, CY, 50.5, angle);
-  const outer = polarToCartesian(CX, CY, 53.5, angle);
+  const inner = polarToCartesian(CX, CY, 52, angle);
+  const outer = polarToCartesian(CX, CY, 55.5, angle);
   return { index, inner, outer };
 });
 
 const THRESHOLD_ANGLE = START_DEG + (THRESHOLD_PERCENT / 100) * SWEEP_DEG;
-const THRESHOLD_INNER = polarToCartesian(CX, CY, 36, THRESHOLD_ANGLE);
-const THRESHOLD_OUTER = polarToCartesian(CX, CY, 48, THRESHOLD_ANGLE);
+const THRESHOLD_INNER = polarToCartesian(CX, CY, 39.5, THRESHOLD_ANGLE);
+const THRESHOLD_OUTER = polarToCartesian(CX, CY, 50.5, THRESHOLD_ANGLE);
 
 function gaugeStrokeColor(tone: HostMetricSeverity): string {
   if (tone === "danger") return "var(--destructive)";
@@ -93,8 +93,8 @@ export function ResourceArcGauge({
 
   const content = (
     <>
-      <div className="relative h-[94px] w-[108px] shrink-0">
-        <svg viewBox="0 0 120 104" className="size-full overflow-visible" aria-hidden>
+      <div className="relative h-13 w-16 shrink-0">
+        <svg viewBox="0 0 120 96" className="size-full overflow-visible" aria-hidden>
           {OUTER_TICKS.map((tick) => (
             <line
               key={tick.index}
@@ -103,7 +103,7 @@ export function ResourceArcGauge({
               x2={tick.outer.x.toFixed(2)}
               y2={tick.outer.y.toFixed(2)}
               stroke="currentColor"
-              strokeWidth="1.2"
+              strokeWidth="1.6"
               strokeLinecap="round"
               className="text-foreground/22"
             />
@@ -112,7 +112,7 @@ export function ResourceArcGauge({
             d={TRACK_PATH}
             fill="none"
             stroke="currentColor"
-            strokeWidth="8"
+            strokeWidth="7.5"
             strokeLinecap="round"
             className="text-foreground/10"
           />
@@ -121,7 +121,7 @@ export function ResourceArcGauge({
               d={valuePath}
               fill="none"
               stroke={strokeColor}
-              strokeWidth="8"
+              strokeWidth="7.5"
               strokeLinecap="round"
             />
           ) : null}
@@ -131,27 +131,27 @@ export function ResourceArcGauge({
             x2={THRESHOLD_OUTER.x.toFixed(2)}
             y2={THRESHOLD_OUTER.y.toFixed(2)}
             stroke="var(--destructive)"
-            strokeWidth="1.65"
+            strokeWidth="2"
             strokeLinecap="round"
-            opacity="0.8"
+            opacity="0.82"
           />
         </svg>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-1.5">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-1">
           <span
             className={cn(
-              "text-lg font-semibold leading-none tracking-tight tabular-nums",
+              "text-2xs font-semibold leading-none tracking-tight tabular-nums",
               tone === "ok" ? "text-foreground" : FOOTER_TONE_CLASS[tone],
             )}
           >
             {formatGaugePercent(clamped)}
           </span>
-          <span className="mt-1 text-2xs leading-none text-muted-foreground">{label}</span>
+          <span className="mt-0.5 text-3xs leading-none text-muted-foreground">{label}</span>
         </div>
       </div>
-      <div className="mt-0.5 flex min-w-0 max-w-full flex-col items-center gap-0.5 text-center">
+      <div className="flex min-w-0 max-w-full flex-col items-center text-center">
         <span
           className={cn(
-            "max-w-full truncate text-2xs leading-tight text-muted-foreground tabular-nums",
+            "max-w-full truncate text-3xs leading-tight text-muted-foreground tabular-nums",
             primaryCaptionClassName,
           )}
         >
@@ -173,7 +173,7 @@ export function ResourceArcGauge({
         onClick={onClick}
         aria-label={ariaLabel}
         aria-expanded={ariaExpanded}
-        className="group flex min-w-0 cursor-pointer flex-col items-center rounded-lg px-1 py-1 transition-colors outline-none hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="group flex min-w-0 cursor-pointer flex-col items-center rounded-md px-0.5 py-0.5 transition-colors outline-none hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {content}
       </button>
@@ -181,7 +181,7 @@ export function ResourceArcGauge({
   }
 
   return (
-    <div className="flex min-w-0 flex-col items-center rounded-lg px-1 py-1 transition-colors hover:bg-muted/25">
+    <div className="flex min-w-0 flex-col items-center rounded-md px-0.5 py-0.5 transition-colors hover:bg-muted/25">
       {content}
     </div>
   );

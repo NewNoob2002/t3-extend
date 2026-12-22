@@ -10,12 +10,12 @@ import { useId, useState, type MouseEvent } from "react";
 
 import { useT } from "../hooks/useT";
 
-const WIDTH = 352;
-const HEIGHT = 74;
-const X_LEFT = 24;
-const X_RIGHT = 346;
-const Y_TOP = 6;
-const Y_BOTTOM = 54;
+const WIDTH = 252;
+const HEIGHT = 38;
+const X_LEFT = 18;
+const X_RIGHT = 248;
+const Y_TOP = 3;
+const Y_BOTTOM = 26;
 const PLOT_WIDTH = X_RIGHT - X_LEFT;
 const PLOT_HEIGHT = Y_BOTTOM - Y_TOP;
 
@@ -103,15 +103,15 @@ export function HostResourceTrendChart({
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2 text-3xs">
-        <div className="flex items-center gap-3 text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-primary" aria-hidden />
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center justify-between gap-1.5 text-3xs">
+        <div className="flex shrink-0 items-center gap-2 text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <span className="h-0.5 w-2 rounded-full bg-primary" aria-hidden />
             <span>{t("CPU %")}</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded-full bg-guest" aria-hidden />
+          <span className="inline-flex items-center gap-1">
+            <span className="h-0.5 w-2 rounded-full bg-guest" aria-hidden />
             <span>{t("Memory %")}</span>
           </span>
         </div>
@@ -126,7 +126,7 @@ export function HostResourceTrendChart({
 
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        className="h-[74px] w-full select-none overflow-visible"
+        className="h-9 w-full select-none overflow-visible"
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHoverIndex(null)}
         role="img"
@@ -154,10 +154,10 @@ export function HostResourceTrendChart({
                 className="text-foreground/14"
               />
               <text
-                x={X_LEFT - 5}
-                y={y + 3}
+                x={X_LEFT - 4}
+                y={y + 2.5}
                 textAnchor="end"
-                className="fill-muted-foreground/75 text-3xs tabular-nums"
+                className="fill-muted-foreground/75 text-4xs tabular-nums"
               >
                 {level}
               </text>
@@ -172,7 +172,7 @@ export function HostResourceTrendChart({
             {memoryPolyline ? (
               <polyline
                 fill="none"
-                strokeWidth="1.6"
+                strokeWidth="1.35"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 className="stroke-guest"
@@ -183,7 +183,7 @@ export function HostResourceTrendChart({
               <polyline
                 fill="none"
                 stroke="var(--primary)"
-                strokeWidth="1.6"
+                strokeWidth="1.35"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 points={cpuPolyline}
@@ -195,14 +195,14 @@ export function HostResourceTrendChart({
             <circle
               cx={xForIndex(0, 1)}
               cy={yForPercent(history[0]!.memoryPercent)}
-              r="2.5"
+              r="2.2"
               className="fill-guest"
             />
             {history[0]!.cpuPercent !== null ? (
               <circle
                 cx={xForIndex(0, 1)}
                 cy={yForPercent(history[0]!.cpuPercent)}
-                r="2.5"
+                r="2.2"
                 fill="var(--primary)"
               />
             ) : null}
@@ -224,19 +224,19 @@ export function HostResourceTrendChart({
             <circle
               cx={xForIndex(safeHoverIndex, history.length)}
               cy={yForPercent(hoveredPoint.memoryPercent)}
-              r="2.8"
+              r="2.4"
               stroke="var(--popover)"
-              strokeWidth="1.25"
+              strokeWidth="1.1"
               className="fill-guest"
             />
             {hoveredPoint.cpuPercent !== null ? (
               <circle
                 cx={xForIndex(safeHoverIndex, history.length)}
                 cy={yForPercent(hoveredPoint.cpuPercent)}
-                r="2.8"
+                r="2.4"
                 fill="var(--primary)"
                 stroke="var(--popover)"
-                strokeWidth="1.25"
+                strokeWidth="1.1"
               />
             ) : null}
           </g>
@@ -256,9 +256,9 @@ export function HostResourceTrendChart({
             <text
               key={index}
               x={x}
-              y={HEIGHT - 4}
+              y={HEIGHT - 2}
               textAnchor={anchor}
-              className="fill-muted-foreground/80 text-3xs tabular-nums"
+              className="fill-muted-foreground/80 text-4xs tabular-nums"
             >
               {formatTrendTickLabel(history[index]!.sampledAt, spansMultipleDays)}
             </text>

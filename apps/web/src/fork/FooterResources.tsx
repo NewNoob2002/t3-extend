@@ -166,6 +166,18 @@ function formatRate(bytesPerSecond: number | null): string {
   return `${formatBytes(bytesPerSecond)}/s`;
 }
 
+/** Avoids repeating the unit when both values share it (e.g. `15.1/24.0 GB`). */
+function formatBytePair(usedBytes: number, totalBytes: number): string {
+  const used = formatBytes(usedBytes);
+  const total = formatBytes(totalBytes);
+  const usedParts = used.split(" ");
+  const totalParts = total.split(" ");
+  if (usedParts.length === 2 && totalParts.length === 2 && usedParts[1] === totalParts[1]) {
+    return `${usedParts[0]}/${totalParts[0]} ${totalParts[1]}`;
+  }
+  return `${used}/${total}`;
+}
+
 function formatUptime(uptime: HostUptimeParts | null, t: ReturnType<typeof useT>): string {
   if (uptime === null) return "-";
   if (uptime.kind === "daysHours") {
@@ -362,15 +374,10 @@ function ResourcesPanel(props: {
   const totalProcessCount = processes?.rows.reduce((sum, row) => sum + row.processCount, 0) ?? 0;
 
   return (
-    <div
-      className={cn(
-        "flex w-[412px] max-w-[calc(100vw-2rem)] shrink-0 flex-col",
-        POPOVER_CARD_CLASS,
-      )}
-    >
+    <div className={cn("flex w-68 max-w-[calc(100vw-2rem)] shrink-0 flex-col", POPOVER_CARD_CLASS)}>
       {/* Header matching FooterUsageLimits */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border/50 px-2 py-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <span className="shrink-0 font-semibold text-foreground text-xs">
             {t("Resource usage")}
           </span>
@@ -410,7 +417,7 @@ function ResourcesPanel(props: {
       {host !== null ? (
         <div className="flex flex-col">
           {/* Top 3 arc gauges: CPU, Memory, Disk (with prominent free space) */}
-          <div className="grid grid-cols-3 gap-1 px-2.5 pt-2.5 pb-2.5">
+          <div className="grid grid-cols-3 gap-0.5 px-1.5 py-1">
             <SharedTooltipTrigger
               render={
                 <div className="min-w-0">
@@ -446,7 +453,7 @@ function ResourcesPanel(props: {
                     percent={host.memoryPercent}
                     label={t("Memory")}
                     tone={host.memoryTone}
-                    primaryCaption={`${formatBytes(host.memoryUsedBytes)} / ${formatBytes(host.memoryTotalBytes)}`}
+                    primaryCaption={formatBytePair(host.memoryUsedBytes, host.memoryTotalBytes)}
                     secondaryCaption={t("{available} available", {
                       available: formatBytes(host.memoryAvailableBytes),
                     })}
@@ -489,8 +496,8 @@ function ResourcesPanel(props: {
                     secondaryCaption={
                       disk !== null
                         ? hasMultipleDisks
-                          ? `${formatBytes(disk.primary.usedBytes)} / ${formatBytes(disk.primary.totalBytes)} · ${t("{count} disks", { count: disk.disks.length })}`
-                          : `${formatBytes(disk.primary.usedBytes)} / ${formatBytes(disk.primary.totalBytes)}`
+                          ? `${formatBytePair(disk.primary.usedBytes, disk.primary.totalBytes)} · ${t("{count} disks", { count: disk.disks.length })}`
+                          : formatBytePair(disk.primary.usedBytes, disk.primary.totalBytes)
                         : undefined
                     }
                     {...(hasMultipleDisks
@@ -509,7 +516,7 @@ function ResourcesPanel(props: {
 
           {/* Expandable multi-disk breakdown */}
           {hasMultipleDisks && disksExpanded ? (
-            <div className="flex flex-col gap-2 border-t border-border/50 bg-muted/15 px-3 py-2">
+            <div className="flex flex-col gap-1.5 border-t border-border/50 bg-muted/15 px-2.5 py-1.5">
               {disk.disks.map((entry) => (
                 <DiskVolumeRow key={entry.mount} disk={entry} />
               ))}
@@ -518,34 +525,38 @@ function ResourcesPanel(props: {
 
           {/* Middle 4-column system telemetry strip: Download, Upload, Load 1/5/15, Uptime */}
           {host.hasSystemStats ? (
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)] gap-x-3 border-t border-border/50 px-3 py-2">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="inline-flex items-center gap-0.5 text-3xs text-muted-foreground">
+            <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.45fr)_minmax(0,0.85fr)] gap-x-1 border-t border-border/50 px-2 py-1">
+              <div className="flex min-w-0 flex-col">
+                <span className="inline-flex items-center gap-0.5 text-3xs leading-tight text-muted-foreground">
                   <ArrowDownIcon className="size-2.5 shrink-0" aria-hidden />
                   <span className="truncate">{t("Download")}</span>
                 </span>
-                <span className="truncate text-xs font-medium text-foreground tabular-nums">
+                <span className="truncate text-3xs font-medium leading-tight text-foreground tabular-nums">
                   {formatRate(host.networkRxBytesPerSecond)}
                 </span>
               </div>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="inline-flex items-center gap-0.5 text-3xs text-muted-foreground">
+              <div className="flex min-w-0 flex-col">
+                <span className="inline-flex items-center gap-0.5 text-3xs leading-tight text-muted-foreground">
                   <ArrowUpIcon className="size-2.5 shrink-0" aria-hidden />
                   <span className="truncate">{t("Upload")}</span>
                 </span>
-                <span className="truncate text-xs font-medium text-foreground tabular-nums">
+                <span className="truncate text-3xs font-medium leading-tight text-foreground tabular-nums">
                   {formatRate(host.networkTxBytesPerSecond)}
                 </span>
               </div>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-3xs text-muted-foreground">{t("Load 1/5/15")}</span>
-                <span className="truncate text-xs font-medium text-foreground tabular-nums">
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-3xs leading-tight text-muted-foreground">
+                  {t("Load 1/5/15")}
+                </span>
+                <span className="truncate text-3xs font-medium leading-tight text-foreground tabular-nums">
                   {host.loadAverageText ?? "-"}
                 </span>
               </div>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-3xs text-muted-foreground">{t("Uptime")}</span>
-                <span className="truncate text-xs font-medium text-foreground tabular-nums">
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-3xs leading-tight text-muted-foreground">
+                  {t("Uptime")}
+                </span>
+                <span className="truncate text-3xs font-medium leading-tight text-foreground tabular-nums">
                   {formatUptime(host.uptime, t)}
                 </span>
               </div>
@@ -554,7 +565,7 @@ function ResourcesPanel(props: {
 
           {/* Bottom trend chart: CPU % and Memory % */}
           {host.history.length > 0 ? (
-            <div className="border-t border-border/50 px-3 py-2">
+            <div className="border-t border-border/50 px-2 py-1">
               <HostResourceTrendChart history={host.history} />
             </div>
           ) : null}
@@ -566,7 +577,7 @@ function ResourcesPanel(props: {
                 type="button"
                 aria-expanded={processesExpanded}
                 onClick={() => setProcessesExpanded((open) => !open)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-start text-2xs text-muted-foreground transition-colors outline-none hover:bg-muted/35 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1 text-start text-3xs text-muted-foreground transition-colors outline-none hover:bg-muted/35 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <span className="inline-flex min-w-0 items-center gap-1 font-medium">
                   {processesExpanded ? (
@@ -589,7 +600,7 @@ function ResourcesPanel(props: {
                 </span>
               </button>
               {processesExpanded ? (
-                <div className="flex flex-col gap-1 border-t border-border/40 bg-muted/15 px-3 py-2">
+                <div className="flex flex-col gap-1 border-t border-border/40 bg-muted/15 px-2.5 py-1.5">
                   {processes.rows.map((row) => (
                     <ResourceRowView key={row.id} row={row} />
                   ))}
@@ -599,19 +610,19 @@ function ResourcesPanel(props: {
           ) : null}
         </div>
       ) : processes !== null ? (
-        <div className="flex flex-col gap-1.5 px-3 py-2.5">
+        <div className="flex flex-col gap-1 px-2.5 py-2">
           {processes.rows.map((row) => (
             <ResourceRowView key={row.id} row={row} />
           ))}
         </div>
       ) : (
-        <div className="flex min-h-28 items-center justify-center px-3 py-6 text-center text-2xs text-muted-foreground">
+        <div className="flex min-h-20 items-center justify-center px-2.5 py-4 text-center text-2xs text-muted-foreground">
           {t("Loading resource usage…")}
         </div>
       )}
 
       {/* Bottom footer link matching FooterUsageLimits */}
-      <div className="border-t border-border/50 p-1">
+      <div className="border-t border-border/50 p-0.5">
         <PopoverClose
           onClick={() =>
             void navigate({
@@ -622,7 +633,7 @@ function ResourcesPanel(props: {
           render={
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1 text-2xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-0.5 text-3xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             />
           }
         >
