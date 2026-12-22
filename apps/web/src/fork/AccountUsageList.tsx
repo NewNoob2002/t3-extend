@@ -28,7 +28,6 @@ import {
 } from "@t3tools/shared/usageLimits";
 import {
   antigravityQuotaGroupLabel,
-  formatDuration,
   formatReadAgo,
   formatResetsIn,
   usageWindowLabel,
@@ -176,7 +175,7 @@ function AccountCell({
   const timeLeft = row.paceMeaningful ? paceRemainingPercent(window, now) : null;
   const pacePercent = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const pace = row.paceMeaningful ? paceOf(window, now) : null;
-  const forecast = row.paceMeaningful ? forecastWindowUsage(window, now) : null;
+  const forecast = forecastWindowUsage(window, now, account.limits.checkedAt);
   const forecastText = useUsageForecastText(forecast, now);
   const resetsIn = formatResetsIn(window, now, m);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
@@ -247,16 +246,21 @@ function AccountCell({
           {resetsIn ? (
             <span className="truncate text-3xs text-muted-foreground tabular-nums">{resetsIn}</span>
           ) : null}
-          {forecast?.willRunOutEarly && forecast.waitUntilResetMs !== null ? (
+          {forecastText.dailyBudget ? (
             <span
               className={cn(
-                "truncate text-3xs font-medium tabular-nums",
-                forecast.severity === "danger"
-                  ? "text-destructive-foreground"
-                  : "text-warning-foreground",
+                "truncate text-3xs tabular-nums",
+                forecast?.willRunOutEarly
+                  ? cn(
+                      "font-medium",
+                      forecast.severity === "danger"
+                        ? "text-destructive-foreground"
+                        : "text-warning-foreground",
+                    )
+                  : "text-muted-foreground",
               )}
             >
-              {forecastText.badge} · {formatDuration(forecast.waitUntilResetMs, m)}
+              {forecastText.dailyBudget}
             </span>
           ) : null}
         </div>
@@ -265,6 +269,10 @@ function AccountCell({
   }
 
   const resetOrIdle = resetsIn ?? (window.usedPercent === 0 ? gt`Not used yet` : null);
+  const metaText =
+    resetOrIdle && forecastText.dailyBudget && !forecast?.willRunOutEarly
+      ? `${resetOrIdle} · ${forecastText.dailyBudget}`
+      : (resetOrIdle ?? forecastText.dailyBudget);
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <div className="flex min-w-0 items-center gap-2">
@@ -294,14 +302,14 @@ function AccountCell({
             {displayed}%
           </span>
         </PopoverTrigger>
-        {alignResetColumn || resetOrIdle || pace ? (
+        {alignResetColumn || metaText || pace ? (
           <span
             className={cn(
               "flex shrink-0 items-center justify-end gap-1.5 text-2xs text-muted-foreground tabular-nums",
-              alignResetColumn && "w-36",
+              alignResetColumn && "w-44",
             )}
           >
-            {resetOrIdle ? <span className="truncate">{resetOrIdle}</span> : null}
+            {metaText ? <span className="truncate">{metaText}</span> : null}
             {pace ? <PaceIcon pace={pace} /> : null}
           </span>
         ) : null}
@@ -589,42 +597,77 @@ function AccountUsageRowItem({
         <ProbeFailureNote account={account} />
       </div>
       <div className={cn("flex flex-col gap-2", dimmed && "opacity-75", row.unread && "hidden")}>
-        {groups.map((group) => (
-          <FamilyGroup
-            key={group.family ?? ""}
-            family={group.family}
-            muted={accountUsageFamilySpent(row, columns, group)}
-          >
-            <div
-              className={
-                style === "ring" ? "grid grid-cols-2 gap-1.5" : "flex min-w-0 flex-col gap-1"
-              }
+        {groups.map((group) => {
+          const ringWarnings =
+            style === "ring"
+              ? group.windows
+                  .map(({ index, name: windowName }) => {
+                    const member = row.cells[index];
+                    if (!member) return null;
+                    const forecast = forecastWindowUsage(
+                      member.window,
+                      now,
+                      account.limits.checkedAt,
+                    );
+                    if (!forecast?.willRunOutEarly) return null;
+                    return {
+                      key: index,
+                      forecast,
+                      prefix: group.windows.length > 1 ? windowName : null,
+                    };
+                  })
+                  .filter((item): item is NonNullable<typeof item> => item !== null)
+              : [];
+          return (
+            <FamilyGroup
+              key={group.family ?? ""}
+              family={group.family}
+              muted={accountUsageFamilySpent(row, columns, group)}
             >
-              {group.windows.map(({ index, name: windowName }) => {
-                const member = row.cells[index];
-                if (!member) return null;
-                const props = {
-                  row,
-                  member,
-                  reset: windows[index]?.resets.find(
-                    (entry) => entry.member.account.key === account.key,
-                  ),
-                  label: columns[index]?.label ?? windowName,
-                  name: windowName,
-                  color: accent,
-                  now,
-                  style,
-                  alignResetColumn: hasAnyResetMeta,
-                };
-                return account.redeem ? (
-                  <RedeemableCell key={index} redeemAt={account.redeem} {...props} />
-                ) : (
-                  <AccountCell key={index} redeem={null} {...props} />
-                );
-              })}
-            </div>
-          </FamilyGroup>
-        ))}
+              <div
+                className={
+                  style === "ring" ? "grid grid-cols-2 gap-1.5" : "flex min-w-0 flex-col gap-1"
+                }
+              >
+                {group.windows.map(({ index, name: windowName }) => {
+                  const member = row.cells[index];
+                  if (!member) return null;
+                  const props = {
+                    row,
+                    member,
+                    reset: windows[index]?.resets.find(
+                      (entry) => entry.member.account.key === account.key,
+                    ),
+                    label: columns[index]?.label ?? windowName,
+                    name: windowName,
+                    color: accent,
+                    now,
+                    style,
+                    alignResetColumn: hasAnyResetMeta,
+                  };
+                  return account.redeem ? (
+                    <RedeemableCell key={index} redeemAt={account.redeem} {...props} />
+                  ) : (
+                    <AccountCell key={index} redeem={null} {...props} />
+                  );
+                })}
+              </div>
+              {ringWarnings.length > 0 ? (
+                <div className="flex flex-col gap-1 pt-0.5">
+                  {ringWarnings.map((item) => (
+                    <EarlyExhaustionCallout
+                      key={item.key}
+                      forecast={item.forecast}
+                      now={now}
+                      compact
+                      prefix={item.prefix}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </FamilyGroup>
+          );
+        })}
       </div>
     </li>
   );

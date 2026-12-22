@@ -221,7 +221,7 @@ function SegmentPopover({
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceMeaningful === false ? null : paceRemainingPercent(window, now); // fork:
-  const forecast = paceMeaningful === false ? null : forecastWindowUsage(window, now); // fork:
+  const forecast = forecastWindowUsage(window, now, account.limits.checkedAt); // fork:
   const forecastText = useUsageForecastText(forecast, now); // fork:
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
@@ -475,7 +475,7 @@ function SingleAccountWindowMeter({
     resetsAt && resetDuration
       ? `${resetsAt} · ${resetDuration}`
       : (resetsIn ?? (window.usedPercent === 0 ? gt`Not used yet` : ""));
-  const forecast = forecastWindowUsage(window, now);
+  const forecast = forecastWindowUsage(window, now, account.limits.checkedAt);
   const forecastText = useUsageForecastText(forecast, now);
 
   if (style === "ring") {
@@ -599,13 +599,17 @@ function SingleAccountWindowMeter({
 
       <span className="flex items-center justify-end gap-1.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
         {compactResetText ? <span>{compactResetText}</span> : null}
-        {forecast?.willRunOutEarly && forecastText.dailyBudget ? (
+        {forecastText.dailyBudget ? (
           <span
             className={cn(
-              "font-medium",
-              forecast.severity === "danger"
-                ? "text-destructive-foreground"
-                : "text-warning-foreground",
+              forecast?.willRunOutEarly
+                ? cn(
+                    "font-medium",
+                    forecast.severity === "danger"
+                      ? "text-destructive-foreground"
+                      : "text-warning-foreground",
+                  )
+                : "text-muted-foreground",
             )}
           >
             {forecastText.dailyBudget}

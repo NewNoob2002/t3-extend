@@ -38,10 +38,13 @@ export interface WindowUsageForecast {
 /**
  * Projects quota depletion time, wait-until-reset gap, and daily budget from a window's elapsed
  * consumption. Suppresses early-window extrapolation noise unless consumption spikes sharply.
+ * When `checkedAt` is provided, rejects readings taken before the active window started while
+ * still allowing older in-window snapshots (using `now` as a conservative elapsed lower bound).
  */
 export function forecastWindowUsage(
   window: ServerProviderUsageWindow,
   now: number,
+  checkedAt?: string | number | null,
 ): WindowUsageForecast | null {
   if (!window.resetsAt || window.windowDurationMins === undefined) return null;
   const resetsAtMs = Date.parse(window.resetsAt);
@@ -50,6 +53,14 @@ export function forecastWindowUsage(
 
   const remainingMs = resetsAtMs - now;
   if (remainingMs <= 0 || remainingMs > durationMs) return null;
+
+  if (checkedAt !== undefined && checkedAt !== null) {
+    const checkedAtMs = typeof checkedAt === "number" ? checkedAt : Date.parse(checkedAt);
+    const windowStartMs = resetsAtMs - durationMs;
+    if (Number.isFinite(checkedAtMs) && checkedAtMs < windowStartMs - MINUTE_MS) {
+      return null;
+    }
+  }
 
   const used = Math.max(0, Math.min(100, window.usedPercent));
   const remaining = 100 - used;

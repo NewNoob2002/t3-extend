@@ -216,6 +216,7 @@ function MiniQuotaRing({
 
 function WindowRingTile({
   window,
+  checkedAt,
   color,
   stale,
   showUsed,
@@ -224,6 +225,7 @@ function WindowRingTile({
   onToggleMode,
 }: {
   readonly window: ServerProviderUsageWindow;
+  readonly checkedAt?: string | undefined;
   readonly color: string;
   readonly stale: boolean;
   readonly showUsed: boolean;
@@ -257,7 +259,7 @@ function WindowRingTile({
     hasFutureReset && window.resetsAt
       ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
       : null;
-  const forecast = !stale && !reset ? forecastWindowUsage(window, now) : null;
+  const forecast = !reset ? forecastWindowUsage(window, now, checkedAt) : null;
   const forecastText = useUsageForecastText(forecast, now);
 
   return (
@@ -363,16 +365,16 @@ function WindowRingTile({
             {resetCaption}
           </span>
         ) : null}
-        {forecast?.willRunOutEarly && forecast.waitUntilResetMs !== null ? (
+        {forecastText.dailyBudget ? (
           <span
             className={cn(
-              "truncate text-3xs font-medium leading-tight tabular-nums",
-              FOOTER_TONE_CLASS[forecast.severity],
+              "truncate text-3xs leading-tight tabular-nums",
+              forecast?.willRunOutEarly
+                ? cn("font-medium", FOOTER_TONE_CLASS[forecast.severity])
+                : "text-muted-foreground",
             )}
           >
-            {featured && forecastText.summary
-              ? `${forecastText.badge} · ${forecastText.summary}`
-              : `${forecastText.badge} · ${formatDuration(forecast.waitUntilResetMs, m)}`}
+            {forecastText.dailyBudget}
           </span>
         ) : null}
       </div>
@@ -382,6 +384,7 @@ function WindowRingTile({
 
 function WindowBarRow({
   window,
+  checkedAt,
   color,
   stale,
   showUsed,
@@ -389,6 +392,7 @@ function WindowBarRow({
   onToggleMode,
 }: {
   readonly window: ServerProviderUsageWindow;
+  readonly checkedAt?: string | undefined;
   readonly color: string;
   readonly stale: boolean;
   readonly showUsed: boolean;
@@ -422,7 +426,7 @@ function WindowBarRow({
       ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
       : null;
   const fill = barFillColor(color, tone);
-  const forecast = !stale && !reset ? forecastWindowUsage(window, now) : null;
+  const forecast = !reset ? forecastWindowUsage(window, now, checkedAt) : null;
   const forecastText = useUsageForecastText(forecast, now);
 
   return (
@@ -523,6 +527,11 @@ function WindowBarRow({
           />
         ) : null}
       </div>
+      {forecastText.dailyBudget && !forecast?.willRunOutEarly ? (
+        <span className="text-3xs text-muted-foreground tabular-nums">
+          {forecastText.dailyBudget}
+        </span>
+      ) : null}
       {forecast?.willRunOutEarly ? (
         <EarlyExhaustionCallout
           forecast={forecast}
@@ -538,6 +547,7 @@ function WindowBarRow({
 
 function WindowMeters({
   windows,
+  checkedAt,
   color,
   stale,
   showUsed,
@@ -547,6 +557,7 @@ function WindowMeters({
   onToggleMode,
 }: {
   readonly windows: readonly ServerProviderUsageWindow[];
+  readonly checkedAt?: string | undefined;
   readonly color: string;
   readonly stale: boolean;
   readonly showUsed: boolean;
@@ -555,6 +566,7 @@ function WindowMeters({
   readonly compact?: boolean;
   readonly onToggleMode: () => void;
 }) {
+  const m = useMessages();
   if (style === "bar") {
     return (
       <div className="flex flex-col gap-1.5">
@@ -562,6 +574,7 @@ function WindowMeters({
           <WindowBarRow
             key={window.id}
             window={window}
+            checkedAt={checkedAt}
             color={color}
             stale={stale}
             showUsed={showUsed}
@@ -572,20 +585,48 @@ function WindowMeters({
       </div>
     );
   }
+  const ringWarnings = windows
+    .map((window) => {
+      const reset = windowHasReset(window, now);
+      const forecast = !reset ? forecastWindowUsage(window, now, checkedAt) : null;
+      if (!forecast?.willRunOutEarly) return null;
+      const prefix =
+        windows.length > 1
+          ? usageWindowLabel(window.label, m).replace(/\s*(?:\(shared\)|（共用）)/gu, "")
+          : null;
+      return { id: window.id, forecast, prefix };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
   return (
-    <div className={cn("grid gap-1.5", windows.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
-      {windows.map((window) => (
-        <WindowRingTile
-          key={window.id}
-          window={window}
-          color={color}
-          stale={stale}
-          showUsed={showUsed}
-          now={now}
-          featured={!compact && windows.length === 1}
-          onToggleMode={onToggleMode}
-        />
-      ))}
+    <div className="flex flex-col gap-1.5">
+      <div className={cn("grid gap-1.5", windows.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+        {windows.map((window) => (
+          <WindowRingTile
+            key={window.id}
+            window={window}
+            checkedAt={checkedAt}
+            color={color}
+            stale={stale}
+            showUsed={showUsed}
+            now={now}
+            featured={!compact && windows.length === 1}
+            onToggleMode={onToggleMode}
+          />
+        ))}
+      </div>
+      {ringWarnings.length > 0 ? (
+        <div className="flex flex-col gap-1 pt-0.5">
+          {ringWarnings.map((item) => (
+            <EarlyExhaustionCallout
+              key={item.id}
+              forecast={item.forecast}
+              now={now}
+              compact
+              prefix={item.prefix}
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -892,6 +933,7 @@ function OtherSavedAccountRow({
           {account.windows.length > 0 ? (
             <WindowMeters
               windows={account.windows}
+              checkedAt={account.checkedAt}
               color={color}
               stale={account.stale}
               showUsed={showUsed}
@@ -1014,6 +1056,7 @@ function ReadyDetailFlyout({
 
           <WindowMeters
             windows={entry.windows}
+            checkedAt={entry.checkedAt}
             color={color}
             stale={entry.stale}
             showUsed={showUsed}

@@ -108,4 +108,23 @@ describe("forecastWindowUsage", () => {
     expect(forecastWindowUsage(makeWindow({ resetsAt: undefined }), NOW)).toBeNull();
     expect(forecastWindowUsage(makeWindow({ windowDurationMins: undefined }), NOW)).toBeNull();
   });
+
+  it("keeps forecasting for older readings inside the same window and rejects prior-cycle readings", () => {
+    // 5h window, 2h 31m left (started 2h 29m ago), reading taken 45m ago is still inside this cycle
+    const sessionWin = makeWindow({
+      id: "gemini-5h",
+      kind: "session",
+      label: "Gemini · 5-hour",
+      usedPercent: 96,
+      windowDurationMins: 300,
+      resetsAt: isoAt(NOW + 151 * 60_000),
+    });
+    const inWindow = forecastWindowUsage(sessionWin, NOW, isoAt(NOW - 45 * 60_000));
+    expect(inWindow?.willRunOutEarly).toBe(true);
+    expect(inWindow?.severity).toBe("danger");
+    expect(Math.round((inWindow?.waitUntilResetMs ?? 0) / 60_000)).toBe(145);
+
+    // Reading taken 4 hours ago predates the 5h window's start (2h 29m ago) -> rejected
+    expect(forecastWindowUsage(sessionWin, NOW, isoAt(NOW - 4 * HOUR))).toBeNull();
+  });
 });

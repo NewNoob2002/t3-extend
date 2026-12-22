@@ -71,12 +71,14 @@ export function EarlyExhaustionCallout({
   now,
   compact = false,
   showDailyBudget = false,
+  prefix,
   className,
 }: {
   readonly forecast: WindowUsageForecast | null;
   readonly now: number;
   readonly compact?: boolean;
   readonly showDailyBudget?: boolean;
+  readonly prefix?: string | null | undefined;
   readonly className?: string;
 }) {
   const { badge, summary, dailyBudget } = useUsageForecastText(forecast, now);
@@ -96,6 +98,7 @@ export function EarlyExhaustionCallout({
         {badge}
       </span>
       <span className={danger ? "text-destructive-foreground/90" : "text-warning-foreground/90"}>
+        {prefix ? `${prefix} · ` : ""}
         {summary}
         {showDailyBudget && dailyBudget ? ` · ${dailyBudget}` : ""}
       </span>
