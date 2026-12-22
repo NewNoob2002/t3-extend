@@ -48,7 +48,11 @@ import {
   ensureForkBoardTables,
   slugifyBotId,
 } from "./schema.ts";
-import { buildSuggestionFingerprint, normalizeSuggestionTitleKey } from "./forkBoardIntakeLogic.ts";
+import {
+  buildSuggestionFingerprint,
+  isSuggestionDuplicateOfSuggestion,
+  isSuggestionDuplicateOfTask,
+} from "./forkBoardIntakeLogic.ts";
 
 interface BotRow {
   readonly id: string;
@@ -132,6 +136,7 @@ export interface CreateBoardSuggestionInput {
   readonly description?: string | undefined;
   readonly projectKey?: string | null | undefined;
   readonly projectLabel?: string | null | undefined;
+  readonly projectAliasKeys?: ReadonlyArray<string> | undefined;
   readonly priority?: ForkBoardPriority | undefined;
   readonly rawInput?: string | undefined;
   readonly confirmedScope?: string | undefined;
@@ -316,6 +321,10 @@ export class ForkBoardService extends Context.Service<
     readonly createSuggestion: (
       input: CreateBoardSuggestionInput,
     ) => Effect.Effect<ForkBoardSuggestion | null, ForkBoardError>;
+    readonly listThreadSuggestions: (
+      sourceEnvironmentId: EnvironmentId,
+      sourceThreadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<ForkBoardSuggestion>, ForkBoardError>;
     readonly acceptSuggestion: (
       suggestionId: string,
       actorBotId?: string,
@@ -489,6 +498,20 @@ export const layer = Layer.effect(
       },
     );
 
+    const readThreadSuggestions = Effect.fn("ForkBoardService.readThreadSuggestions")(function* (
+      sourceEnvironmentId: EnvironmentId,
+      sourceThreadId: ThreadId,
+    ) {
+      const rows = yield* sql<SuggestionRow>`
+        SELECT * FROM fork_board_suggestions
+        WHERE source_environment_id = ${sourceEnvironmentId}
+          AND source_thread_id = ${sourceThreadId}
+        ORDER BY updated_at DESC
+        LIMIT 50
+      `.pipe(Effect.mapError((error) => storageError("read thread suggestions", error)));
+      return rows.map(mapSuggestionRow);
+    });
+
     const readIntakeSettings = Effect.fn("ForkBoardService.readIntakeSettings")(function* () {
       const rows = yield* sql<IntakeSettingsRow>`
         SELECT * FROM fork_board_intake_settings WHERE id = 'default' LIMIT 1
@@ -648,7 +671,56 @@ export const layer = Layer.effect(
       `.pipe(Effect.mapError((error) => storageError("create task", error)));
 
       yield* recordEvent(id, "task.created", { code, stage, title: input.title }, actorBotId);
-      return yield* readTaskById(id);
+      const created = yield* readTaskById(id);
+
+      // Settle matching pending suggestions from the same thread when a task card is created directly.
+      const createdSourceThreadId = created.sourceThreadId ?? null;
+      const createdSourceEnvironmentId = created.sourceEnvironmentId ?? null;
+      if (createdSourceThreadId !== null) {
+        const pendingRows = yield* (
+          createdSourceEnvironmentId !== null
+            ? sql<SuggestionRow>`
+                SELECT * FROM fork_board_suggestions
+                WHERE status = 'pending'
+                  AND source_environment_id = ${createdSourceEnvironmentId}
+                  AND source_thread_id = ${createdSourceThreadId}
+              `
+            : sql<SuggestionRow>`
+                SELECT * FROM fork_board_suggestions
+                WHERE status = 'pending'
+                  AND source_thread_id = ${createdSourceThreadId}
+              `
+        ).pipe(Effect.mapError((error) => storageError("read thread pending suggestions", error)));
+
+        for (const row of pendingRows) {
+          const pending = mapSuggestionRow(row);
+          if (
+            isSuggestionDuplicateOfTask(
+              {
+                title: pending.title,
+                description: pending.description,
+                confirmedScope: pending.confirmedScope,
+                rawInput: pending.rawInput,
+                projectKey: pending.projectKey,
+                projectLabel: pending.projectLabel,
+                sourceEnvironmentId: pending.sourceEnvironmentId,
+                sourceThreadId: pending.sourceThreadId,
+              },
+              created,
+            )
+          ) {
+            yield* sql`
+              UPDATE fork_board_suggestions
+              SET status = 'accepted', updated_at = ${now}
+              WHERE id = ${pending.id}
+            `.pipe(
+              Effect.mapError((error) => storageError("settle matching pending suggestion", error)),
+            );
+          }
+        }
+      }
+
+      return created;
     });
 
     const linkThreadSql = Effect.fn("ForkBoardService.linkThreadSql")(function* (
@@ -729,19 +801,30 @@ export const layer = Layer.effect(
           );
         },
       ),
+      listThreadSuggestions: Effect.fn("ForkBoardService.listThreadSuggestions")(
+        function* (sourceEnvironmentId, sourceThreadId) {
+          return yield* readThreadSuggestions(sourceEnvironmentId, sourceThreadId);
+        },
+      ),
       createSuggestion: Effect.fn("ForkBoardService.createSuggestion")(function* (input) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
             const title = input.title.trim();
             if (!title) return null;
             const currentSnapshot = yield* SubscriptionRef.get(snapshotRef);
-            const titleKey = normalizeSuggestionTitleKey(title);
+            const candidate = {
+              title,
+              description: input.description,
+              confirmedScope: input.confirmedScope,
+              rawInput: input.rawInput,
+              projectKey: input.projectKey,
+              projectLabel: input.projectLabel,
+              projectAliasKeys: input.projectAliasKeys,
+              sourceEnvironmentId: input.sourceEnvironmentId,
+              sourceThreadId: input.sourceThreadId,
+            };
             if (
-              titleKey &&
-              currentSnapshot.tasks.some(
-                (task) =>
-                  task.stage !== "archived" && normalizeSuggestionTitleKey(task.title) === titleKey,
-              )
+              currentSnapshot.tasks.some((task) => isSuggestionDuplicateOfTask(candidate, task))
             ) {
               return null;
             }
@@ -759,6 +842,18 @@ export const layer = Layer.effect(
                   Effect.mapError((error) => storageError("check suggestion fingerprint", error)),
                 );
                 if (existing.length > 0) return null;
+
+                const priorThreadSuggestions = yield* readThreadSuggestions(
+                  input.sourceEnvironmentId,
+                  input.sourceThreadId,
+                );
+                if (
+                  priorThreadSuggestions.some((suggestion) =>
+                    isSuggestionDuplicateOfSuggestion(candidate, suggestion),
+                  )
+                ) {
+                  return null;
+                }
 
                 const now = yield* nowIso();
                 const id = `suggestion:${yield* randomUuidV4}`;

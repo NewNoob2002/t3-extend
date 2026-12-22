@@ -134,6 +134,9 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
   yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_suggestions_status
     ON fork_board_suggestions (status, created_at DESC)`;
 
+  yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_suggestions_source_thread
+    ON fork_board_suggestions (source_environment_id, source_thread_id, updated_at DESC)`;
+
   yield* sql`CREATE TABLE IF NOT EXISTS fork_board_intake_settings (
     id TEXT PRIMARY KEY,
     auto_extract_enabled INTEGER NOT NULL DEFAULT 1,

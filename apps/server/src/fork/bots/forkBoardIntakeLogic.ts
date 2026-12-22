@@ -96,12 +96,256 @@ export function buildQuickCapturePrompt(
   ].join("\n");
 }
 
+export interface ForkBoardExistingItemContext {
+  readonly kind: "task" | "suggestion";
+  readonly code?: string | undefined;
+  readonly title: string;
+  readonly status?: string | undefined;
+  readonly sameThread?: boolean | undefined;
+}
+
+interface ForkBoardDuplicateCandidate {
+  readonly title: string;
+  readonly description?: string | undefined;
+  readonly confirmedScope?: string | undefined;
+  readonly rawInput?: string | undefined;
+  readonly projectKey?: string | null | undefined;
+  readonly projectLabel?: string | null | undefined;
+  readonly projectAliasKeys?: ReadonlyArray<string> | undefined;
+  readonly sourceEnvironmentId?: EnvironmentId | null | undefined;
+  readonly sourceThreadId?: ThreadId | null | undefined;
+}
+
+interface ForkBoardDuplicateTaskTarget {
+  readonly code: string;
+  readonly title: string;
+  readonly stage: string;
+  readonly projectKey: string | null;
+  readonly projectLabel: string | null;
+  readonly sourceEnvironmentId?: EnvironmentId | null | undefined;
+  readonly sourceThreadId?: ThreadId | null | undefined;
+}
+
+interface ForkBoardDuplicateSuggestionTarget {
+  readonly title: string;
+  readonly projectKey: string | null;
+  readonly projectLabel: string | null;
+  readonly sourceEnvironmentId: EnvironmentId;
+  readonly sourceThreadId: ThreadId;
+}
+
+const CJK_SPLIT_STOP_CHARS = /[的了和与及或为在对把将给并]+/gu;
+const ALREADY_TRACKED_CARD_PATTERN =
+  /(?:已有看板卡|已列入|已创建|已建(?:好|立)?[^\n。；;]{0,12}(?:卡|待办)|看板待办|原卡|already\s+(?:tracked|created|listed|on\s+the\s+board)|existing\s+(?:card|task|todo))/iu;
+
+function normalizeProjectLabel(label: string | null | undefined): string | null {
+  const trimmed = label?.trim().toLowerCase() ?? "";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function collectProjectKeys(
+  projectKey: string | null | undefined,
+  aliasKeys?: ReadonlyArray<string> | undefined,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const primary = projectKey?.trim();
+  if (primary) keys.add(primary);
+  for (const alias of aliasKeys ?? []) {
+    const trimmed = alias.trim();
+    if (trimmed) keys.add(trimmed);
+  }
+  return keys;
+}
+
+type ProjectScopeRelation = "same" | "different" | "unknown";
+
+function compareProjectScope(
+  left: {
+    readonly projectKey?: string | null | undefined;
+    readonly projectLabel?: string | null | undefined;
+    readonly projectAliasKeys?: ReadonlyArray<string> | undefined;
+  },
+  right: {
+    readonly projectKey?: string | null | undefined;
+    readonly projectLabel?: string | null | undefined;
+    readonly projectAliasKeys?: ReadonlyArray<string> | undefined;
+  },
+): ProjectScopeRelation {
+  const leftKeys = collectProjectKeys(left.projectKey, left.projectAliasKeys);
+  const rightKeys = collectProjectKeys(right.projectKey, right.projectAliasKeys);
+  for (const key of leftKeys) {
+    if (rightKeys.has(key)) return "same";
+  }
+
+  const leftLabel = normalizeProjectLabel(left.projectLabel);
+  const rightLabel = normalizeProjectLabel(right.projectLabel);
+  if (leftLabel !== null && rightLabel !== null) {
+    return leftLabel === rightLabel ? "same" : "different";
+  }
+
+  if (leftKeys.size > 0 && rightKeys.size > 0) {
+    return "different";
+  }
+
+  return "unknown";
+}
+
+function extractTitleTokens(title: string): ReadonlySet<string> {
+  const tokens = new Set<string>();
+  const lower = title.toLowerCase();
+
+  for (const match of lower.matchAll(/[a-z0-9]+/gu)) {
+    const token = match[0];
+    if (token.length >= 2) {
+      tokens.add(token);
+    }
+  }
+
+  for (const match of lower.matchAll(/\p{Script=Han}+/gu)) {
+    const segments = match[0].split(CJK_SPLIT_STOP_CHARS).filter(Boolean);
+    for (const segment of segments) {
+      if (segment.length === 1) {
+        tokens.add(segment);
+        continue;
+      }
+      for (let index = 0; index < segment.length - 1; index += 1) {
+        tokens.add(segment.slice(index, index + 2));
+      }
+    }
+  }
+
+  return tokens;
+}
+
+function computeTitleSimilarity(
+  leftTitle: string,
+  rightTitle: string,
+): { readonly shared: number; readonly overlap: number; readonly jaccard: number } {
+  const left = extractTitleTokens(leftTitle);
+  const right = extractTitleTokens(rightTitle);
+  const minSize = Math.min(left.size, right.size);
+  if (minSize === 0) {
+    return { shared: 0, overlap: 0, jaccard: 0 };
+  }
+  let shared = 0;
+  for (const token of left) {
+    if (right.has(token)) shared += 1;
+  }
+  const unionSize = left.size + right.size - shared;
+  return {
+    shared,
+    overlap: shared / minSize,
+    jaccard: unionSize > 0 ? shared / unionSize : 0,
+  };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+function mentionsTaskCode(text: string, code: string): boolean {
+  const trimmedCode = code.trim();
+  if (!trimmedCode) return false;
+  const pattern = new RegExp(`(?<![A-Za-z0-9-])${escapeRegExp(trimmedCode)}(?![A-Za-z0-9-])`, "iu");
+  return pattern.test(text);
+}
+
+function isSameSourceThread(
+  leftEnvId: EnvironmentId | null | undefined,
+  leftThreadId: ThreadId | null | undefined,
+  rightEnvId: EnvironmentId | null | undefined,
+  rightThreadId: ThreadId | null | undefined,
+): boolean {
+  if (!leftThreadId || !rightThreadId || leftThreadId !== rightThreadId) return false;
+  if (leftEnvId && rightEnvId && leftEnvId !== rightEnvId) return false;
+  return true;
+}
+
+export function isSuggestionDuplicateOfTask(
+  candidate: ForkBoardDuplicateCandidate,
+  task: ForkBoardDuplicateTaskTarget,
+): boolean {
+  if (task.stage === "archived") return false;
+
+  const projectRelation = compareProjectScope(candidate, task);
+  if (projectRelation === "different") return false;
+
+  const candidateKey = normalizeSuggestionTitleKey(candidate.title);
+  const taskKey = normalizeSuggestionTitleKey(task.title);
+  if (candidateKey && taskKey && candidateKey === taskKey) {
+    return true;
+  }
+
+  const sameThread = isSameSourceThread(
+    candidate.sourceEnvironmentId,
+    candidate.sourceThreadId,
+    task.sourceEnvironmentId,
+    task.sourceThreadId,
+  );
+  const similarity = computeTitleSimilarity(candidate.title, task.title);
+
+  if (sameThread || projectRelation === "same") {
+    const contextText = [
+      candidate.title,
+      candidate.description ?? "",
+      candidate.confirmedScope ?? "",
+      candidate.rawInput ?? "",
+    ].join("\n");
+    if (
+      mentionsTaskCode(contextText, task.code) &&
+      (ALREADY_TRACKED_CARD_PATTERN.test(contextText) ||
+        (similarity.shared >= 3 && similarity.overlap >= 0.5))
+    ) {
+      return true;
+    }
+  }
+
+  if (sameThread) {
+    return similarity.shared >= 3 && (similarity.overlap >= 0.75 || similarity.jaccard >= 0.6);
+  }
+
+  if (projectRelation === "same") {
+    return similarity.shared >= 4 && (similarity.overlap >= 0.85 || similarity.jaccard >= 0.7);
+  }
+
+  return false;
+}
+
+export function isSuggestionDuplicateOfSuggestion(
+  candidate: ForkBoardDuplicateCandidate,
+  existing: ForkBoardDuplicateSuggestionTarget,
+): boolean {
+  const projectRelation = compareProjectScope(candidate, existing);
+  if (projectRelation === "different") return false;
+
+  const candidateKey = normalizeSuggestionTitleKey(candidate.title);
+  const existingKey = normalizeSuggestionTitleKey(existing.title);
+  if (candidateKey && existingKey && candidateKey === existingKey) {
+    return true;
+  }
+
+  if (
+    !isSameSourceThread(
+      candidate.sourceEnvironmentId,
+      candidate.sourceThreadId,
+      existing.sourceEnvironmentId,
+      existing.sourceThreadId,
+    )
+  ) {
+    return false;
+  }
+
+  const similarity = computeTitleSimilarity(candidate.title, existing.title);
+  return similarity.shared >= 3 && (similarity.overlap >= 0.75 || similarity.jaccard >= 0.6);
+}
+
 export function buildThreadExtractPrompt(input: {
   readonly mode: ForkBoardExtractFromThreadMode;
   readonly threadTitle: string;
   readonly projectLabel: string | null;
   readonly transcript: string;
   readonly maxItems: number;
+  readonly existingItems?: ReadonlyArray<ForkBoardExistingItemContext> | undefined;
 }): string {
   const baseHeader = [
     `Thread title: ${input.threadTitle}`,
@@ -116,11 +360,14 @@ export function buildThreadExtractPrompt(input: {
   const modeRules =
     input.mode === "todos"
       ? [
-          "Goal: Extract ONLY genuine UNIMPLEMENTED follow-up tasks, deferred ideas, or remaining TODOs mentioned in this conversation.",
+          "Goal: Extract ONLY genuine, UNTRACKED future follow-up tasks or deferred ideas mentioned in this conversation.",
           "Rules:",
           `- Return at most ${input.maxItems} items.`,
-          '- If everything discussed was already completed and there are no real future follow-up items, return {"items":[]}.',
-          "- Never create a task for work that was already finished in this conversation.",
+          '- If everything discussed was already completed or is already tracked on the board, return {"items":[]}.',
+          "- Never create an item for work that was already finished in this conversation.",
+          "- Never create an item for work that ALREADY has a Kanban/board task card or was already created via board tools (e.g. a reply confirming a card like TE-1 was created), even if the feature itself is not implemented yet.",
+          "- Never duplicate or rephrase anything listed under Already Tracked below (including existing board tasks and prior pending/accepted/dismissed suggestions).",
+          "- Never turn in-progress validation, background checks, or immediate wrap-up steps of the current run (e.g. waiting for tests/checks to finish) into a backlog todo.",
           "- Preserve important context from the chat in description/confirmedScope/constraints so the card is self-contained when opened later.",
         ].join("\n")
       : [
@@ -131,7 +378,26 @@ export function buildThreadExtractPrompt(input: {
           "- Include clear description, confirmedScope, constraints (if any), and 1-3 checkable acceptance criteria for each subtask.",
         ].join("\n");
 
-  return `${baseHeader}\n\n${modeRules}\n\nConversation excerpt:\n${input.transcript}`;
+  const existingBlock =
+    input.mode === "todos" && input.existingItems && input.existingItems.length > 0
+      ? [
+          "Already Tracked (DO NOT duplicate or rephrase any of these):",
+          ...input.existingItems.slice(0, 40).map((item) => {
+            const tags = [
+              item.kind === "task" && item.code ? `task ${item.code}` : item.kind,
+              item.status,
+              item.sameThread ? "this thread" : undefined,
+            ]
+              .filter(Boolean)
+              .join(" | ");
+            return `- [${tags}] ${item.title}`;
+          }),
+        ].join("\n")
+      : "";
+
+  return [baseHeader, modeRules, existingBlock, `Conversation excerpt:\n${input.transcript}`]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function extractJsonObject(raw: string): Record<string, unknown> | null {

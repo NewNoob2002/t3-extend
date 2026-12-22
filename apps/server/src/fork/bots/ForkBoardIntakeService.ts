@@ -3,12 +3,15 @@ import {
   FORK_BOT_PROJECT_ID_PREFIX,
   ForkBoardError,
   isListedThreadLineage,
+  type EnvironmentId,
   type ForkBoardExtractFromThreadInput,
   type ForkBoardExtractFromThreadResult,
   type ForkBoardKnownProjectOption,
   type ForkBoardQuickCaptureInput,
   type ForkBoardTask,
   type OrchestrationV2ConversationMessage,
+  type Project,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
@@ -35,8 +38,11 @@ import {
   buildThreadExtractPrompt,
   deriveImmediateCaptureTitle,
   hasFollowUpTodoSignal,
+  isSuggestionDuplicateOfTask,
+  normalizeSuggestionTitleKey,
   parseExtractedCandidatesJson,
   parseQuickCaptureJson,
+  type ForkBoardExistingItemContext,
 } from "./forkBoardIntakeLogic.ts";
 
 const AUTO_SCAN_MAX_CHARS = 2_600;
@@ -218,6 +224,101 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const collectProjectAliasKeys = (
+    projectId: ProjectId,
+    project: Option.Option<Project>,
+  ): ReadonlyArray<string> => {
+    const keys = new Set<string>([projectId]);
+    if (Option.isSome(project)) {
+      const identity = project.value.repositoryIdentity;
+      if (identity?.canonicalKey) {
+        keys.add(identity.canonicalKey);
+      }
+      if (identity?.origin?.canonicalKey) {
+        keys.add(identity.origin.canonicalKey);
+      }
+    }
+    return [...keys];
+  };
+
+  const loadThreadDedupeContext = Effect.fn("ForkBoardIntakeService.loadThreadDedupeContext")(
+    function* (input: {
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId;
+      readonly project: Option.Option<Project>;
+      readonly includeThreadSuggestions: boolean;
+    }) {
+      const projectLabel = Option.isSome(input.project) ? input.project.value.title : null;
+      const projectAliasKeys = collectProjectAliasKeys(input.projectId, input.project);
+      const aliasSet = new Set(projectAliasKeys);
+      const normalizedProjectLabel = projectLabel?.trim().toLowerCase() ?? null;
+
+      const [snapshot, threadSuggestions] = yield* Effect.all([
+        board.snapshot,
+        input.includeThreadSuggestions
+          ? board.listThreadSuggestions(input.environmentId, input.threadId)
+          : Effect.succeed([]),
+      ]);
+
+      const sameThreadTasks: Array<ForkBoardTask> = [];
+      const sameProjectTasks: Array<ForkBoardTask> = [];
+      for (const task of snapshot.tasks) {
+        if (task.stage === "archived") continue;
+        const sameThread =
+          task.sourceThreadId === input.threadId ||
+          task.links.some((link) => link.threadId === input.threadId);
+        if (sameThread) {
+          sameThreadTasks.push(task);
+          continue;
+        }
+        const sameProjectByKey = task.projectKey !== null && aliasSet.has(task.projectKey);
+        const sameProjectByLabel =
+          normalizedProjectLabel !== null &&
+          task.projectLabel !== null &&
+          task.projectLabel.trim().toLowerCase() === normalizedProjectLabel;
+        if (sameProjectByKey || sameProjectByLabel) {
+          sameProjectTasks.push(task);
+        }
+      }
+
+      const existingItems: Array<ForkBoardExistingItemContext> = [];
+      const seenKeys = new Set<string>();
+      const pushTask = (task: ForkBoardTask, sameThread: boolean) => {
+        const key = normalizeSuggestionTitleKey(task.title);
+        if (key) seenKeys.add(key);
+        existingItems.push({
+          kind: "task",
+          code: task.code,
+          title: task.title,
+          status: task.stage,
+          sameThread,
+        });
+      };
+
+      for (const task of sameThreadTasks) pushTask(task, true);
+      for (const task of sameProjectTasks) pushTask(task, false);
+      for (const suggestion of threadSuggestions) {
+        const key = normalizeSuggestionTitleKey(suggestion.title);
+        if (key && seenKeys.has(key)) continue;
+        if (key) seenKeys.add(key);
+        existingItems.push({
+          kind: "suggestion",
+          title: suggestion.title,
+          status: suggestion.status,
+          sameThread: true,
+        });
+      }
+
+      return {
+        projectLabel,
+        projectAliasKeys,
+        existingItems,
+        activeTasks: snapshot.tasks.filter((task) => task.stage !== "archived"),
+      };
+    },
+  );
+
   const evaluateThreadAutoExtract = Effect.fn("ForkBoardIntakeService.evaluateThreadAutoExtract")(
     function* (threadId: ThreadId) {
       const intakeSettings = yield* board.getIntakeSettings;
@@ -250,16 +351,23 @@ const make = Effect.gen(function* () {
 
       const projectOption = yield* projects.getById(shell.projectId).pipe(Effect.option);
       const project = Option.flatten(projectOption);
-      const projectLabel = Option.isSome(project) ? project.value.title : null;
       const environmentId = yield* serverEnvironment.getEnvironmentId;
+      const dedupeContext = yield* loadThreadDedupeContext({
+        environmentId,
+        threadId,
+        projectId: shell.projectId,
+        project,
+        includeThreadSuggestions: true,
+      });
 
       // Gate 2: invoke lightweight helper model on the short turn excerpt only.
       const prompt = buildThreadExtractPrompt({
         mode: "todos",
         threadTitle: shell.title,
-        projectLabel,
+        projectLabel: dedupeContext.projectLabel,
         transcript,
         maxItems: AUTO_SCAN_MAX_ITEMS,
+        existingItems: dedupeContext.existingItems,
       });
       const rawResponse = yield* runHelperPrompt(prompt, "t3-board-auto-extract-");
       const candidates = parseExtractedCandidatesJson(
@@ -272,7 +380,8 @@ const make = Effect.gen(function* () {
           title: candidate.title,
           description: candidate.description,
           projectKey: shell.projectId,
-          projectLabel,
+          projectLabel: dedupeContext.projectLabel,
+          projectAliasKeys: dedupeContext.projectAliasKeys,
           priority: candidate.priority,
           rawInput: candidate.rawInput,
           confirmedScope: candidate.confirmedScope,
@@ -380,19 +489,52 @@ const make = Effect.gen(function* () {
     }
 
     const maxItems = input.mode === "split" ? MANUAL_SPLIT_MAX_ITEMS : MANUAL_TODOS_MAX_ITEMS;
+    const dedupeContext =
+      input.mode === "todos"
+        ? yield* loadThreadDedupeContext({
+            environmentId,
+            threadId: input.threadId,
+            projectId: shell.projectId,
+            project,
+            includeThreadSuggestions: false,
+          })
+        : null;
     const prompt = buildThreadExtractPrompt({
       mode: input.mode,
       threadTitle: shell.title,
       projectLabel,
       transcript,
       maxItems,
+      existingItems: dedupeContext?.existingItems,
     });
     const rawResponse = yield* runHelperPrompt(prompt, `t3-board-${input.mode}-`);
-    const items = parseExtractedCandidatesJson(
+    const parsedItems = parseExtractedCandidatesJson(
       rawResponse,
       maxItems,
       `ex-${input.threadId.slice(-6)}`,
     );
+    const items =
+      dedupeContext === null
+        ? parsedItems
+        : parsedItems.filter(
+            (candidate) =>
+              !dedupeContext.activeTasks.some((task) =>
+                isSuggestionDuplicateOfTask(
+                  {
+                    title: candidate.title,
+                    description: candidate.description,
+                    confirmedScope: candidate.confirmedScope,
+                    rawInput: candidate.rawInput,
+                    projectKey: shell.projectId,
+                    projectLabel,
+                    projectAliasKeys: dedupeContext.projectAliasKeys,
+                    sourceEnvironmentId: environmentId,
+                    sourceThreadId: input.threadId,
+                  },
+                  task,
+                ),
+              ),
+          );
 
     return {
       sourceEnvironmentId: environmentId,
