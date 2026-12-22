@@ -1,8 +1,4 @@
-// fork: Master Bot coordinator view — isolated chat workspace with clean New Topic, recent topic switcher, board jump, and profile rules dialog.
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+// fork: Master Bot coordinator view — collapsible topic sidebar, zero-side-effect draft new topic, quick archive/delete, schedules, and settings.
 import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -10,103 +6,80 @@ import {
   CalendarClockIcon,
   LayoutDashboardIcon,
   Minimize2Icon,
+  PanelLeftCloseIcon,
+  PanelLeftIcon,
   PlusIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import ChatView from "../../components/ChatView";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { Button } from "../../components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../../components/ui/empty";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../../components/ui/select";
+import { Input } from "../../components/ui/input";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { SidebarInset } from "../../components/ui/sidebar";
-import { toastManager } from "../../components/ui/toast";
 import { isElectron } from "../../env";
 import { useT } from "../../hooks/useT";
-import { useQuietThreadShells } from "../../state/entities";
-import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  forkBoardCommands,
-  refreshForkBotState,
-  useBoardEnvironments,
-  useBoardNeedsYouCount,
-  useBoardUiStore,
-  useBotAttentionStatus,
-  useBotScheduledTasks,
-  useCanOperateBoard,
-  useForkBotState,
-  useMasterBoardEnvironmentId,
-} from "../board/boardStore";
+import { useBoardNeedsYouCount, useBoardUiStore, useBotScheduledTasks } from "../board/boardStore";
+import { BotDraftPane } from "./BotDraftPane";
 import { BotSettingsDialog } from "./BotSettingsDialog";
+import { BotTopicHeaderMenu } from "./BotTopicHeaderMenu";
+import { BotTopicList } from "./BotTopicList";
 import { ForkBotSchedulesDialog } from "./ForkBotSchedulesDialog";
+import { useBotTopics } from "./useBotTopics";
 
 export function BotPage() {
   const t = useT();
   const navigate = useNavigate();
   const router = useRouter();
-  const masterEnvironmentId = useMasterBoardEnvironmentId();
-  const environments = useBoardEnvironments();
-  const canOperate = useCanOperateBoard();
   const needsYouCount = useBoardNeedsYouCount();
-  const { state: botState } = useForkBotState(masterEnvironmentId);
-  const botAttention = useBotAttentionStatus();
-  const { enabledCount: enabledSchedulesCount } = useBotScheduledTasks(
-    masterEnvironmentId,
-    botState?.bot.projectId ?? null,
-  );
-  const setMasterEnvironmentId = useBoardUiStore((state) => state.setMasterEnvironmentId);
-  const selectedTopicId = useBoardUiStore((state) => state.botSelectedTopicId);
-  const setSelectedTopicId = useBoardUiStore((state) => state.setBotSelectedTopicId);
+  const botSidebarOpen = useBoardUiStore((state) => state.botSidebarOpen);
+  const setBotSidebarOpen = useBoardUiStore((state) => state.setBotSidebarOpen);
   const setBotDockOpen = useBoardUiStore((state) => state.setBotDockOpen);
-  const allThreads = useQuietThreadShells();
 
-  const newTopic = useAtomCommand(forkBoardCommands.newBotTopic, { reportFailure: false });
-  const [startingTopic, setStartingTopic] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [headerRename, setHeaderRename] = useState<{
+    readonly threadId: ThreadId;
+    readonly originalTitle: string;
+    readonly value: string;
+  } | null>(null);
+  const renameCancelledRef = useRef(false);
 
-  const bot = botState?.bot ?? null;
-  const recentThreadIds = botState?.recentThreadIds ?? [];
-  const activeThreadId =
-    selectedTopicId !== null && recentThreadIds.includes(selectedTopicId)
-      ? selectedTopicId
-      : (bot?.activeThreadId ?? recentThreadIds[0] ?? null);
+  const topics = useBotTopics({ loadArchived: botSidebarOpen || mobileDrawerOpen });
+  const { enabledCount: enabledSchedulesCount } = useBotScheduledTasks(
+    topics.masterEnvironmentId,
+    topics.bot?.projectId ?? null,
+  );
 
-  const masterEnv =
-    masterEnvironmentId === null
-      ? null
-      : (environments.find((env) => env.environmentId === masterEnvironmentId) ?? null);
-  const onlineCount = environments.filter((env) => env.connected).length;
+  const onlineCount = topics.environments.filter((env) => env.connected).length;
+  const activeTopic = topics.activeTopic;
+  const activeTopicTitle = activeTopic ? activeTopic.title.trim() || t("Untitled topic") : null;
+  const isRenamingHeader =
+    headerRename !== null && activeTopic !== null && headerRename.threadId === activeTopic.threadId;
 
-  const titleByThreadId = new Map<ThreadId, string>();
-  if (masterEnvironmentId !== null) {
-    for (const thread of allThreads) {
-      if (thread.environmentId === masterEnvironmentId) {
-        titleByThreadId.set(thread.id, thread.title);
-      }
+  const startHeaderRename = () => {
+    if (!topics.canOperate || activeTopic === null) return;
+    renameCancelledRef.current = false;
+    setHeaderRename({
+      threadId: activeTopic.threadId,
+      originalTitle: activeTopic.title,
+      value: activeTopic.title,
+    });
+  };
+
+  const commitHeaderRename = () => {
+    if (headerRename === null || renameCancelledRef.current) {
+      renameCancelledRef.current = false;
+      setHeaderRename(null);
+      return;
     }
-  }
-  const recentTopicOptions = recentThreadIds.map((threadId) => ({
-    threadId,
-    title: titleByThreadId.get(threadId) ?? threadId,
-    needsAttention: botAttention.attentionThreadIds.has(threadId),
-  }));
-  const botDisplayName = !bot?.name || bot.name === "主 Bot" ? t("Bot") : bot.name;
+    const target = headerRename;
+    setHeaderRename(null);
+    void topics.renameTopic(target.threadId, target.value, target.originalTitle);
+  };
 
   const handleMinimizeToFloating = () => {
     setBotDockOpen(true);
@@ -117,109 +90,168 @@ export function BotPage() {
     void navigate({ to: "/board" });
   };
 
-  const handleNewTopic = async () => {
-    if (masterEnvironmentId === null || !canOperate || startingTopic) return;
-    setStartingTopic(true);
-    const result = await newTopic({
-      environmentId: masterEnvironmentId,
-      input: {},
-    });
-    setStartingTopic(false);
-    if (result._tag === "Success") {
-      setSelectedTopicId(result.value.bot.activeThreadId);
-      refreshForkBotState(masterEnvironmentId);
-      toastManager.add({ type: "success", title: t("Started a new topic") });
-      return;
-    }
-    if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title: failure instanceof Error ? failure.message : String(failure),
-      });
-    }
-  };
-
-  const activeTopicTitle =
-    recentTopicOptions.find((topic) => topic.threadId === activeThreadId)?.title ??
-    t("Recent topics");
-
   return (
-    <SidebarInset className="flex h-svh min-h-0 flex-col overflow-hidden md:h-dvh">
+    <SidebarInset
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented && mobileDrawerOpen) {
+          event.preventDefault();
+          setMobileDrawerOpen(false);
+        }
+      }}
+      className="flex h-svh min-h-0 flex-col overflow-hidden md:h-dvh"
+    >
       <WorkspacePageHeader
         electron={isElectron}
         className="justify-between border-b border-border/60"
       >
-        <div className="flex min-w-0 items-center gap-2.5 [-webkit-app-region:no-drag]">
-          <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 [-webkit-app-region:no-drag]">
+          <span className="hidden shrink-0 md:inline-flex">
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  aria-label={botSidebarOpen ? t("Hide topics sidebar") : t("Show topics sidebar")}
+                  aria-pressed={botSidebarOpen}
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => setBotSidebarOpen(!botSidebarOpen)}
+                />
+              }
+              label={botSidebarOpen ? t("Hide topics sidebar") : t("Show topics sidebar")}
+            >
+              {botSidebarOpen ? (
+                <PanelLeftCloseIcon className="size-4" />
+              ) : (
+                <PanelLeftIcon className="size-4" />
+              )}
+            </SharedTooltipTrigger>
+          </span>
+
+          <span className="inline-flex shrink-0 md:hidden">
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  aria-label={t("Topic history")}
+                  aria-pressed={mobileDrawerOpen}
+                  size="icon-sm"
+                  variant="ghost"
+                  className="relative"
+                  onClick={() => setMobileDrawerOpen((open) => !open)}
+                />
+              }
+              label={t("Topic history")}
+            >
+              <PanelLeftIcon className="size-4" />
+              {topics.hiddenAttentionCount > 0 ? (
+                <span
+                  aria-hidden
+                  className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning"
+                />
+              ) : null}
+            </SharedTooltipTrigger>
+          </span>
+
+          <div className="flex shrink-0 items-center gap-2">
             <BotIcon className="size-4 text-muted-foreground" />
             <h1 className="truncate text-sm font-medium tracking-tight text-foreground">
-              {botDisplayName}
+              {topics.botDisplayName}
             </h1>
           </div>
 
-          <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+          <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground lg:inline-flex">
             <span
               className={
-                masterEnv?.connected
+                topics.masterEnv?.connected
                   ? "size-1.5 rounded-full bg-success"
                   : "size-1.5 rounded-full bg-muted-foreground/50"
               }
             />
-            {masterEnv !== null ? (
+            {topics.masterEnv !== null ? (
               <span>
-                {masterEnv.shortLabel} · {t("{count} hosts online", { count: onlineCount })}
+                {topics.masterEnv.shortLabel} · {t("{count} hosts online", { count: onlineCount })}
               </span>
             ) : (
               <span>{t("Host offline")}</span>
             )}
           </span>
 
-          {recentTopicOptions.length > 1 && activeThreadId !== null ? (
-            <div className="hidden max-w-52 md:block">
-              <Select
-                value={activeThreadId}
-                onValueChange={(value) => {
-                  if (value) setSelectedTopicId(value as ThreadId);
+          <span aria-hidden className="shrink-0 text-xs text-muted-foreground/45">
+            /
+          </span>
+
+          {isRenamingHeader && headerRename !== null ? (
+            <div className="min-w-0 max-w-64 flex-1">
+              <Input
+                size="compact"
+                autoFocus
+                aria-label={t("Rename topic")}
+                value={headerRename.value}
+                onChange={(event) =>
+                  setHeaderRename({ ...headerRename, value: event.target.value })
+                }
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    renameCancelledRef.current = true;
+                    setHeaderRename(null);
+                    return;
+                  }
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    commitHeaderRename();
+                  }
                 }}
-              >
-                <SelectTrigger size="compact" variant="ghost">
-                  <SelectValue>{activeTopicTitle}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {recentTopicOptions.map((topic) => (
-                    <SelectItem key={topic.threadId} value={topic.threadId}>
-                      <span className="flex items-center gap-1.5">
-                        {topic.needsAttention ? (
-                          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-                        ) : null}
-                        <span className="truncate">{topic.title}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+                onBlur={commitHeaderRename}
+              />
             </div>
-          ) : null}
+          ) : activeTopicTitle !== null ? (
+            <SharedTooltipTrigger
+              render={
+                <span
+                  onDoubleClick={startHeaderRename}
+                  className="min-w-0 max-w-64 truncate text-xs text-muted-foreground"
+                />
+              }
+              label={activeTopicTitle}
+            >
+              {activeTopicTitle}
+            </SharedTooltipTrigger>
+          ) : (
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{t("New topic")}</span>
+          )}
         </div>
 
         {/* Icon-first controls */}
         <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
-          {canOperate ? (
+          {topics.canOperate ? (
             <SharedTooltipTrigger
               render={
                 <Button
                   aria-label={t("New topic")}
                   size="icon-sm"
                   variant="ghost"
-                  disabled={startingTopic || masterEnvironmentId === null}
-                  onClick={() => void handleNewTopic()}
+                  disabled={topics.sendingDraft || topics.masterEnvironmentId === null}
+                  onClick={() => {
+                    topics.startNewDraft();
+                    setMobileDrawerOpen(false);
+                  }}
                 />
               }
               label={t("New topic")}
             >
               <PlusIcon className="size-4" />
             </SharedTooltipTrigger>
+          ) : null}
+
+          {topics.canOperate && activeTopic !== null ? (
+            <BotTopicHeaderMenu
+              topic={activeTopic}
+              size="icon-sm"
+              disabled={topics.busyThreadId === activeTopic.threadId}
+              onStartRename={startHeaderRename}
+              onArchive={() => void topics.archiveTopic(activeTopic)}
+              onDelete={() => void topics.deleteTopic(activeTopic)}
+            />
           ) : null}
 
           <SharedTooltipTrigger
@@ -229,7 +261,7 @@ export function BotPage() {
                 size="icon-sm"
                 variant="ghost"
                 className="relative"
-                disabled={masterEnvironmentId === null}
+                disabled={topics.masterEnvironmentId === null}
                 onClick={() => setSchedulesOpen(true)}
               />
             }
@@ -265,14 +297,14 @@ export function BotPage() {
             ) : null}
           </SharedTooltipTrigger>
 
-          {canOperate ? (
+          {topics.canOperate ? (
             <SharedTooltipTrigger
               render={
                 <Button
                   aria-label={t("Bot settings")}
                   size="icon-sm"
                   variant="ghost"
-                  disabled={bot === null}
+                  disabled={topics.bot === null}
                   onClick={() => setSettingsOpen(true)}
                 />
               }
@@ -298,58 +330,109 @@ export function BotPage() {
         </div>
       </WorkspacePageHeader>
 
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {masterEnvironmentId !== null && activeThreadId !== null ? (
-          <ChatView
-            key={`${masterEnvironmentId}:${activeThreadId}`}
-            environmentId={masterEnvironmentId}
-            threadId={activeThreadId}
-            routeKind="server"
-            reserveTitleBarControlInset={false}
-            suppressHeader
-          />
-        ) : (
-          <Empty className="flex-1">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <BotIcon />
-              </EmptyMedia>
-              <EmptyTitle>{t("Start a conversation with Bot")}</EmptyTitle>
-              <EmptyDescription>
-                {t(
-                  "Bot coordinates requirements, board cards, scheduled check-ins, and dispatches execution threads to your hosts.",
-                )}
-              </EmptyDescription>
-            </EmptyHeader>
-            {canOperate && masterEnvironmentId !== null ? (
-              <EmptyContent>
-                <Button size="sm" disabled={startingTopic} onClick={() => void handleNewTopic()}>
-                  <PlusIcon className="size-4" />
-                  {t("Start first topic")}
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        )}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {botSidebarOpen ? (
+          <div className="hidden min-h-0 md:flex">
+            <BotTopicList
+              variant="sidebar"
+              activeTopics={topics.activeTopics}
+              archivedTopics={topics.archivedTopics}
+              isLoadingArchived={topics.isLoadingArchived}
+              activeThreadId={topics.activeThreadId}
+              isDraftView={topics.isDraftView}
+              canOperate={topics.canOperate}
+              busyThreadId={topics.busyThreadId}
+              onSelectTopic={topics.selectTopic}
+              onStartNewDraft={topics.startNewDraft}
+              onRenameTopic={topics.renameTopic}
+              onArchiveTopic={topics.archiveTopic}
+              onRestoreTopic={topics.restoreTopic}
+              onDeleteTopic={topics.deleteTopic}
+            />
+          </div>
+        ) : null}
+
+        {mobileDrawerOpen ? (
+          <div
+            data-fork-bot-mobile-drawer=""
+            className="absolute inset-0 z-20 flex overflow-hidden md:hidden"
+          >
+            <BotTopicList
+              variant="drawer"
+              activeTopics={topics.activeTopics}
+              archivedTopics={topics.archivedTopics}
+              isLoadingArchived={topics.isLoadingArchived}
+              activeThreadId={topics.activeThreadId}
+              isDraftView={topics.isDraftView}
+              canOperate={topics.canOperate}
+              busyThreadId={topics.busyThreadId}
+              onSelectTopic={(threadId) => {
+                topics.selectTopic(threadId);
+                setMobileDrawerOpen(false);
+              }}
+              onStartNewDraft={() => {
+                topics.startNewDraft();
+                setMobileDrawerOpen(false);
+              }}
+              onRenameTopic={topics.renameTopic}
+              onArchiveTopic={topics.archiveTopic}
+              onRestoreTopic={async (topic) => {
+                const restored = await topics.restoreTopic(topic);
+                if (restored) {
+                  setMobileDrawerOpen(false);
+                }
+              }}
+              onDeleteTopic={topics.deleteTopic}
+              onClose={() => setMobileDrawerOpen(false)}
+            />
+            <button
+              type="button"
+              aria-label={t("Close")}
+              onClick={() => setMobileDrawerOpen(false)}
+              className="min-w-0 flex-1 bg-background/50 backdrop-blur-xs"
+            />
+          </div>
+        ) : null}
+
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {topics.masterEnvironmentId !== null &&
+          !topics.isDraftView &&
+          topics.activeThreadId !== null ? (
+            <ChatView
+              key={`${topics.masterEnvironmentId}:${topics.activeThreadId}`}
+              environmentId={topics.masterEnvironmentId}
+              threadId={topics.activeThreadId}
+              routeKind="server"
+              reserveTitleBarControlInset={false}
+              suppressHeader
+            />
+          ) : (
+            <BotDraftPane
+              botDisplayName={topics.botDisplayName}
+              botDescription={topics.bot?.description}
+              canOperate={topics.canOperate}
+              hostOffline={topics.masterEnvironmentId === null || !topics.masterEnv?.connected}
+              sending={topics.sendingDraft}
+              onSend={topics.sendDraftMessage}
+            />
+          )}
+        </div>
       </div>
 
       <BotSettingsDialog
         open={settingsOpen}
-        bot={bot}
-        masterEnvironmentId={masterEnvironmentId}
-        environments={environments}
-        onSelectMasterHost={(environmentId) => {
-          setMasterEnvironmentId(environmentId);
-          setSelectedTopicId(null);
-        }}
+        bot={topics.bot}
+        masterEnvironmentId={topics.masterEnvironmentId}
+        environments={topics.environments}
+        onSelectMasterHost={topics.selectMasterHost}
         onOpenChange={setSettingsOpen}
       />
 
       <ForkBotSchedulesDialog
         open={schedulesOpen}
-        bot={bot}
-        masterEnvironmentId={masterEnvironmentId}
-        activeThreadId={activeThreadId}
+        bot={topics.bot}
+        masterEnvironmentId={topics.masterEnvironmentId}
+        activeThreadId={topics.activeThreadId}
         onOpenChange={setSchedulesOpen}
       />
     </SidebarInset>

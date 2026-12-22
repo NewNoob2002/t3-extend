@@ -38,6 +38,35 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
 import { slugifyBotId } from "./schema.ts";
 
+const MAX_BOT_RECENT_THREADS = 50;
+const MAX_BOT_FALLBACK_TITLE_CHARS = 60;
+
+export function deriveBotTopicFallbackTitle(input: {
+  readonly explicitTitle?: string | undefined;
+  readonly initialMessage?: string | undefined;
+}): string {
+  const explicit = input.explicitTitle?.trim();
+  if (explicit && explicit.length > 0) return explicit;
+  const initial = input.initialMessage?.trim();
+  if (initial && initial.length > 0) {
+    const firstLine =
+      initial
+        .split(/\r?\n/u)
+        .map((line) => line.replace(/\s+/gu, " ").trim())
+        .find((line) => line.length > 0) ?? "";
+    if (firstLine.length > 0) {
+      const chars = Array.from(firstLine);
+      return chars.length > MAX_BOT_FALLBACK_TITLE_CHARS
+        ? `${chars
+            .slice(0, MAX_BOT_FALLBACK_TITLE_CHARS - 1)
+            .join("")
+            .trimEnd()}…`
+        : firstLine;
+    }
+  }
+  return "New topic";
+}
+
 function isTopLevelBotTopicThread(
   thread: Pick<OrchestrationV2ThreadShell, "deletedAt" | "archivedAt" | "lineage">,
 ): boolean {
@@ -316,7 +345,7 @@ export const layer = Layer.effect(
           (left, right) =>
             DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
         )
-        .slice(0, 20)
+        .slice(0, MAX_BOT_RECENT_THREADS)
         .map((thread) => thread.id);
     });
 
@@ -356,7 +385,7 @@ export const layer = Layer.effect(
       if (launchedThreadId !== undefined) {
         const recentThreadIds = listed.includes(launchedThreadId)
           ? listed
-          : [launchedThreadId, ...listed].slice(0, 20);
+          : [launchedThreadId, ...listed].slice(0, MAX_BOT_RECENT_THREADS);
         return {
           bot: {
             ...bot,
@@ -412,10 +441,9 @@ export const layer = Layer.effect(
           });
         }
 
-        const [availableProviders, settings, existingTopics] = yield* Effect.all([
+        const [availableProviders, settings] = yield* Effect.all([
           providers.getProviders,
           settingsService.getSettings.pipe(Effect.orElseSucceed(() => null)),
-          listRecentBotThreads(ready.projectId),
         ]);
         const selection =
           input?.modelSelection ??
@@ -441,8 +469,12 @@ export const layer = Layer.effect(
         });
 
         const threadId = ThreadId.make(`thread:bot:${yield* randomUuidV4}`);
-        const topicTitle = input?.title?.trim() || `${ready.name} #${existingTopics.length + 1}`;
+        const explicitTitle = input?.title?.trim();
         const initialText = input?.initialMessage?.trim();
+        const topicTitle = deriveBotTopicFallbackTitle({
+          explicitTitle,
+          initialMessage: initialText,
+        });
 
         const launched = yield* launches
           .launch({
@@ -450,8 +482,8 @@ export const layer = Layer.effect(
             threadId,
             projectId: ready.projectId,
             title: topicTitle,
-            generateTitle: initialText !== undefined && initialText.length > 0 && !input?.title,
-            ...(input?.title ? { titleRenamed: true } : {}),
+            generateTitle: initialText !== undefined && initialText.length > 0 && !explicitTitle,
+            ...(explicitTitle ? { titleRenamed: true } : {}),
             modelSelection: selection,
             runtimeMode,
             interactionMode: "default",

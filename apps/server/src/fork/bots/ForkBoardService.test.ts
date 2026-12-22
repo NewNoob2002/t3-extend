@@ -232,6 +232,7 @@ it.effect(
         readonly projectId: string;
         readonly title: string;
         readonly runtimeMode: string;
+        readonly generateTitle: boolean | undefined;
       }> = [];
       const createdProjects: Array<{ readonly id: string; readonly workspaceRoot: string }> = [];
       const updatedProjects: Array<{
@@ -339,6 +340,7 @@ it.effect(
           readonly projectId: string;
           readonly title: string;
           readonly runtimeMode: string;
+          readonly generateTitle?: boolean;
           readonly threadId?: ThreadId;
         }) =>
           Effect.sync(() => {
@@ -346,6 +348,7 @@ it.effect(
               projectId: input.projectId,
               title: input.title,
               runtimeMode: input.runtimeMode,
+              generateTitle: input.generateTitle,
             });
             return {
               threadId: input.threadId ?? ThreadId.make("thread:bot:test"),
@@ -465,11 +468,25 @@ it.effect(
             projectId: "project:fork-bot:primary",
             title: "规划本周看板需求",
             runtimeMode: "auto-accept-edits",
+            generateTitle: false,
           },
         ]);
         expect(topicState.bot.projectId).toBe("project:fork-bot:primary");
         expect(topicState.bot.activeThreadId).not.toBeNull();
         expect(topicState.recentThreadIds[0]).toBe(topicState.bot.activeThreadId);
+
+        // Sending from draft mode seeds the title from the first line and enables AI title generation.
+        const draftLaunch = yield* botService.newTopic({
+          initialMessage: "帮我看看本周看板里有哪些卡住的任务\n顺便总结一下",
+        });
+        expect(launchedInputs.at(-1)).toEqual({
+          projectId: "project:fork-bot:primary",
+          title: "帮我看看本周看板里有哪些卡住的任务",
+          runtimeMode: "auto-accept-edits",
+          generateTitle: true,
+        });
+        expect(draftLaunch.bot.activeThreadId).not.toBe(topicState.bot.activeThreadId);
+        expect(ForkBotService.deriveBotTopicFallbackTitle({})).toBe("New topic");
       }).pipe(Effect.provide(botLayer));
     }),
 );
