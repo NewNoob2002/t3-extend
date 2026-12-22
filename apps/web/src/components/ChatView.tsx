@@ -1,6 +1,5 @@
 import { openNewThreadAsPicked } from "../fork/chatTabsNewThread"; // fork: chat tabs
 import { ForkBoardDraftCardBanner } from "../fork/board/ForkBoardDraftCardBanner"; // fork: board draft card link
-import { useForkBoardThreadSuggestionBannerItem } from "../fork/board/useForkBoardThreadSuggestionBannerItem"; // fork: board thread todo suggestions
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -3250,11 +3249,8 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  const boardSuggestionBannerItem = useForkBoardThreadSuggestionBannerItem(activeThreadShell); // fork: board thread todo suggestions
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
-    const boardSuggestionItems = // fork: board thread todo suggestions
-      boardSuggestionBannerItem === null ? [] : [boardSuggestionBannerItem]; // fork: board thread todo suggestions
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
       draftDefaultModelSelection ??
@@ -3335,7 +3331,6 @@ export default function ChatView(props: ChatViewProps) {
         ...heldSendItems,
         ...systemComposerBannerItems,
         ...handoffItems,
-        ...boardSuggestionItems, // fork: board thread todo suggestions
       ];
     }
     return [
@@ -3349,7 +3344,6 @@ export default function ChatView(props: ChatViewProps) {
       ...heldSendItems,
       ...systemComposerBannerItems,
       ...handoffItems,
-      ...boardSuggestionItems, // fork: board thread todo suggestions
       branchMismatchBannerItem(
         {
           mismatchKey: activeBranchMismatchKey,

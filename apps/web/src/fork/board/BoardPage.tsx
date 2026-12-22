@@ -52,7 +52,6 @@ import { BoardArchiveSheet, BoardCreateTaskDialog } from "./BoardDialogs";
 import { BoardLane } from "./BoardLane";
 import { ForkBoardIntakeSettingsDialog } from "./ForkBoardIntakeSettingsDialog";
 import { ForkBoardQuickCaptureBar } from "./ForkBoardQuickCaptureBar";
-import { ForkBoardSuggestionsBar } from "./ForkBoardSuggestionsBar";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardStore";
 
@@ -87,7 +86,6 @@ export function BoardPage() {
     environments,
     projects,
     projection,
-    suggestions,
     intakeSettings,
     canOperate,
   } = useProjectedBoard();
@@ -605,15 +603,6 @@ export function BoardPage() {
         canOperate={canOperate}
       />
 
-      <ForkBoardSuggestionsBar
-        suggestions={suggestions}
-        masterEnvironmentId={masterEnvironmentId}
-        projects={projects}
-        canOperate={canOperate}
-        onJumpToThread={handleJumpToThread}
-        onAccepted={handleSelectTaskId}
-      />
-
       {/* Main four-swimlane workspace */}
       {layout === "flat" ? (
         <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto px-4 py-3">
@@ -749,7 +738,6 @@ export function BoardPage() {
       <ForkBoardIntakeSettingsDialog
         open={intakeSettingsOpen}
         masterEnvironmentId={masterEnvironmentId}
-        environments={environments}
         intakeSettings={intakeSettings}
         onOpenChange={setIntakeSettingsOpen}
       />

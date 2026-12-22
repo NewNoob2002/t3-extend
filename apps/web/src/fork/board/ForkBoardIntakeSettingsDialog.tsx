@@ -1,5 +1,4 @@
-// fork: compact board helper settings dialog (two-gate auto-extract toggle + optional lightweight helper model).
-import type { BoardEnvironmentInfo } from "@t3tools/client-runtime/fork/board/boardProjection";
+// fork: compact board helper model settings dialog for quick-capture organizing and manual chat extract/split.
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -13,7 +12,6 @@ import type {
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Checkbox } from "../../components/ui/checkbox";
 import {
   Dialog,
   DialogFooter,
@@ -55,7 +53,6 @@ function decodeModelValue(value: string): ModelSelection | null {
 interface ForkBoardIntakeSettingsDialogProps {
   readonly open: boolean;
   readonly masterEnvironmentId: EnvironmentId | null;
-  readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly intakeSettings: ForkBoardIntakeSettings;
   readonly onOpenChange: (open: boolean) => void;
 }
@@ -63,7 +60,6 @@ interface ForkBoardIntakeSettingsDialogProps {
 export function ForkBoardIntakeSettingsDialog({
   open,
   masterEnvironmentId,
-  environments,
   intakeSettings,
   onOpenChange,
 }: ForkBoardIntakeSettingsDialogProps) {
@@ -73,7 +69,6 @@ export function ForkBoardIntakeSettingsDialog({
     reportFailure: false,
   });
 
-  const [autoExtractEnabled, setAutoExtractEnabled] = useState(intakeSettings.autoExtractEnabled);
   const [modelValue, setModelValue] = useState(
     encodeModelValue(intakeSettings.helperModelSelection),
   );
@@ -83,7 +78,6 @@ export function ForkBoardIntakeSettingsDialog({
   if (open !== lastOpen) {
     setLastOpen(open);
     if (open) {
-      setAutoExtractEnabled(intakeSettings.autoExtractEnabled);
       setModelValue(encodeModelValue(intakeSettings.helperModelSelection));
     }
   }
@@ -114,12 +108,11 @@ export function ForkBoardIntakeSettingsDialog({
     const masterResult = await updateIntakeSettings({
       environmentId: masterEnvironmentId,
       input: {
-        autoExtractEnabled,
         helperModelSelection: decodedModel,
       },
     });
+    setSaving(false);
     if (masterResult._tag !== "Success") {
-      setSaving(false);
       if (!isAtomCommandInterrupted(masterResult)) {
         const failure = squashAtomCommandFailure(masterResult);
         toastManager.add({
@@ -130,16 +123,6 @@ export function ForkBoardIntakeSettingsDialog({
       return;
     }
 
-    // Mirror the auto-extract on/off toggle to other connected hosts so the switch applies everywhere.
-    for (const env of environments) {
-      if (!env.connected || env.environmentId === masterEnvironmentId) continue;
-      await updateIntakeSettings({
-        environmentId: env.environmentId,
-        input: { autoExtractEnabled },
-      });
-    }
-
-    setSaving(false);
     toastManager.add({ type: "success", title: t("Saved") });
     onOpenChange(false);
   };
@@ -151,49 +134,27 @@ export function ForkBoardIntakeSettingsDialog({
           <DialogTitle>{t("Board smart intake")}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div className="flex flex-col gap-4">
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/60 bg-card/50 p-3">
-              <Checkbox
-                checked={autoExtractEnabled}
-                onCheckedChange={(checked) => setAutoExtractEnabled(checked === true)}
-                className="mt-0.5"
-              />
-              <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-foreground">
-                  {t("Auto-extract todos from chats")}
-                </span>
-                <span className="text-2xs leading-relaxed text-muted-foreground">
-                  {t(
-                    "Filters locally with zero tokens first, and only uses a lightweight model when a turn mentions deferred follow-up ideas.",
-                  )}
-                </span>
-              </div>
-            </label>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-muted-foreground">
-                {t("Helper model")}
-              </label>
-              <Select
-                value={modelValue}
-                onValueChange={(value) => setModelValue(value ?? AUTO_MODEL_VALUE)}
-              >
-                <SelectTrigger size="sm">
-                  <SelectValue>{selectedModelLabel}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value={AUTO_MODEL_VALUE}>{t("Auto pick fastest model")}</SelectItem>
-                  {modelOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              <p className="text-2xs text-muted-foreground/85">
-                {t("Used for quick-capture organizing and chat todo extraction.")}
-              </p>
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground">{t("Helper model")}</label>
+            <Select
+              value={modelValue}
+              onValueChange={(value) => setModelValue(value ?? AUTO_MODEL_VALUE)}
+            >
+              <SelectTrigger size="sm">
+                <SelectValue>{selectedModelLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value={AUTO_MODEL_VALUE}>{t("Auto pick fastest model")}</SelectItem>
+                {modelOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <p className="text-2xs text-muted-foreground/85">
+              {t("Used for quick-capture organizing and chat todo extraction.")}
+            </p>
           </div>
         </DialogPanel>
         <DialogFooter>

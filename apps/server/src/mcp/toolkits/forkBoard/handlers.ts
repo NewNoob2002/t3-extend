@@ -1,4 +1,4 @@
-import { FORK_BOT_PROJECT_ID_PREFIX, ForkBoardError } from "@t3tools/contracts";
+import { FORK_BOT_PROJECT_ID_PREFIX } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -140,35 +140,6 @@ const make = Effect.gen(function* () {
           ...(input.role === undefined ? {} : { role: input.role }),
         });
         return { task };
-      }),
-    ),
-    t3_board_propose_suggestion: McpToolAccess.writes((input) =>
-      Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const sourceThreadId = input.sourceThreadId ?? scope.thread?.threadId;
-        if (!sourceThreadId) {
-          return yield* new ForkBoardError({
-            reason: "invalid_input",
-            message: "sourceThreadId is required when proposing a suggestion outside a thread.",
-          });
-        }
-        const suggestion = yield* board.createSuggestion({
-          title: input.title,
-          ...(input.description === undefined ? {} : { description: input.description }),
-          ...(input.projectKey === undefined ? {} : { projectKey: input.projectKey }),
-          ...(input.projectLabel === undefined ? {} : { projectLabel: input.projectLabel }),
-          ...(input.priority === undefined ? {} : { priority: input.priority }),
-          ...(input.rawInput === undefined ? {} : { rawInput: input.rawInput }),
-          ...(input.confirmedScope === undefined ? {} : { confirmedScope: input.confirmedScope }),
-          ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
-          ...(input.acceptance === undefined ? {} : { acceptance: input.acceptance }),
-          sourceEnvironmentId: scope.environmentId,
-          sourceThreadId,
-          ...(input.sourceThreadTitle === undefined
-            ? {}
-            : { sourceThreadTitle: input.sourceThreadTitle }),
-        });
-        return { suggestion };
       }),
     ),
   } satisfies McpToolAccess.Handlers<typeof ForkBoardToolkit.tools>;

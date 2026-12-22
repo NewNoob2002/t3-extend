@@ -1,9 +1,7 @@
-// fork: quick-capture background enrichment, manual thread extract/split, and two-gate zero-waste auto-extract worker.
+// fork: quick-capture background enrichment and manual thread extract/split helpers.
 import {
   FORK_BOT_PROJECT_ID_PREFIX,
   ForkBoardError,
-  isListedThreadLineage,
-  type EnvironmentId,
   type ForkBoardExtractFromThreadInput,
   type ForkBoardExtractFromThreadResult,
   type ForkBoardKnownProjectOption,
@@ -22,14 +20,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
-import { forkParked } from "../../serverActivation.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
@@ -37,17 +32,13 @@ import {
   buildQuickCapturePrompt,
   buildThreadExtractPrompt,
   deriveImmediateCaptureTitle,
-  hasFollowUpTodoSignal,
-  isSuggestionDuplicateOfTask,
-  normalizeSuggestionTitleKey,
+  isCandidateDuplicateOfTask,
   parseExtractedCandidatesJson,
   parseQuickCaptureJson,
-  type ForkBoardExistingItemContext,
+  type ForkBoardExistingTaskContext,
 } from "./forkBoardIntakeLogic.ts";
 
-const AUTO_SCAN_MAX_CHARS = 2_600;
 const MANUAL_EXTRACT_MAX_CHARS = 10_000;
-const AUTO_SCAN_MAX_ITEMS = 3;
 const MANUAL_TODOS_MAX_ITEMS = 6;
 const MANUAL_SPLIT_MAX_ITEMS = 6;
 
@@ -85,33 +76,9 @@ function formatBoundedTranscript(
   return chunks.reverse().join("\n\n");
 }
 
-function selectLatestTurnMessages(
-  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
-  runId: string,
-): ReadonlyArray<OrchestrationV2ConversationMessage> {
-  const completed = messages.filter(
-    (message) => !message.streaming && message.text.trim().length > 0,
-  );
-  const runIndexes: Array<number> = [];
-  for (let index = 0; index < completed.length; index += 1) {
-    if (completed[index]!.runId === runId) {
-      runIndexes.push(index);
-    }
-  }
-  if (runIndexes.length === 0) {
-    return completed.slice(-2);
-  }
-  const firstRunIdx = runIndexes[0]!;
-  const startIdx =
-    firstRunIdx > 0 && completed[firstRunIdx - 1]!.role === "user" ? firstRunIdx - 1 : firstRunIdx;
-  const lastRunIdx = runIndexes[runIndexes.length - 1]!;
-  return completed.slice(startIdx, lastRunIdx + 1);
-}
-
 export class ForkBoardIntakeService extends Context.Service<
   ForkBoardIntakeService,
   {
-    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly quickCapture: (
       input: ForkBoardQuickCaptureInput,
     ) => Effect.Effect<ForkBoardTask, ForkBoardError>;
@@ -241,25 +208,17 @@ const make = Effect.gen(function* () {
     return [...keys];
   };
 
-  const loadThreadDedupeContext = Effect.fn("ForkBoardIntakeService.loadThreadDedupeContext")(
+  const loadExistingTaskContext = Effect.fn("ForkBoardIntakeService.loadExistingTaskContext")(
     function* (input: {
-      readonly environmentId: EnvironmentId;
       readonly threadId: ThreadId;
       readonly projectId: ProjectId;
       readonly project: Option.Option<Project>;
-      readonly includeThreadSuggestions: boolean;
     }) {
       const projectLabel = Option.isSome(input.project) ? input.project.value.title : null;
       const projectAliasKeys = collectProjectAliasKeys(input.projectId, input.project);
       const aliasSet = new Set(projectAliasKeys);
       const normalizedProjectLabel = projectLabel?.trim().toLowerCase() ?? null;
-
-      const [snapshot, threadSuggestions] = yield* Effect.all([
-        board.snapshot,
-        input.includeThreadSuggestions
-          ? board.listThreadSuggestions(input.environmentId, input.threadId)
-          : Effect.succeed([]),
-      ]);
+      const snapshot = yield* board.snapshot;
 
       const sameThreadTasks: Array<ForkBoardTask> = [];
       const sameProjectTasks: Array<ForkBoardTask> = [];
@@ -282,131 +241,28 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const existingItems: Array<ForkBoardExistingItemContext> = [];
-      const seenKeys = new Set<string>();
-      const pushTask = (task: ForkBoardTask, sameThread: boolean) => {
-        const key = normalizeSuggestionTitleKey(task.title);
-        if (key) seenKeys.add(key);
-        existingItems.push({
-          kind: "task",
+      const existingTasks: Array<ForkBoardExistingTaskContext> = [
+        ...sameThreadTasks.map((task) => ({
           code: task.code,
           title: task.title,
           status: task.stage,
-          sameThread,
-        });
-      };
-
-      for (const task of sameThreadTasks) pushTask(task, true);
-      for (const task of sameProjectTasks) pushTask(task, false);
-      for (const suggestion of threadSuggestions) {
-        const key = normalizeSuggestionTitleKey(suggestion.title);
-        if (key && seenKeys.has(key)) continue;
-        if (key) seenKeys.add(key);
-        existingItems.push({
-          kind: "suggestion",
-          title: suggestion.title,
-          status: suggestion.status,
           sameThread: true,
-        });
-      }
+        })),
+        ...sameProjectTasks.map((task) => ({
+          code: task.code,
+          title: task.title,
+          status: task.stage,
+          sameThread: false,
+        })),
+      ];
 
       return {
         projectLabel,
         projectAliasKeys,
-        existingItems,
+        existingTasks,
         activeTasks: snapshot.tasks.filter((task) => task.stage !== "archived"),
       };
     },
-  );
-
-  const evaluateThreadAutoExtract = Effect.fn("ForkBoardIntakeService.evaluateThreadAutoExtract")(
-    function* (threadId: ThreadId) {
-      const intakeSettings = yield* board.getIntakeSettings;
-      if (!intakeSettings.autoExtractEnabled) return;
-
-      const shell = yield* threads.getThreadShell(threadId);
-      if (shell === null) return;
-      if (shell.deletedAt !== null || shell.archivedAt !== null) return;
-      if (!isListedThreadLineage(shell.lineage)) return;
-      if (shell.projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) return;
-      if (shell.status !== "completed" || shell.activeRunId !== null) return;
-      const runId = shell.latestRunId;
-      if (!runId) return;
-
-      const alreadyScanned = yield* board.hasScannedRun(threadId, runId);
-      if (alreadyScanned) return;
-      yield* board.markRunScanned(threadId, runId);
-
-      const records = yield* threads
-        .getThreadRecords(threadId, ["messages"], {
-          messageRoles: ["user", "assistant"],
-        })
-        .pipe(Effect.option);
-      if (Option.isNone(records)) return;
-
-      const turnMessages = selectLatestTurnMessages(records.value.messages, runId);
-      const transcript = formatBoundedTranscript(turnMessages, AUTO_SCAN_MAX_CHARS);
-      // Gate 1 (0 tokens): skip ordinary runs that contain no deferral or follow-up signal.
-      if (!hasFollowUpTodoSignal(transcript)) return;
-
-      const projectOption = yield* projects.getById(shell.projectId).pipe(Effect.option);
-      const project = Option.flatten(projectOption);
-      const environmentId = yield* serverEnvironment.getEnvironmentId;
-      const dedupeContext = yield* loadThreadDedupeContext({
-        environmentId,
-        threadId,
-        projectId: shell.projectId,
-        project,
-        includeThreadSuggestions: true,
-      });
-
-      // Gate 2: invoke lightweight helper model on the short turn excerpt only.
-      const prompt = buildThreadExtractPrompt({
-        mode: "todos",
-        threadTitle: shell.title,
-        projectLabel: dedupeContext.projectLabel,
-        transcript,
-        maxItems: AUTO_SCAN_MAX_ITEMS,
-        existingItems: dedupeContext.existingItems,
-      });
-      const rawResponse = yield* runHelperPrompt(prompt, "t3-board-auto-extract-");
-      const candidates = parseExtractedCandidatesJson(
-        rawResponse,
-        AUTO_SCAN_MAX_ITEMS,
-        `sg-${runId.slice(-6)}`,
-      );
-      for (const candidate of candidates) {
-        yield* board.createSuggestion({
-          title: candidate.title,
-          description: candidate.description,
-          projectKey: shell.projectId,
-          projectLabel: dedupeContext.projectLabel,
-          projectAliasKeys: dedupeContext.projectAliasKeys,
-          priority: candidate.priority,
-          rawInput: candidate.rawInput,
-          confirmedScope: candidate.confirmedScope,
-          constraints: candidate.constraints,
-          acceptance: candidate.acceptance,
-          sourceEnvironmentId: environmentId,
-          sourceThreadId: threadId,
-          sourceThreadTitle: shell.title,
-          sourceRunId: runId,
-        });
-      }
-    },
-  );
-
-  const autoExtractWorker = yield* makeDrainableWorker((threadId: ThreadId) =>
-    evaluateThreadAutoExtract(threadId).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : Effect.logWarning("board auto-extract evaluation skipped", {
-              threadId,
-              cause: Cause.pretty(cause),
-            }),
-      ),
-    ),
   );
 
   const quickCapture: ForkBoardIntakeService["Service"]["quickCapture"] = Effect.fn(
@@ -491,12 +347,10 @@ const make = Effect.gen(function* () {
     const maxItems = input.mode === "split" ? MANUAL_SPLIT_MAX_ITEMS : MANUAL_TODOS_MAX_ITEMS;
     const dedupeContext =
       input.mode === "todos"
-        ? yield* loadThreadDedupeContext({
-            environmentId,
+        ? yield* loadExistingTaskContext({
             threadId: input.threadId,
             projectId: shell.projectId,
             project,
-            includeThreadSuggestions: false,
           })
         : null;
     const prompt = buildThreadExtractPrompt({
@@ -505,7 +359,7 @@ const make = Effect.gen(function* () {
       projectLabel,
       transcript,
       maxItems,
-      existingItems: dedupeContext?.existingItems,
+      existingTasks: dedupeContext?.existingTasks,
     });
     const rawResponse = yield* runHelperPrompt(prompt, `t3-board-${input.mode}-`);
     const parsedItems = parseExtractedCandidatesJson(
@@ -519,7 +373,7 @@ const make = Effect.gen(function* () {
         : parsedItems.filter(
             (candidate) =>
               !dedupeContext.activeTasks.some((task) =>
-                isSuggestionDuplicateOfTask(
+                isCandidateDuplicateOfTask(
                   {
                     title: candidate.title,
                     description: candidate.description,
@@ -546,21 +400,10 @@ const make = Effect.gen(function* () {
     } satisfies ForkBoardExtractFromThreadResult;
   });
 
-  const start: ForkBoardIntakeService["Service"]["start"] = Effect.fn(
-    "ForkBoardIntakeService.start",
-  )(function* () {
-    yield* forkParked(
-      Stream.runForEach(threads.streamDomainEvents, (event) =>
-        event.type === "run.updated" ? autoExtractWorker.enqueue(event.threadId) : Effect.void,
-      ),
-    );
-  });
-
   return ForkBoardIntakeService.of({
-    start,
     quickCapture,
     extractFromThread,
-    drain: enrichmentWorker.drain.pipe(Effect.andThen(autoExtractWorker.drain)),
+    drain: enrichmentWorker.drain,
   });
 });
 

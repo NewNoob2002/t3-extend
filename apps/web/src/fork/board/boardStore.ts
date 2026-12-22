@@ -1,4 +1,4 @@
-// fork: client state, RPC subscriptions, commands, multi-host suggestions, and board projection hook.
+// fork: client state, RPC subscriptions, commands, and board projection hook.
 import { useAtomValue } from "@effect/atom-react";
 import {
   boardProjectMemberKey,
@@ -23,14 +23,13 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
-  EnvironmentId,
   FORK_BOARD_WS_METHODS,
   FORK_BOT_PROJECT_ID_PREFIX,
   ORCHESTRATION_V2_WS_METHODS,
+  type EnvironmentId,
   type ForkBoardActiveStage,
   type ForkBoardIntakeSettings,
   type ForkBoardSnapshot,
-  type ForkBoardSuggestion,
   type ForkBotRecord,
   type ForkBotState,
   type ProjectId,
@@ -95,21 +94,6 @@ export const forkBoardCommands = {
   quickCapture: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:fork-board:quick-capture",
     tag: FORK_BOARD_WS_METHODS.boardQuickCapture,
-    concurrency: serial,
-  }),
-  acceptSuggestion: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:fork-board:accept-suggestion",
-    tag: FORK_BOARD_WS_METHODS.boardAcceptSuggestion,
-    concurrency: serial,
-  }),
-  dismissSuggestion: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:fork-board:dismiss-suggestion",
-    tag: FORK_BOARD_WS_METHODS.boardDismissSuggestion,
-    concurrency: serial,
-  }),
-  dismissAllSuggestions: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:fork-board:dismiss-all-suggestions",
-    tag: FORK_BOARD_WS_METHODS.boardDismissAllSuggestions,
     concurrency: serial,
   }),
   extractFromThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -185,65 +169,6 @@ const EMPTY_BOARD_SNAPSHOT_ATOM = Atom.make<AsyncResult.AsyncResult<ForkBoardSna
 const EMPTY_BOT_STATE_ATOM = Atom.make<AsyncResult.AsyncResult<ForkBotState, unknown>>(
   AsyncResult.initial(false),
 ).pipe(Atom.withLabel("fork-bot:state:empty"));
-
-export interface ScopedBoardSuggestion {
-  readonly hostEnvironmentId: EnvironmentId;
-  readonly suggestion: ForkBoardSuggestion;
-}
-
-export interface HostBoardSuggestionSnapshot {
-  readonly environmentId: EnvironmentId;
-  readonly loaded: boolean;
-  readonly pendingSuggestions: ReadonlyArray<ScopedBoardSuggestion>;
-}
-
-const allHostSuggestionSnapshotsAtomFamily = Atom.family((envIdsKey: string) =>
-  Atom.make((get): ReadonlyArray<HostBoardSuggestionSnapshot> => {
-    if (!envIdsKey) return [];
-    const envIds = envIdsKey.split(",").map((id) => EnvironmentId.make(id));
-    return envIds.map((envId) => {
-      const result = get(forkBoardSnapshotAtom({ environmentId: envId, input: {} }));
-      const snapshot = AsyncResult.value(result).pipe(Option.getOrNull);
-      const pendingSuggestions: Array<ScopedBoardSuggestion> = [];
-      for (const suggestion of snapshot?.suggestions ?? []) {
-        if (suggestion.status === "pending") {
-          pendingSuggestions.push({ hostEnvironmentId: envId, suggestion });
-        }
-      }
-      pendingSuggestions.sort((left, right) =>
-        left.suggestion.createdAt === right.suggestion.createdAt
-          ? 0
-          : left.suggestion.createdAt > right.suggestion.createdAt
-            ? -1
-            : 1,
-      );
-      return {
-        environmentId: envId,
-        loaded: snapshot !== null,
-        pendingSuggestions,
-      };
-    });
-  }).pipe(Atom.withLabel("fork-board:all-suggestion-snapshots")),
-);
-
-const allHostSuggestionsAtomFamily = Atom.family((envIdsKey: string) =>
-  Atom.make((get): ReadonlyArray<ScopedBoardSuggestion> => {
-    if (!envIdsKey) return [];
-    const hostSnapshots = get(allHostSuggestionSnapshotsAtomFamily(envIdsKey));
-    const collected: Array<ScopedBoardSuggestion> = [];
-    for (const host of hostSnapshots) {
-      collected.push(...host.pendingSuggestions);
-    }
-    collected.sort((left, right) =>
-      left.suggestion.createdAt === right.suggestion.createdAt
-        ? 0
-        : left.suggestion.createdAt > right.suggestion.createdAt
-          ? -1
-          : 1,
-    );
-    return collected;
-  }).pipe(Atom.withLabel("fork-board:all-suggestions")),
-);
 
 export type BoardLayoutMode = "flat" | "grouped";
 
@@ -433,99 +358,6 @@ function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
   return { snapshot, loading };
 }
 
-export function useConnectedBoardSuggestionSnapshots(): ReadonlyArray<HostBoardSuggestionSnapshot> {
-  const { environments } = useEnvironments();
-  const connectedKey = environments
-    .filter((env) => env.connection.phase === "connected")
-    .map((env) => env.environmentId)
-    .toSorted()
-    .join(",");
-  return useAtomValue(allHostSuggestionSnapshotsAtomFamily(connectedKey));
-}
-
-function useAllBoardSuggestions(): ReadonlyArray<ScopedBoardSuggestion> {
-  const { environments } = useEnvironments();
-  const connectedKey = environments
-    .filter((env) => env.connection.phase === "connected")
-    .map((env) => env.environmentId)
-    .toSorted()
-    .join(",");
-  return useAtomValue(allHostSuggestionsAtomFamily(connectedKey));
-}
-
-export function useThreadPendingSuggestions(
-  environmentId: EnvironmentId | null,
-  threadId: ThreadId | null,
-): ReadonlyArray<ScopedBoardSuggestion> {
-  const { snapshot } = useForkBoardSnapshot(environmentId);
-  if (environmentId === null || threadId === null) return [];
-  const items: Array<ScopedBoardSuggestion> = [];
-  for (const suggestion of snapshot?.suggestions ?? []) {
-    if (
-      suggestion.status === "pending" &&
-      suggestion.sourceEnvironmentId === environmentId &&
-      suggestion.sourceThreadId === threadId
-    ) {
-      items.push({ hostEnvironmentId: environmentId, suggestion });
-    }
-  }
-  items.sort((left, right) =>
-    left.suggestion.createdAt === right.suggestion.createdAt
-      ? 0
-      : left.suggestion.createdAt > right.suggestion.createdAt
-        ? -1
-        : 1,
-  );
-  return items;
-}
-
-export function useThreadPendingSuggestionsCount(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-): number {
-  return useThreadPendingSuggestions(environmentId, threadId).length;
-}
-
-export function useBoardProjectLookup(): ReadonlyArray<BoardProjectInfo> {
-  const masterEnvironmentId = useMasterBoardEnvironmentId();
-  const { snapshot } = useForkBoardSnapshot(masterEnvironmentId);
-  const rawProjects = useProjects();
-  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const excludedBotProjects = collectExcludedBotProjects({
-    masterEnvironmentId,
-    bots: snapshot?.bots ?? [],
-    rawProjects,
-  });
-
-  const projectsByKey = new Map<
-    string,
-    { label: string; memberKeys: Set<string>; projectIds: Set<string> }
-  >();
-  for (const project of rawProjects) {
-    if (excludedBotProjects.has(boardProjectMemberKey(project.environmentId, project.id))) {
-      continue;
-    }
-    const key = deriveLogicalProjectKeyFromSettings(project, groupingSettings);
-    const existing = projectsByKey.get(key);
-    if (existing) {
-      existing.memberKeys.add(boardProjectMemberKey(project.environmentId, project.id));
-      existing.projectIds.add(project.id);
-    } else {
-      projectsByKey.set(key, {
-        label: project.title,
-        memberKeys: new Set([boardProjectMemberKey(project.environmentId, project.id)]),
-        projectIds: new Set([project.id]),
-      });
-    }
-  }
-  return [...projectsByKey.entries()].map(([key, value]) => ({
-    projectKey: key,
-    label: value.label,
-    memberKeys: value.memberKeys,
-    projectIds: value.projectIds,
-  }));
-}
-
 /** Unfiltered, streaming-quiet Needs Review badge counter for global sidebar and BotPage. */
 export function useBoardNeedsYouCount(): number {
   const masterEnvironmentId = useMasterBoardEnvironmentId();
@@ -617,7 +449,6 @@ export interface ProjectedBoardContext {
   readonly loading: boolean;
   readonly bots: ReadonlyArray<ForkBotRecord>;
   readonly intakeSettings: ForkBoardIntakeSettings;
-  readonly suggestions: ReadonlyArray<ScopedBoardSuggestion>;
   readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly projects: ReadonlyArray<BoardProjectInfo>;
   readonly projection: BoardProjectionResult;
@@ -627,7 +458,6 @@ export interface ProjectedBoardContext {
 export function useProjectedBoard(): ProjectedBoardContext {
   const masterEnvironmentId = useMasterBoardEnvironmentId();
   const { snapshot, loading } = useForkBoardSnapshot(masterEnvironmentId);
-  const suggestions = useAllBoardSuggestions();
   const environments = useBoardEnvironments();
   const rawProjects = useProjects();
   // Quiet thread shells avoid streaming-tick re-renders while still reacting immediately to phase,
@@ -646,7 +476,6 @@ export function useProjectedBoard(): ProjectedBoardContext {
 
   const bots = snapshot?.bots ?? [];
   const intakeSettings: ForkBoardIntakeSettings = snapshot?.intakeSettings ?? {
-    autoExtractEnabled: true,
     helperModelSelection: null,
   };
   const excludedBotProjects = collectExcludedBotProjects({
@@ -707,7 +536,6 @@ export function useProjectedBoard(): ProjectedBoardContext {
     loading,
     bots,
     intakeSettings,
-    suggestions,
     environments,
     projects,
     projection,

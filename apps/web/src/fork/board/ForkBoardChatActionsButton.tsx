@@ -20,11 +20,7 @@ import { useT } from "../../hooks/useT";
 import { useQuietThreadShell } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ForkBoardExtractDialog } from "./ForkBoardExtractDialog";
-import {
-  forkBoardCommands,
-  useCanOperateBoard,
-  useThreadPendingSuggestionsCount,
-} from "./boardStore";
+import { forkBoardCommands, useCanOperateBoard } from "./boardStore";
 
 interface ForkBoardChatActionsButtonProps {
   readonly threadRef: ScopedThreadRef;
@@ -35,10 +31,6 @@ export function ForkBoardChatActionsButton({ threadRef }: ForkBoardChatActionsBu
   const navigate = useNavigate();
   const thread = useQuietThreadShell(threadRef);
   const canOperate = useCanOperateBoard();
-  const pendingSuggestionsCount = useThreadPendingSuggestionsCount(
-    threadRef.environmentId,
-    threadRef.threadId,
-  );
   const extractFromThread = useAtomCommand(forkBoardCommands.extractFromThread, {
     reportFailure: false,
   });
@@ -96,9 +88,6 @@ export function ForkBoardChatActionsButton({ threadRef }: ForkBoardChatActionsBu
           label={t("Board actions")}
         >
           <LayoutDashboardIcon className="size-3.5 text-muted-foreground" />
-          {pendingSuggestionsCount > 0 ? (
-            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />
-          ) : null}
         </SharedTooltipTrigger>
 
         <MenuPopup align="end">
@@ -113,9 +102,7 @@ export function ForkBoardChatActionsButton({ threadRef }: ForkBoardChatActionsBu
           <MenuSeparator />
           <MenuItem onClick={() => void navigate({ to: "/board" })}>
             <LayoutDashboardIcon className="size-3.5" />
-            {pendingSuggestionsCount > 0
-              ? t("Open Project Board ({count} suggestions)", { count: pendingSuggestionsCount })
-              : t("Open Project Board")}
+            {t("Open Project Board")}
           </MenuItem>
         </MenuPopup>
       </Menu>

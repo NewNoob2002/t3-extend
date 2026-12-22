@@ -8,7 +8,6 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -37,11 +36,7 @@ import { TextGeneration } from "../../textGeneration/TextGeneration.ts";
 import * as ForkBoardIntakeService from "./ForkBoardIntakeService.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
 import * as ForkBotService from "./ForkBotService.ts";
-import {
-  buildThreadExtractPrompt,
-  hasFollowUpTodoSignal,
-  isSuggestionDuplicateOfTask,
-} from "./forkBoardIntakeLogic.ts";
+import { buildThreadExtractPrompt, isCandidateDuplicateOfTask } from "./forkBoardIntakeLogic.ts";
 import { deriveProjectCodePrefix } from "./schema.ts";
 
 const makeBoardLayer = () =>
@@ -645,112 +640,126 @@ it.effect(
     }),
 );
 
-it("gates auto-extract locally with zero tokens on ordinary coding turns and matches genuine follow-ups", () => {
-  expect(hasFollowUpTodoSignal("Fixed the button padding and ran unit tests, all 12 pass.")).toBe(
-    false,
-  );
-  expect(hasFollowUpTodoSignal("已修复深色模式下的边框颜色，测试全部通过。")).toBe(false);
-  expect(hasFollowUpTodoSignal("这个导出功能我们先放到下个版本再做，先记一下。")).toBe(true);
-  expect(hasFollowUpTodoSignal("Good catch, let's defer pagination to a follow-up task.")).toBe(
-    true,
-  );
+it("deduplicates already-tracked task cards without false positives across projects or distinct follow-ups", () => {
+  const envId = EnvironmentId.make("env-local");
+  const threadId = ThreadId.make("thread-remote-ssh");
+  const te1 = {
+    code: "TE-1",
+    title: "远程 Cursor 内置 SSH 隧道支持 Windows 远端宿主",
+    stage: "todo",
+    projectKey: "proj-t3-extend",
+    projectLabel: "t3-extend",
+    sourceEnvironmentId: envId,
+    sourceThreadId: threadId,
+  };
+
+  expect(
+    isCandidateDuplicateOfTask(
+      {
+        title: "支持 Windows 远端的 Cursor 文件打开",
+        description: "Windows 远端支持已列入 t3-extend 看板待办 `TE-1`，功能尚未实现。",
+        projectKey: "proj-t3-extend",
+        projectLabel: "t3-extend",
+        sourceEnvironmentId: envId,
+        sourceThreadId: threadId,
+      },
+      te1,
+    ),
+  ).toBe(true);
+
+  expect(
+    isCandidateDuplicateOfTask(
+      {
+        title: "为 Cursor 内置 SSH 隧道支持 Windows 远端",
+        description: "后续在现有隧道方案上补齐 Windows 远端。",
+        projectKey: "proj-t3-extend",
+        projectLabel: "t3-extend",
+        sourceEnvironmentId: envId,
+        sourceThreadId: threadId,
+      },
+      te1,
+    ),
+  ).toBe(true);
+
+  expect(
+    isCandidateDuplicateOfTask(
+      {
+        title: "给远程 Cursor 内置 SSH 隧道增加自动重连",
+        description: "网络短暂波动断开后自动恢复隧道连接。",
+        projectKey: "proj-t3-extend",
+        projectLabel: "t3-extend",
+        sourceEnvironmentId: envId,
+        sourceThreadId: threadId,
+      },
+      te1,
+    ),
+  ).toBe(false);
+
+  const mr1 = {
+    code: "MR-1",
+    title: "aiforhere：跟进 Gemini 3.8 Flash 涨价（1/1）与 Gemini 4 缓存写收费（1/12）定价修改",
+    stage: "todo",
+    projectKey: "github.com/simpleeve/model-router-huang",
+    projectLabel: "model-router",
+    sourceEnvironmentId: envId,
+    sourceThreadId: ThreadId.make("thread-bot-pricing"),
+  };
+  expect(
+    isCandidateDuplicateOfTask(
+      {
+        title:
+          "SundayRouter：跟进 Gemini 3.8 Flash 涨价（1/1）与 Gemini 4 缓存写收费（1/12）定价修改",
+        projectKey: "proj-sunday-pool",
+        projectLabel: "sunday-pool",
+        sourceEnvironmentId: envId,
+        sourceThreadId: ThreadId.make("thread-bot-pricing"),
+      },
+      mr1,
+    ),
+  ).toBe(false);
+
+  const prompt = buildThreadExtractPrompt({
+    mode: "todos",
+    threadTitle: "Cursor 打开远程文件",
+    projectLabel: "t3-extend",
+    transcript: "[Assistant]\n已创建看板待办卡 TE-1。",
+    maxItems: 3,
+    existingTasks: [
+      {
+        code: "TE-1",
+        title: te1.title,
+        status: "todo",
+        sameThread: true,
+      },
+    ],
+  });
+  expect(prompt).toContain("Already Tracked (DO NOT duplicate or rephrase any of these):");
+  expect(prompt).toContain("[task TE-1 | todo | this thread]");
 });
 
 it.effect(
-  "runs quick-capture immediate create + async enrichment, two-gate auto-extract, and suggestion accept/dismiss",
+  "runs quick-capture immediate create + async enrichment, manual extract/split deduplicating existing tasks, and helper model settings",
   () =>
     Effect.gen(function* () {
       const envId = EnvironmentId.make("env-intake-test");
       const projId = ProjectId.make("proj-t3x");
       const ordinaryThreadId = ThreadId.make("thread-ordinary-chat");
-      const noisyThreadId = ThreadId.make("thread-no-signal");
       const helperPrompts: Array<string> = [];
 
-      const messagesByThread = new Map<
-        ThreadId,
-        ReadonlyArray<{
-          readonly role: "user" | "assistant";
-          readonly text: string;
-          readonly runId: string | null;
-          readonly streaming: boolean;
-        }>
-      >([
-        [
-          noisyThreadId,
-          [
-            { role: "user", text: "Fix typo in README", runId: null, streaming: false },
-            {
-              role: "assistant",
-              text: "Fixed the typo and verified diff.",
-              runId: "run-quiet",
-              streaming: false,
-            },
-          ],
-        ],
-        [
-          ordinaryThreadId,
-          [
-            {
-              role: "user",
-              text: "先只做列表页，CSV 导出我们以后再做，先记一下放到下个版本",
-              runId: null,
-              streaming: false,
-            },
-            {
-              role: "assistant",
-              text: "好的，列表页已经完成，CSV 导出留到后续版本处理。",
-              runId: "run-followup",
-              streaming: false,
-            },
-          ],
-        ],
-      ]);
-
-      const shellsByThread = new Map<ThreadId, Record<string, unknown>>([
-        [
-          noisyThreadId,
-          {
-            id: noisyThreadId,
-            projectId: projId,
-            title: "Fix typo",
-            lineage: {
-              parentThreadId: null,
-              relationshipToParent: null,
-              rootThreadId: noisyThreadId,
-            },
-            latestRunId: "run-quiet",
-            activeRunId: null,
-            status: "completed",
-            deletedAt: null,
-            archivedAt: null,
-          },
-        ],
-        [
-          ordinaryThreadId,
-          {
-            id: ordinaryThreadId,
-            projectId: projId,
-            title: "实现列表页",
-            lineage: {
-              parentThreadId: null,
-              relationshipToParent: null,
-              rootThreadId: ordinaryThreadId,
-            },
-            latestRunId: "run-followup",
-            activeRunId: null,
-            status: "completed",
-            deletedAt: null,
-            archivedAt: null,
-          },
-        ],
-      ]);
-
-      const eventsPulled = yield* Deferred.make<void>();
-      const domainEvents = Stream.fromIterable([
-        { type: "run.updated", threadId: noisyThreadId },
-        { type: "run.updated", threadId: ordinaryThreadId },
-        { type: "run.updated", threadId: ordinaryThreadId },
-      ]).pipe(Stream.ensuring(Deferred.succeed(eventsPulled, undefined).pipe(Effect.asVoid)));
+      const messages = [
+        {
+          role: "user" as const,
+          text: "先支持 macos/linux，windows 开一个 backlog 和看板待办卡，回头顺手加上连接自动重连",
+          runId: null,
+          streaming: false,
+        },
+        {
+          role: "assistant" as const,
+          text: "已完成本期实现，并已创建 Windows 远端支持的看板待办卡 TE-1。",
+          runId: "run-followup",
+          streaming: false,
+        },
+      ];
 
       const stubTextGen = {
         generateTranscriptionPostProcessing: (input: { readonly prompt: string }) =>
@@ -773,13 +782,22 @@ it.effect(
               transcription: JSON.stringify({
                 items: [
                   {
-                    title: "支持列表页 CSV 导出",
-                    description: "用户希望在后续版本补齐列表页数据导出为 CSV 文件。",
+                    title: "支持 Windows 远端的 Cursor 文件打开",
+                    description: "Windows 远端支持已列入 t3-extend 看板待办 `TE-1`，功能尚未实现。",
                     priority: "medium",
-                    rawInput: "CSV 导出我们以后再做，先记一下放到下个版本",
-                    confirmedScope: "导出当前筛选后的列表数据为 CSV",
-                    constraints: "暂不阻塞当前列表页上线",
-                    acceptance: ["支持一键导出 CSV 文件"],
+                    rawInput: "windows 开一个 backlog 和看板待办卡",
+                    confirmedScope: "在已有待办 `TE-1` 下实现 Windows 远端支持",
+                    constraints: "",
+                    acceptance: [],
+                  },
+                  {
+                    title: "给远程 Cursor 内置 SSH 隧道增加自动重连",
+                    description: "弱网断线后自动重建隧道。",
+                    priority: "low",
+                    rawInput: "回头顺手加上连接自动重连",
+                    confirmedScope: "",
+                    constraints: "",
+                    acceptance: ["弱网断线后自动重连"],
                   },
                 ],
               }),
@@ -788,11 +806,27 @@ it.effect(
       } as unknown as TextGeneration["Service"];
 
       const stubThreads = {
-        streamDomainEvents: domainEvents,
         getThreadShell: (threadId: ThreadId) =>
-          Effect.succeed((shellsByThread.get(threadId) ?? null) as never),
-        getThreadRecords: (threadId: ThreadId) =>
-          Effect.succeed({ messages: messagesByThread.get(threadId) ?? [] } as never),
+          Effect.succeed(
+            threadId === ordinaryThreadId
+              ? ({
+                  id: ordinaryThreadId,
+                  projectId: projId,
+                  title: "Cursor 打开远程文件",
+                  lineage: {
+                    parentThreadId: null,
+                    relationshipToParent: null,
+                    rootThreadId: ordinaryThreadId,
+                  },
+                  latestRunId: "run-followup",
+                  activeRunId: null,
+                  status: "completed",
+                  deletedAt: null,
+                  archivedAt: null,
+                } as never)
+              : (null as never),
+          ),
+        getThreadRecords: () => Effect.succeed({ messages } as never),
       } as unknown as ThreadManagementService["Service"];
 
       const stubProjects = {
@@ -867,24 +901,16 @@ it.effect(
           const board = yield* ForkBoardService.ForkBoardService;
           const intake = yield* ForkBoardIntakeService.ForkBoardIntakeService;
 
-          // 1. Auto-extract watches completed runs: noisyThreadId is dropped at Gate 1 (0 LLM calls),
-          //    ordinaryThreadId runs Gate 2 exactly once despite duplicate run.updated events.
-          yield* intake.start();
-          yield* Deferred.await(eventsPulled);
-          yield* intake.drain;
-
-          const snapAfterAuto = yield* board.snapshot;
-          expect(helperPrompts).toHaveLength(1);
-          expect(snapAfterAuto.suggestions).toHaveLength(1);
-          expect(snapAfterAuto.suggestions?.[0]?.title).toBe("支持列表页 CSV 导出");
-
-          // Accepting suggestion creates formal todo task carrying source thread metadata.
-          const acceptedTask = yield* board.acceptSuggestion(snapAfterAuto.suggestions![0]!.id);
-          expect(acceptedTask.stage).toBe("todo");
-          expect(acceptedTask.sourceEnvironmentId).toBe(envId);
-          expect(acceptedTask.sourceThreadId).toBe(ordinaryThreadId);
-          expect(acceptedTask.acceptance).toHaveLength(1);
-          expect((yield* board.snapshot).suggestions).toEqual([]);
+          // 1. Existing board task TE-1 created directly from the thread.
+          const te1 = yield* board.createTask({
+            title: "远程 Cursor 内置 SSH 隧道支持 Windows 远端宿主",
+            stage: "todo",
+            projectKey: projId,
+            projectLabel: "t3-extend",
+            sourceEnvironmentId: envId,
+            sourceThreadId: ordinaryThreadId,
+          });
+          expect(te1.code).toBe("TE-1");
 
           // 2. Quick capture creates card immediately and enriches asynchronously with project match.
           const captured = yield* intake.quickCapture({
@@ -900,12 +926,22 @@ it.effect(
           expect(enriched.priority).toBe("high");
           expect(enriched.acceptance).toHaveLength(1);
 
-          // 3. Manual extractFromThread(mode: "split") + batchCreateTasks
+          // 3. Manual extractFromThread(mode: "todos") injects TE-1 into prompt and filters it out.
+          const todosResult = yield* intake.extractFromThread({
+            threadId: ordinaryThreadId,
+            mode: "todos",
+          });
+          expect(helperPrompts.at(-1)).toContain("[task TE-1 | todo | this thread]");
+          expect(todosResult.items.map((item) => item.title)).toEqual([
+            "给远程 Cursor 内置 SSH 隧道增加自动重连",
+          ]);
+
+          // 4. Manual extractFromThread(mode: "split") + batchCreateTasks
           const splitResult = yield* intake.extractFromThread({
             threadId: ordinaryThreadId,
             mode: "split",
           });
-          expect(splitResult.items).toHaveLength(1);
+          expect(splitResult.items).toHaveLength(2);
           const batchCreated = yield* board.batchCreateTasks(
             splitResult.items.map((item) => ({
               title: item.title,
@@ -917,379 +953,20 @@ it.effect(
               sourceThreadId: splitResult.sourceThreadId,
             })),
           );
-          expect(batchCreated).toHaveLength(1);
+          expect(batchCreated).toHaveLength(2);
 
-          // 4. Intake settings toggle persists and reflects in snapshot.
-          const updatedSettings = yield* board.updateIntakeSettings({ autoExtractEnabled: false });
-          expect(updatedSettings.autoExtractEnabled).toBe(false);
-          expect((yield* board.snapshot).intakeSettings?.autoExtractEnabled).toBe(false);
-        }),
-      ).pipe(Effect.provide(testLayer));
-    }),
-);
-
-it("deduplicates already-tracked task cards without false positives across projects or distinct follow-ups", () => {
-  const envId = EnvironmentId.make("env-local");
-  const threadId = ThreadId.make("thread-remote-ssh");
-  const te1 = {
-    code: "TE-1",
-    title: "远程 Cursor 内置 SSH 隧道支持 Windows 远端宿主",
-    stage: "todo",
-    projectKey: "proj-t3-extend",
-    projectLabel: "t3-extend",
-    sourceEnvironmentId: envId,
-    sourceThreadId: threadId,
-  };
-
-  // Repro 1: Run 4 suggestion explicitly mentions TE-1 as already listed on the board.
-  expect(
-    isSuggestionDuplicateOfTask(
-      {
-        title: "支持 Windows 远端的 Cursor 文件打开",
-        description: "Windows 远端支持已列入 t3-extend 看板待办 `TE-1`，功能尚未实现。",
-        projectKey: "proj-t3-extend",
-        projectLabel: "t3-extend",
-        sourceEnvironmentId: envId,
-        sourceThreadId: threadId,
-      },
-      te1,
-    ),
-  ).toBe(true);
-
-  // Repro 2: Run 5 suggestion paraphrases TE-1's title even without relying on the code.
-  expect(
-    isSuggestionDuplicateOfTask(
-      {
-        title: "为 Cursor 内置 SSH 隧道支持 Windows 远端",
-        description: "后续在现有隧道方案上补齐 Windows 远端。",
-        projectKey: "proj-t3-extend",
-        projectLabel: "t3-extend",
-        sourceEnvironmentId: envId,
-        sourceThreadId: threadId,
-      },
-      te1,
-    ),
-  ).toBe(true);
-
-  // Genuine distinct follow-up in the same thread must NOT be suppressed.
-  expect(
-    isSuggestionDuplicateOfTask(
-      {
-        title: "给远程 Cursor 内置 SSH 隧道增加自动重连",
-        description: "网络短暂波动断开后自动恢复隧道连接。",
-        projectKey: "proj-t3-extend",
-        projectLabel: "t3-extend",
-        sourceEnvironmentId: envId,
-        sourceThreadId: threadId,
-      },
-      te1,
-    ),
-  ).toBe(false);
-
-  // Similar titles belonging to different projects must NOT collide.
-  const mr1 = {
-    code: "MR-1",
-    title: "aiforhere：跟进 Gemini 3.8 Flash 涨价（1/1）与 Gemini 4 缓存写收费（1/12）定价修改",
-    stage: "todo",
-    projectKey: "github.com/simpleeve/model-router-huang",
-    projectLabel: "model-router",
-    sourceEnvironmentId: envId,
-    sourceThreadId: ThreadId.make("thread-bot-pricing"),
-  };
-  expect(
-    isSuggestionDuplicateOfTask(
-      {
-        title:
-          "SundayRouter：跟进 Gemini 3.8 Flash 涨价（1/1）与 Gemini 4 缓存写收费（1/12）定价修改",
-        projectKey: "proj-sunday-pool",
-        projectLabel: "sunday-pool",
-        sourceEnvironmentId: envId,
-        sourceThreadId: ThreadId.make("thread-bot-pricing"),
-      },
-      mr1,
-    ),
-  ).toBe(false);
-
-  const prompt = buildThreadExtractPrompt({
-    mode: "todos",
-    threadTitle: "Cursor 打开远程文件",
-    projectLabel: "t3-extend",
-    transcript: "[Assistant]\n已创建看板待办卡 TE-1。",
-    maxItems: 3,
-    existingItems: [
-      {
-        kind: "task",
-        code: "TE-1",
-        title: te1.title,
-        status: "todo",
-        sameThread: true,
-      },
-    ],
-  });
-  expect(prompt).toContain("Already Tracked (DO NOT duplicate or rephrase any of these):");
-  expect(prompt).toContain("[task TE-1 | todo | this thread]");
-});
-
-it.effect(
-  "suppresses duplicate auto-extracted suggestions for existing/dismissed items and settles matching pending suggestions when a task card is created",
-  () =>
-    Effect.gen(function* () {
-      const envId = EnvironmentId.make("env-dedupe-test");
-      const projId = ProjectId.make("proj-t3-extend");
-      const threadId = ThreadId.make("thread-remote-cursor");
-      const helperPrompts: Array<string> = [];
-
-      const messages = [
-        {
-          role: "user" as const,
-          text: "先支持 macos/linux，windows 开一个 backlog 和看板待办卡，回头顺手加上连接自动重连",
-          runId: null,
-          streaming: false,
-        },
-        {
-          role: "assistant" as const,
-          text: "已完成本期实现，并已创建 Windows 远端支持的看板待办卡 TE-1。",
-          runId: "run-4",
-          streaming: false,
-        },
-      ];
-
-      const eventsPulled = yield* Deferred.make<void>();
-      const domainEvents = Stream.fromIterable([{ type: "run.updated", threadId }]).pipe(
-        Stream.ensuring(Deferred.succeed(eventsPulled, undefined).pipe(Effect.asVoid)),
-      );
-
-      const stubTextGen = {
-        generateTranscriptionPostProcessing: (input: { readonly prompt: string }) =>
-          Effect.sync(() => {
-            helperPrompts.push(input.prompt);
-            return {
-              transcription: JSON.stringify({
-                items: [
-                  {
-                    title: "支持 Windows 远端的 Cursor 文件打开",
-                    description: "Windows 远端支持已列入 t3-extend 看板待办 `TE-1`，功能尚未实现。",
-                    priority: "medium",
-                    rawInput: "windows 开一个 backlog 和看板待办卡",
-                    confirmedScope: "在已有待办 `TE-1` 下实现 Windows 远端支持",
-                    constraints: "",
-                    acceptance: [],
-                  },
-                  {
-                    title: "为 Cursor 内置 SSH 隧道支持 Windows 远端",
-                    description: "Windows 远端宿主仍在 Backlog，已有看板卡 `TE-1`。",
-                    priority: "medium",
-                    rawInput: "远程 Cursor 内置 SSH 隧道支持 Windows 远端宿主",
-                    confirmedScope: "",
-                    constraints: "",
-                    acceptance: [],
-                  },
-                  {
-                    title: "给远程 Cursor 内置 SSH 隧道增加自动重连",
-                    description: "弱网断线后自动重建隧道，不要求用户重新点击打开。",
-                    priority: "low",
-                    rawInput: "回头顺手加上连接自动重连",
-                    confirmedScope: "",
-                    constraints: "",
-                    acceptance: [],
-                  },
-                ],
-              }),
-            };
-          }),
-      } as unknown as TextGeneration["Service"];
-
-      const stubThreads = {
-        streamDomainEvents: domainEvents,
-        getThreadShell: () =>
-          Effect.succeed({
-            id: threadId,
-            projectId: projId,
-            title: "Cursor 打开远程文件的通道与回收方案",
-            lineage: {
-              parentThreadId: null,
-              relationshipToParent: null,
-              rootThreadId: threadId,
-            },
-            latestRunId: "run-4",
-            activeRunId: null,
-            status: "completed",
-            deletedAt: null,
-            archivedAt: null,
-          } as never),
-        getThreadRecords: () => Effect.succeed({ messages } as never),
-      } as unknown as ThreadManagementService["Service"];
-
-      const stubProjects = {
-        snapshot: Effect.succeed({
-          projects: [
-            {
-              id: projId,
-              title: "t3-extend",
-              workspaceRoot: "/tmp/t3-extend",
-              deletedAt: null,
-            },
-          ],
-        }),
-        getById: (id: ProjectId) =>
-          Effect.succeed(
-            id === projId
-              ? Option.some({
-                  id: projId,
-                  title: "t3-extend",
-                  workspaceRoot: "/tmp/t3-extend",
-                  repositoryIdentity: {
-                    canonicalKey: "github.com/pingdotgg/t3code",
-                    locator: {
-                      source: "git-remote",
-                      remoteName: "upstream",
-                      remoteUrl: "https://github.com/pingdotgg/t3code.git",
-                    },
-                    origin: {
-                      canonicalKey: "github.com/simpleeve/t3-extend",
-                      remoteUrl: "https://github.com/SimpleEve/t3-extend.git",
-                      displayName: "SimpleEve/t3-extend",
-                    },
-                  },
-                })
-              : Option.none(),
-          ),
-      } as unknown as ProjectService["Service"];
-
-      const stubProviders = {
-        getProviders: Effect.succeed([
-          {
-            instanceId: ProviderInstanceId.make("codex"),
-            driver: "codex",
-            enabled: true,
-            installed: true,
-            status: "ready",
-            auth: { status: "authenticated" },
-            models: [{ slug: "gpt-5.4-mini", name: "GPT-5.4 Mini", supportsTextGeneration: true }],
-          },
-        ]),
-      } as unknown as ProviderRegistry["Service"];
-
-      const stubSettings = {
-        getSettings: Effect.succeed({
-          providerInstances: [],
-          defaultModelSelection: {
+          // 5. Helper model selection persists and reflects in snapshot.
+          const modelSelection = {
             instanceId: ProviderInstanceId.make("codex"),
             model: "gpt-5.4-mini",
-          },
-          textGenerationModelSelection: {
-            instanceId: ProviderInstanceId.make("codex"),
-            model: "gpt-5.4-mini",
-          },
-        }),
-      } as unknown as ServerSettingsService["Service"];
-
-      const stubEnv = {
-        getEnvironmentId: Effect.succeed(envId),
-      } as unknown as ServerEnvironment["Service"];
-
-      const deps = Layer.mergeAll(
-        NodeSqliteClient.layer({ filename: ":memory:" }),
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-dedupe-test-" }),
-        Layer.succeed(TextGeneration, stubTextGen),
-        Layer.succeed(ThreadManagementService, stubThreads),
-        Layer.succeed(ProjectService, stubProjects),
-        Layer.succeed(ProviderRegistry, stubProviders),
-        Layer.succeed(ServerSettingsService, stubSettings),
-        Layer.succeed(ServerEnvironment, stubEnv),
-      ).pipe(Layer.provideMerge(NodeServices.layer));
-
-      const testLayer = ForkBoardIntakeService.layer.pipe(
-        Layer.provideMerge(ForkBoardService.layer),
-        Layer.provideMerge(deps),
-      );
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const board = yield* ForkBoardService.ForkBoardService;
-          const intake = yield* ForkBoardIntakeService.ForkBoardIntakeService;
-
-          // 1. User already created TE-1 orally via t3_board_create_task before run finishes.
-          const te1 = yield* board.createTask({
-            title: "远程 Cursor 内置 SSH 隧道支持 Windows 远端宿主",
-            stage: "todo",
-            projectKey: projId,
-            projectLabel: "t3-extend",
-            sourceEnvironmentId: envId,
-            sourceThreadId: threadId,
+          };
+          const updatedSettings = yield* board.updateIntakeSettings({
+            helperModelSelection: modelSelection,
           });
-          expect(te1.code).toBe("TE-1");
-
-          // 2. Auto-extract injects TE-1 into prompt and drops both duplicate Windows suggestions,
-          //    keeping only the genuinely new auto-reconnect suggestion.
-          yield* intake.start();
-          yield* Deferred.await(eventsPulled);
-          yield* intake.drain;
-
-          expect(helperPrompts).toHaveLength(1);
-          expect(helperPrompts[0]).toContain("[task TE-1 | todo | this thread]");
-          expect(helperPrompts[0]).toContain("远程 Cursor 内置 SSH 隧道支持 Windows 远端宿主");
-
-          const snapAfterAuto = yield* board.snapshot;
-          expect(snapAfterAuto.suggestions?.map((item) => item.title)).toEqual([
-            "给远程 Cursor 内置 SSH 隧道增加自动重连",
-          ]);
-
-          // 3. Re-suggesting a paraphrased version of an existing or dismissed suggestion is dropped.
-          const dismissedId = snapAfterAuto.suggestions![0]!.id;
-          yield* board.dismissSuggestion(dismissedId);
-          const duplicateAfterDismiss = yield* board.createSuggestion({
-            title: "远程 Cursor 内置 SSH 隧道增加自动重连",
-            projectKey: projId,
-            projectLabel: "t3-extend",
-            sourceEnvironmentId: envId,
-            sourceThreadId: threadId,
-          });
-          expect(duplicateAfterDismiss).toBeNull();
-          expect((yield* board.snapshot).suggestions).toEqual([]);
-
-          // 4. Manual extractFromThread(mode: "todos") still filters already-created TE-1,
-          //    but lets the user recover a previously dismissed idea if desired.
-          const manual = yield* intake.extractFromThread({
-            threadId,
-            mode: "todos",
-          });
-          expect(manual.items.map((item) => item.title)).toEqual([
-            "给远程 Cursor 内置 SSH 隧道增加自动重连",
-          ]);
-
-          // 5. Creating a task directly from the thread settles matching pending suggestions
-          //    without touching unrelated pending suggestions in the same thread.
-          const reconnectPending = yield* board.createSuggestion({
-            title: "支持远程 SSH 隧道断线自动重连",
-            projectKey: projId,
-            projectLabel: "t3-extend",
-            sourceEnvironmentId: envId,
-            sourceThreadId: threadId,
-          });
-          const unrelatedPending = yield* board.createSuggestion({
-            title: "补齐远程文件查看器右键复制路径",
-            projectKey: projId,
-            projectLabel: "t3-extend",
-            sourceEnvironmentId: envId,
-            sourceThreadId: threadId,
-          });
-          expect(reconnectPending).not.toBeNull();
-          expect(unrelatedPending).not.toBeNull();
-
-          yield* board.createTask({
-            title: "远程 SSH 隧道断线自动重连支持",
-            stage: "todo",
-            projectKey: projId,
-            projectLabel: "t3-extend",
-            sourceEnvironmentId: envId,
-            sourceThreadId: threadId,
-          });
-
-          const snapAfterDirectCreate = yield* board.snapshot;
-          expect(snapAfterDirectCreate.suggestions?.map((item) => item.title)).toEqual([
-            "补齐远程文件查看器右键复制路径",
-          ]);
+          expect(updatedSettings.helperModelSelection).toEqual(modelSelection);
+          expect((yield* board.snapshot).intakeSettings?.helperModelSelection).toEqual(
+            modelSelection,
+          );
         }),
       ).pipe(Effect.provide(testLayer));
     }),

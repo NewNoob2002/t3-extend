@@ -33,9 +33,6 @@ export const FORK_BOARD_WS_METHODS = {
   boardSetManualNeedsYou: "forkBoard.setManualNeedsYou",
   boardBatchCreateTasks: "forkBoard.batchCreateTasks",
   boardQuickCapture: "forkBoard.quickCapture",
-  boardAcceptSuggestion: "forkBoard.acceptSuggestion",
-  boardDismissSuggestion: "forkBoard.dismissSuggestion",
-  boardDismissAllSuggestions: "forkBoard.dismissAllSuggestions",
   boardExtractFromThread: "forkBoard.extractFromThread",
   boardUpdateIntakeSettings: "forkBoard.updateIntakeSettings",
 } as const;
@@ -124,31 +121,7 @@ export const ForkBotState = Schema.Struct({
 });
 export type ForkBotState = typeof ForkBotState.Type;
 
-export const ForkBoardSuggestionStatus = Schema.Literals(["pending", "accepted", "dismissed"]);
-export type ForkBoardSuggestionStatus = typeof ForkBoardSuggestionStatus.Type;
-
-export const ForkBoardSuggestion = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  description: Schema.String,
-  projectKey: Schema.NullOr(Schema.String),
-  projectLabel: Schema.NullOr(Schema.String),
-  priority: ForkBoardPriority,
-  rawInput: Schema.String,
-  confirmedScope: Schema.String,
-  constraints: Schema.String,
-  acceptance: Schema.Array(ForkBoardAcceptanceItem),
-  sourceEnvironmentId: EnvironmentId,
-  sourceThreadId: ThreadId,
-  sourceThreadTitle: Schema.String,
-  status: ForkBoardSuggestionStatus,
-  createdAt: Schema.String,
-  updatedAt: Schema.String,
-});
-export type ForkBoardSuggestion = typeof ForkBoardSuggestion.Type;
-
 export const ForkBoardIntakeSettings = Schema.Struct({
-  autoExtractEnabled: Schema.Boolean,
   helperModelSelection: Schema.NullOr(ModelSelection),
 });
 export type ForkBoardIntakeSettings = typeof ForkBoardIntakeSettings.Type;
@@ -157,7 +130,6 @@ export const ForkBoardSnapshot = Schema.Struct({
   revision: Schema.Number,
   tasks: Schema.Array(ForkBoardTask),
   bots: Schema.Array(ForkBotRecord),
-  suggestions: Schema.optionalKey(Schema.Array(ForkBoardSuggestion)),
   intakeSettings: Schema.optionalKey(ForkBoardIntakeSettings),
 });
 export type ForkBoardSnapshot = typeof ForkBoardSnapshot.Type;
@@ -314,11 +286,6 @@ export const ForkBoardQuickCaptureInput = Schema.Struct({
 });
 export type ForkBoardQuickCaptureInput = typeof ForkBoardQuickCaptureInput.Type;
 
-export const ForkBoardSuggestionIdInput = Schema.Struct({
-  suggestionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-});
-export type ForkBoardSuggestionIdInput = typeof ForkBoardSuggestionIdInput.Type;
-
 export const ForkBoardExtractFromThreadMode = Schema.Literals(["todos", "split"]);
 export type ForkBoardExtractFromThreadMode = typeof ForkBoardExtractFromThreadMode.Type;
 
@@ -350,7 +317,6 @@ export const ForkBoardExtractFromThreadResult = Schema.Struct({
 export type ForkBoardExtractFromThreadResult = typeof ForkBoardExtractFromThreadResult.Type;
 
 export const ForkBoardUpdateIntakeSettingsInput = Schema.Struct({
-  autoExtractEnabled: Schema.optionalKey(Schema.Boolean),
   helperModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
 });
 export type ForkBoardUpdateIntakeSettingsInput = typeof ForkBoardUpdateIntakeSettingsInput.Type;
@@ -448,24 +414,6 @@ const WsForkBoardQuickCaptureRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardQuickCapt
   success: ForkBoardTask,
   error: ForkBoardRpcError,
 });
-const WsForkBoardAcceptSuggestionRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardAcceptSuggestion, {
-  payload: ForkBoardSuggestionIdInput,
-  success: ForkBoardTask,
-  error: ForkBoardRpcError,
-});
-const WsForkBoardDismissSuggestionRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardDismissSuggestion, {
-  payload: ForkBoardSuggestionIdInput,
-  success: Schema.Struct({}),
-  error: ForkBoardRpcError,
-});
-const WsForkBoardDismissAllSuggestionsRpc = Rpc.make(
-  FORK_BOARD_WS_METHODS.boardDismissAllSuggestions,
-  {
-    payload: Schema.Struct({}),
-    success: Schema.Struct({}),
-    error: ForkBoardRpcError,
-  },
-);
 const WsForkBoardExtractFromThreadRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardExtractFromThread, {
   payload: ForkBoardExtractFromThreadInput,
   success: ForkBoardExtractFromThreadResult,
@@ -498,9 +446,6 @@ export const FORK_BOARD_RPCS = [
   WsForkBoardSetManualNeedsYouRpc,
   WsForkBoardBatchCreateTasksRpc,
   WsForkBoardQuickCaptureRpc,
-  WsForkBoardAcceptSuggestionRpc,
-  WsForkBoardDismissSuggestionRpc,
-  WsForkBoardDismissAllSuggestionsRpc,
   WsForkBoardExtractFromThreadRpc,
   WsForkBoardUpdateIntakeSettingsRpc,
 ] as const;
@@ -520,9 +465,6 @@ export const FORK_BOARD_GUARDED_RPC_SCOPES = {
   [FORK_BOARD_WS_METHODS.boardSetManualNeedsYou]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardBatchCreateTasks]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardQuickCapture]: AuthOrchestrationOperateScope,
-  [FORK_BOARD_WS_METHODS.boardAcceptSuggestion]: AuthOrchestrationOperateScope,
-  [FORK_BOARD_WS_METHODS.boardDismissSuggestion]: AuthOrchestrationOperateScope,
-  [FORK_BOARD_WS_METHODS.boardDismissAllSuggestions]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardExtractFromThread]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardUpdateIntakeSettings]: AuthOrchestrationOperateScope,
 } as const;

@@ -1,4 +1,4 @@
-// fork: pure deterministic Gate-1 signal filter and JSON prompt/response helpers for board quick-capture, auto-extract, and task splitting.
+// fork: JSON prompt/response and deduplication helpers for board quick-capture and manual thread extract/split.
 import type {
   EnvironmentId,
   ForkBoardAcceptanceItem,
@@ -9,47 +9,11 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-const FOLLOW_UP_SIGNAL_PATTERNS: ReadonlyArray<RegExp> = [
-  // Chinese deferral / follow-up / todo phrases
-  /以后(?:再)?(?:做|加|改|修|优化|补|支持|处理|完善|重构)/u,
-  /下次(?:再)?(?:做|加|改|修|优化|补|支持|处理)/u,
-  /先记(?:一下|下来|着|到|进)/u,
-  /记(?:到|进)(?:看板|待办|下个|后续|M\d)/iu,
-  /放(?:到|进)(?:下个版本|后续|以后|待办|M\d)/iu,
-  /回头(?:再)?(?:做|加|改|修|优化|补|处理|看)/u,
-  /顺手(?:做|加|改|修|优化|补)/u,
-  /遗留(?:问题|事项|项|待办)?/u,
-  /待办(?:事项|清单|卡片)?/u,
-  /后续(?:可以|需要|计划|再|优化|补齐|支持|处理)/u,
-  /(?:暂不|先不|暂时不)(?:处理|做|改|支持|实现)/u,
-  /下(?:一)?个(?:版本|阶段|里程碑)/u,
-  // English deferral / follow-up / todo phrases
-  /\b(?:todo|follow[- ]?up|backlog|next\s+(?:version|iteration|milestone|phase|sprint)|defer(?:red)?\s+to|revisit\s+later|nice\s+to\s+have|remember\s+to|out\s+of\s+scope\s+for\s+now|leave\s+for\s+later|track\s+(?:this|as)\s+(?:a\s+)?(?:task|todo))\b/iu,
-];
-
-/**
- * Gate 1 (0 tokens): checks whether a short turn snippet contains genuine deferral / follow-up
- * intent worth passing to the lightweight helper model.
- */
-export function hasFollowUpTodoSignal(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed.length < 6) return false;
-  return FOLLOW_UP_SIGNAL_PATTERNS.some((pattern) => pattern.test(trimmed));
-}
-
-export function normalizeSuggestionTitleKey(title: string): string {
+export function normalizeTaskTitleKey(title: string): string {
   return title
     .toLowerCase()
     .replace(/[\s\p{P}\p{S}]+/gu, "")
     .slice(0, 80);
-}
-
-export function buildSuggestionFingerprint(
-  sourceEnvironmentId: EnvironmentId,
-  sourceThreadId: ThreadId,
-  title: string,
-): string {
-  return `${sourceEnvironmentId}:${sourceThreadId}:${normalizeSuggestionTitleKey(title) || "item"}`;
 }
 
 export function deriveImmediateCaptureTitle(rawText: string): string {
@@ -96,12 +60,11 @@ export function buildQuickCapturePrompt(
   ].join("\n");
 }
 
-export interface ForkBoardExistingItemContext {
-  readonly kind: "task" | "suggestion";
-  readonly code?: string | undefined;
+export interface ForkBoardExistingTaskContext {
+  readonly code: string;
   readonly title: string;
-  readonly status?: string | undefined;
-  readonly sameThread?: boolean | undefined;
+  readonly status: string;
+  readonly sameThread: boolean;
 }
 
 interface ForkBoardDuplicateCandidate {
@@ -124,14 +87,6 @@ interface ForkBoardDuplicateTaskTarget {
   readonly projectLabel: string | null;
   readonly sourceEnvironmentId?: EnvironmentId | null | undefined;
   readonly sourceThreadId?: ThreadId | null | undefined;
-}
-
-interface ForkBoardDuplicateSuggestionTarget {
-  readonly title: string;
-  readonly projectKey: string | null;
-  readonly projectLabel: string | null;
-  readonly sourceEnvironmentId: EnvironmentId;
-  readonly sourceThreadId: ThreadId;
 }
 
 const CJK_SPLIT_STOP_CHARS = /[的了和与及或为在对把将给并]+/gu;
@@ -261,7 +216,7 @@ function isSameSourceThread(
   return true;
 }
 
-export function isSuggestionDuplicateOfTask(
+export function isCandidateDuplicateOfTask(
   candidate: ForkBoardDuplicateCandidate,
   task: ForkBoardDuplicateTaskTarget,
 ): boolean {
@@ -270,8 +225,8 @@ export function isSuggestionDuplicateOfTask(
   const projectRelation = compareProjectScope(candidate, task);
   if (projectRelation === "different") return false;
 
-  const candidateKey = normalizeSuggestionTitleKey(candidate.title);
-  const taskKey = normalizeSuggestionTitleKey(task.title);
+  const candidateKey = normalizeTaskTitleKey(candidate.title);
+  const taskKey = normalizeTaskTitleKey(task.title);
   if (candidateKey && taskKey && candidateKey === taskKey) {
     return true;
   }
@@ -311,41 +266,13 @@ export function isSuggestionDuplicateOfTask(
   return false;
 }
 
-export function isSuggestionDuplicateOfSuggestion(
-  candidate: ForkBoardDuplicateCandidate,
-  existing: ForkBoardDuplicateSuggestionTarget,
-): boolean {
-  const projectRelation = compareProjectScope(candidate, existing);
-  if (projectRelation === "different") return false;
-
-  const candidateKey = normalizeSuggestionTitleKey(candidate.title);
-  const existingKey = normalizeSuggestionTitleKey(existing.title);
-  if (candidateKey && existingKey && candidateKey === existingKey) {
-    return true;
-  }
-
-  if (
-    !isSameSourceThread(
-      candidate.sourceEnvironmentId,
-      candidate.sourceThreadId,
-      existing.sourceEnvironmentId,
-      existing.sourceThreadId,
-    )
-  ) {
-    return false;
-  }
-
-  const similarity = computeTitleSimilarity(candidate.title, existing.title);
-  return similarity.shared >= 3 && (similarity.overlap >= 0.75 || similarity.jaccard >= 0.6);
-}
-
 export function buildThreadExtractPrompt(input: {
   readonly mode: ForkBoardExtractFromThreadMode;
   readonly threadTitle: string;
   readonly projectLabel: string | null;
   readonly transcript: string;
   readonly maxItems: number;
-  readonly existingItems?: ReadonlyArray<ForkBoardExistingItemContext> | undefined;
+  readonly existingTasks?: ReadonlyArray<ForkBoardExistingTaskContext> | undefined;
 }): string {
   const baseHeader = [
     `Thread title: ${input.threadTitle}`,
@@ -366,7 +293,7 @@ export function buildThreadExtractPrompt(input: {
           '- If everything discussed was already completed or is already tracked on the board, return {"items":[]}.',
           "- Never create an item for work that was already finished in this conversation.",
           "- Never create an item for work that ALREADY has a Kanban/board task card or was already created via board tools (e.g. a reply confirming a card like TE-1 was created), even if the feature itself is not implemented yet.",
-          "- Never duplicate or rephrase anything listed under Already Tracked below (including existing board tasks and prior pending/accepted/dismissed suggestions).",
+          "- Never duplicate or rephrase anything listed under Already Tracked below.",
           "- Never turn in-progress validation, background checks, or immediate wrap-up steps of the current run (e.g. waiting for tests/checks to finish) into a backlog todo.",
           "- Preserve important context from the chat in description/confirmedScope/constraints so the card is self-contained when opened later.",
         ].join("\n")
@@ -379,12 +306,12 @@ export function buildThreadExtractPrompt(input: {
         ].join("\n");
 
   const existingBlock =
-    input.mode === "todos" && input.existingItems && input.existingItems.length > 0
+    input.mode === "todos" && input.existingTasks && input.existingTasks.length > 0
       ? [
           "Already Tracked (DO NOT duplicate or rephrase any of these):",
-          ...input.existingItems.slice(0, 40).map((item) => {
+          ...input.existingTasks.slice(0, 40).map((item) => {
             const tags = [
-              item.kind === "task" && item.code ? `task ${item.code}` : item.kind,
+              `task ${item.code}`,
               item.status,
               item.sameThread ? "this thread" : undefined,
             ]
@@ -514,7 +441,7 @@ export function parseExtractedCandidatesJson(
     const record = raw as Record<string, unknown>;
     const title = readTrimmedString(record.title, 240);
     if (!title) continue;
-    const dedupKey = normalizeSuggestionTitleKey(title);
+    const dedupKey = normalizeTaskTitleKey(title);
     if (dedupKey && seenKeys.has(dedupKey)) continue;
     if (dedupKey) seenKeys.add(dedupKey);
 
