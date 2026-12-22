@@ -85,7 +85,7 @@ export function BotDraftPane({
           </p>
         </div>
 
-        <div className="flex flex-col rounded-xl border border-border/80 bg-card/60 p-2 shadow-xs/5 transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/15">
+        <div className="flex flex-col rounded-xl border border-border/80 bg-card/60 p-2.5 text-sm shadow-xs/5 transition-colors focus-within:border-ring/45 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/15 [&_textarea]:resize-none">
           <Textarea
             unstyled
             autoFocus
