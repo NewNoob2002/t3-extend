@@ -14,6 +14,7 @@ import { m } from "../../i18n/messages";
 import { announce } from "../../lib/announce";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from "../../remoteOpen";
+import { openInRemoteCursorTunnel } from "../../fork/remoteCursorSsh"; // fork: remote cursor SSH tunnel
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -60,8 +61,15 @@ export function useOpenFavoriteEditorShortcut({
   const remote = useRemoteOpenState(environmentId);
   const remoteCapableEditors = useRemoteCapableEditors();
   // Matches the picker: remote editors run on the viewing machine.
+  // fork: T3's built-in remote SSH tunnel supports Cursor only.
   const [preferredEditor] = usePreferredEditor(
-    remote.mode === "local-exec" ? availableEditors : remoteCapableEditors,
+    remote.mode === "local-exec"
+      ? availableEditors
+      : remote.mode === "remote-cursor-tunnel"
+        ? remoteCapableEditors.includes("cursor")
+          ? (["cursor"] as const)
+          : ([] as const)
+        : remoteCapableEditors,
   );
   // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
   const view = useOwnerWindow();
@@ -80,6 +88,19 @@ export function useOpenFavoriteEditorShortcut({
 
       event.preventDefault();
       const label = editorLabelForPlatform(preferredEditor, navigator.platform);
+      // fork: remote cursor SSH tunnel
+      if (remote.mode === "remote-cursor-tunnel") {
+        if (preferredEditor !== "cursor") return;
+        void openInRemoteCursorTunnel({
+          environmentId: remote.environmentId,
+          alias: remote.alias,
+          ...(remote.username === undefined ? {} : { username: remote.username }),
+          absolutePath: openInCwd,
+        }).then((opened) => {
+          if (opened) announce(m(msg`Opened in ${{ editor: label }}`));
+        });
+        return;
+      }
       if (remote.mode === "remote-links") {
         const url = buildRemoteOpenUrl({
           editor: preferredEditor,

@@ -21,6 +21,7 @@ import {
   useRemoteOpenHint,
   useRemoteOpenState,
 } from "../../remoteOpen";
+import { openInRemoteCursorTunnel } from "../../fork/remoteCursorSsh"; // fork: remote cursor SSH tunnel
 import { useEnvironment } from "../../state/environments";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
@@ -110,7 +111,15 @@ export const OpenInPicker = memo(function OpenInPicker({
   const [remoteHintSeen, markRemoteHintSeen] = useRemoteOpenHint();
   const environmentLabel = useEnvironment(environmentId)?.label ?? null;
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
-  const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
+  // fork: T3's built-in remote SSH tunnel supports Cursor only.
+  const effectiveEditors =
+    remote.mode === "local-exec"
+      ? availableEditors
+      : remote.mode === "remote-cursor-tunnel"
+        ? remoteCapableEditors.includes("cursor")
+          ? (["cursor"] as const)
+          : ([] as const)
+        : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
@@ -120,6 +129,21 @@ export const OpenInPicker = memo(function OpenInPicker({
     const editor = editorId ?? preferredEditor;
     if (!editor || isEditorUnavailable(editor)) return false;
     if (remote.mode === "remote-unavailable") return false;
+    // fork: remote cursor SSH tunnel
+    if (remote.mode === "remote-cursor-tunnel") {
+      if (editor !== "cursor") return false;
+      const opened = await openInRemoteCursorTunnel({
+        environmentId: remote.environmentId,
+        alias: remote.alias,
+        ...(remote.username === undefined ? {} : { username: remote.username }),
+        absolutePath: openInCwd,
+        isFile: openInCwdIsFile,
+      });
+      if (!opened) return false;
+      markRemoteHintSeen();
+      setPreferredEditor(editor);
+      return true;
+    }
     if (remote.mode === "remote-links") {
       const url = buildRemoteOpenUrl({
         editor,
@@ -166,14 +190,22 @@ export const OpenInPicker = memo(function OpenInPicker({
 
   const unavailableReason =
     remote.mode === "remote-unavailable"
-      ? environmentLabel !== null
-        ? gt`No SSH route to ${{ environment: environmentLabel }}`
-        : gt`No SSH route to this machine`
-      : remote.mode === "remote-links" && options.length === 0
+      ? remote.reason === "preview-tunnel-disabled" // fork: remote cursor SSH tunnel
         ? environmentLabel !== null
-          ? gt`Open from a computer to edit on ${{ environment: environmentLabel }}`
-          : gt`Open from a computer to edit on this machine`
-        : null;
+          ? gt`Preview tunnel is turned off on ${{ environment: environmentLabel }}`
+          : gt`Preview tunnel is turned off on this machine`
+        : environmentLabel !== null
+          ? gt`No SSH route to ${{ environment: environmentLabel }}`
+          : gt`No SSH route to this machine`
+      : remote.mode === "remote-cursor-tunnel" && options.length === 0 // fork: remote cursor SSH tunnel
+        ? environmentLabel !== null
+          ? gt`Install Cursor to open on ${{ environment: environmentLabel }}`
+          : gt`Install Cursor to open on this machine`
+        : remote.mode === "remote-links" && options.length === 0
+          ? environmentLabel !== null
+            ? gt`Open from a computer to edit on ${{ environment: environmentLabel }}`
+            : gt`Open from a computer to edit on this machine`
+          : null;
 
   const editorItems = (
     <>
@@ -217,6 +249,12 @@ export const OpenInPicker = memo(function OpenInPicker({
               {environmentLabel !== null
                 ? gt`Opens over SSH. Needs your key on ${{ environment: environmentLabel }}`
                 : gt`Opens over SSH. Needs your key on this machine`}
+            </MenuItem>
+          )}
+          {/* fork: remote cursor SSH tunnel */}
+          {remote.mode === "remote-cursor-tunnel" && !remoteHintSeen && (
+            <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
+              {gt`Opens in Cursor over T3 Extend tunnel`}
             </MenuItem>
           )}
         </>

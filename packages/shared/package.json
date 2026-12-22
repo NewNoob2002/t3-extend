@@ -7,6 +7,10 @@
       "types": "./src/forkIdentity.ts",
       "import": "./src/forkIdentity.ts"
     },
+    "./forkRemoteCursorSsh": {
+      "types": "./src/forkRemoteCursorSsh.ts",
+      "import": "./src/forkRemoteCursorSsh.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",

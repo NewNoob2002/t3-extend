@@ -95,6 +95,7 @@ import * as PreviewIpc from "./methods/preview.ts";
 import { installSelfHostIpc } from "../selfHost/selfHostIpc.ts"; // fork: self-hosted connection
 import { installKeepAwakeIpc } from "../keepAwake/keepAwakeIpc.ts"; // fork: keep awake
 import { installBackgroundServiceIpc } from "../fork/backgroundService/backgroundServiceIpc.ts"; // fork: background service
+import { installRemoteCursorSshIpc } from "../fork/remoteCursorSsh/remoteCursorSshIpc.ts"; // fork: remote cursor SSH tunnel
 import * as AppActivationIpc from "./methods/appActivation.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
 import {
@@ -174,6 +175,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* installSelfHostIpc(); // fork: self-hosted connection
   yield* installKeepAwakeIpc(); // fork: keep awake
   yield* installBackgroundServiceIpc(); // fork: background service
+  yield* installRemoteCursorSshIpc(); // fork: remote cursor SSH tunnel
 
   yield* ipc.handle(getWslState);
   yield* ipc.handle(setWslBackendEnabled);

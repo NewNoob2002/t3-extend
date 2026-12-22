@@ -67,6 +67,7 @@ import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironment
 import * as DesktopManagedPolicy from "./DesktopManagedPolicy.ts";
 import * as DesktopSelfHost from "../selfHost/DesktopSelfHost.ts"; // fork: self-hosted connection
 import * as DesktopBackgroundService from "../fork/backgroundService/DesktopBackgroundService.ts"; // fork: background service
+import * as DesktopRemoteCursorSsh from "../fork/remoteCursorSsh/DesktopRemoteCursorSsh.ts"; // fork: remote cursor SSH tunnel
 import * as DesktopPet from "../fork/pet/DesktopPet.ts"; // fork: desktop pet
 import * as DesktopClockFormat from "./DesktopClockFormat.ts";
 import * as DesktopPrimaryPaste from "./DesktopPrimaryPaste.ts";
@@ -243,6 +244,13 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
             resumeAfterApp: stub.record("service-resume"),
           }),
           Layer.mock(DesktopPet.DesktopPet, { start: Effect.void, onEnabledChange: () => {} }), // fork: desktop pet
+          // fork: remote cursor SSH tunnel
+          Layer.succeed(DesktopRemoteCursorSsh.DesktopRemoteCursorSsh, {
+            openInCursor: () => Effect.succeed(false),
+            resolveAccess: () => Effect.void,
+            syncEnvironments: () => Effect.void,
+            boundPort: () => Effect.succeed(null),
+          }),
           Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, { enabled: true }),
           Layer.succeed(DesktopClockFormat.DesktopClockFormat, { hourCycle: undefined }),
           Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {}),

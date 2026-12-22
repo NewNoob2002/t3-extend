@@ -5,6 +5,8 @@ import { SELF_HOST_BRIDGE_GLOBAL as SHARED_SELF_HOST_BRIDGE_GLOBAL } from "@t3to
 import { describe, expect, it } from "vite-plus/test";
 
 import { KEEP_AWAKE_BRIDGE_GLOBAL as SHARED_KEEP_AWAKE_BRIDGE_GLOBAL } from "@t3tools/shared/keepAwake"; // fork: keep awake
+import { REMOTE_CURSOR_SSH_BRIDGE_GLOBAL as SHARED_REMOTE_CURSOR_SSH_BRIDGE_GLOBAL } from "@t3tools/shared/forkRemoteCursorSsh"; // fork: remote cursor SSH tunnel
+import { REMOTE_CURSOR_SSH_BRIDGE_GLOBAL } from "../fork/remoteCursorSsh/channels.ts"; // fork: remote cursor SSH tunnel
 import { KEEP_AWAKE_BRIDGE_GLOBAL } from "../keepAwake/keepAwakeChannels.ts"; // fork: keep awake
 import { SELF_HOST_BRIDGE_GLOBAL } from "./selfHostChannels.ts";
 
@@ -30,5 +32,6 @@ describe("desktop preload sandbox", () => {
   it("exposes the bridge under the name the web client reads", () => {
     expect(SELF_HOST_BRIDGE_GLOBAL).toBe(SHARED_SELF_HOST_BRIDGE_GLOBAL);
     expect(KEEP_AWAKE_BRIDGE_GLOBAL).toBe(SHARED_KEEP_AWAKE_BRIDGE_GLOBAL); // fork: keep awake
+    expect(REMOTE_CURSOR_SSH_BRIDGE_GLOBAL).toBe(SHARED_REMOTE_CURSOR_SSH_BRIDGE_GLOBAL); // fork: remote cursor SSH tunnel
   });
 });

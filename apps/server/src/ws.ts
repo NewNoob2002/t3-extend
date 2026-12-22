@@ -2511,6 +2511,8 @@ export const layerWsRpc = (
               : directEndpoints.resolve()),
         });
 
+        const remoteSshUsername = yield* HostProcess.Username; // fork: built-in remote Cursor SSH tunnel
+
         return {
           environment:
             directFileAttachments && environment.capabilities.fileAttachments !== undefined
@@ -2525,6 +2527,7 @@ export const layerWsRpc = (
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
+          ...(remoteSshUsername === null ? {} : { remoteSshUsername }), // fork: built-in remote Cursor SSH tunnel
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,
