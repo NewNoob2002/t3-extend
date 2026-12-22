@@ -63,7 +63,7 @@ export function QuotaRing({
     >
       <span
         className={cn(
-          "grid place-items-center rounded-full font-semibold leading-none tabular-nums",
+          "relative z-10 grid place-items-center rounded-full font-semibold leading-none tabular-nums",
           dims.inner,
           dims.text,
           innerSurfaceClassName,
@@ -77,7 +77,12 @@ export function QuotaRing({
           className="pointer-events-none absolute inset-0"
           style={{ transform: `rotate(${tickDegrees}deg)` }}
         >
-          <span className="mx-auto block h-2 w-0.5 -translate-y-0.5 rounded-full bg-foreground ring-1 ring-popover" />
+          <span
+            className={cn(
+              "mx-auto block w-0.5 -translate-y-0.5 rounded-full bg-foreground ring-1 ring-popover",
+              size === "sm" ? "h-1.5" : "h-2",
+            )}
+          />
         </span>
       ) : null}
     </span>

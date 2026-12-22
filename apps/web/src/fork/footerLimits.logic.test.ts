@@ -192,4 +192,49 @@ describe("footer limits", () => {
     });
     expect(splitUsageWindowLabel("每周")).toEqual({ family: null, period: "每周" });
   });
+
+  it("carries full quota windows and metadata for other saved accounts", () => {
+    const [entry] = collectFooterLimits(
+      [
+        provider("antigravity", [window("gemini-weekly", "weekly", 20)], {
+          driver: "antigravity",
+          auth: {
+            status: "authenticated",
+            accounts: [
+              { id: "acc-cur", email: "cur@example.com", plan: "Ultra", current: true },
+              {
+                id: "acc-other",
+                email: "other@example.com",
+                plan: "Pro",
+                current: false,
+                refreshable: true,
+                usageLimits: {
+                  checkedAt: CHECKED_AT,
+                  windows: [
+                    window("gemini-weekly", "weekly", 90),
+                    window("gemini-5h", "session", 15),
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      ],
+      (item) => item.instanceId,
+      FRESH,
+    );
+    expect(entry?.otherAccounts).toHaveLength(1);
+    expect(entry?.otherAccounts[0]).toMatchObject({
+      id: "acc-other",
+      email: "other@example.com",
+      plan: "Pro",
+      remaining: 10,
+      severity: "warning",
+      refreshable: true,
+    });
+    expect(entry?.otherAccounts[0]?.windows.map((item) => item.id)).toEqual([
+      "gemini-5h",
+      "gemini-weekly",
+    ]);
+  });
 });

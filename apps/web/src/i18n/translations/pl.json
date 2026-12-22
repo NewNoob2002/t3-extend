@@ -24922,7 +24922,6 @@
   "9915572f1f5d2fac": ["Do tej pory zostało ", ["timeLeft"], "%"],
   "1c882890d60a10ff": "Przywraca",
   "978ddc74c8ebe025": ["+", ["percent"], "% puli"],
-  "a8a79aa2f38c0d46": "Segment",
   "a8358b28ec9bcf39": "Switch to remaining",
   "02498967de657411": "Switch to used",
   "f98314f81baabaea": "Not used yet",
@@ -24940,9 +24939,10 @@
       }
     ]
   ],
+  "834d22a18dc001c3": "Usage display style",
+  "3aefc20d56684567": "Rings",
+  "6d0005cc57c3865e": "Paski",
   "da123e4da8c9922e": "Usage display mode",
-  "8df7cab528d61531": "wykorzystano",
-  "a00e74aaa421c524": "zostało",
   "79dc57b3b1a40f91": [
     {
       "t": "span",

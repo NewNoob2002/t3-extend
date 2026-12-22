@@ -10,11 +10,14 @@ import {
 } from "../state/environments";
 import { useQuietThreadShell } from "../state/entities";
 import { resolveActiveThreadRouteRef } from "../threadRoutes";
+import { type FooterLimitEnvironment } from "./footerLimits.logic";
 import { type FooterScope, resolveFooterScope } from "./footerScope.logic";
 
 export interface FooterScopeView extends FooterScope {
   /** Names the machine only when more than one environment is connected. */
   readonly machineLabel: string | null;
+  /** All currently connected environments, for switching inside footer panels. */
+  readonly connectedEnvironments: readonly FooterLimitEnvironment[];
 }
 
 export function useFooterScope(scopedProjectRefs: readonly ScopedProjectRef[]): FooterScopeView {
@@ -35,10 +38,17 @@ export function useFooterScope(scopedProjectRefs: readonly ScopedProjectRef[]): 
       : null;
 
   const scope = resolveFooterScope({ scopedProjectRefs, routeProjectRef, primaryEnvironmentId });
+  const connectedSet = new Set(connectedIds);
+  const connectedEnvironments: FooterLimitEnvironment[] = summaries
+    .filter((summary) => connectedSet.has(summary.environmentId))
+    .map((summary) => ({
+      environmentId: summary.environmentId,
+      label: summary.environmentLabel,
+    }));
   const machineLabel =
-    connectedIds.length > 1 && scope.environmentId !== null
-      ? (summaries.find((summary) => summary.environmentId === scope.environmentId)
-          ?.environmentLabel ?? null)
+    connectedEnvironments.length > 1 && scope.environmentId !== null
+      ? (connectedEnvironments.find((entry) => entry.environmentId === scope.environmentId)
+          ?.label ?? null)
       : null;
-  return { ...scope, machineLabel };
+  return { ...scope, machineLabel, connectedEnvironments };
 }
