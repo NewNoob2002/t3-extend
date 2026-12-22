@@ -616,6 +616,15 @@ fork 只保留一处修复：**时钟偏差**。上游 `packages/client-runtime/
 
 **老用户的残留数据。** 以前放行的端口记在 `<stateDir>/loopback-gateway-allowed-ports.json`，现在没有代码读它，启动不受影响，可以手动删；web 的"停止转发"记在 localStorage，同样不再读。
 
+## 远程环境的 Cursor 内置 SSH 隧道
+
+没有原生 SSH 路由（既不是通过 SSH 路由添加，也没有广播 Tailscale / mDNS）的 POSIX（macOS / Linux）远端，在桌面端打开文件或目录时会自动回落到 T3 内置的 Cursor SSH 隧道，**仅支持 Cursor**（Windows 远端暂未支持，已记入看板待办 `TE-1`）。
+
+- **零配置、不改用户 `~/.ssh`**：利用 Cursor `anysphere.remote-ssh` 支持 `ssh-remote+<hex-JSON>` 里携带 `sshArgs` 的能力，在桌面端 `<stateDir>/remote-cursor-ssh/` 下托管独立的 Ed25519 密钥对（0600）、`known_hosts`（0600）与持久化的本地端口表 `ports.json`，别名统一用 `t3x-<环境短名>-<8位哈希>`，通过 `-o HostName=127.0.0.1` 和 `-o HostKeyAlias=<别名>` 连接到本机监听口，不修改 `~/.ssh/config`、`~/.ssh/known_hosts` 和 `~/.ssh/id_*`。
+- **本地监听口与资源回收**：每台用过的远程机器持久化记住首选本地端口，首次打开按需绑定并常驻到桌面应用退出，下次启动自动预绑回原端口（让 Cursor 的 Recent 列表也能直接续连）；空闲监听口仅占几 KB、0 WebSocket；真正的数据 WebSocket 随 SSH 连接按需建立，Cursor 关闭或环境被移除时立即销毁。本地监听口在 Linux / macOS 上校验连接属主（与 `LoopbackTunnel` 相同）。
+- **远端零 `sshd` 依赖**：服务端在 `apps/server/src/fork/remoteCursorSsh/` 暴露 `GET /api/fork/remote-ssh`（纯 JS `ssh2@1.17.0` 的 `Server.injectSocket`，`pnpm-workspace.yaml` 已屏蔽可选原生依赖 `cpu-features`），不监听任何额外端口。复用预览隧道开关（`allowsPreviewTunnel`）、`AuthTerminalOperateScope` 媒体票据和 `SessionStore.awaitInvalidation`；主机密钥持久在 `<secretsDir>/fork-remote-ssh-host-ed25519`（0600），每次连接只接受握手头 `x-t3x-ssh-public-key` 绑定的那一把公钥；`direct-tcpip` 仅放行回环且拒绝 server 自身端口，`openssh.streamlocal` 放行 Unix socket 转发。
+- **上游文件里的接线（均带 `// fork:`）**：`packages/contracts/src/{environment,server}.ts`（`remoteCursorSshTunnel` 能力与 `remoteSshUsername`）、`apps/server/src/{environment/ServerEnvironment,ws,server}.ts`、`apps/desktop/src/{main,preload,ipc/DesktopIpcHandlers}.ts`、`apps/web/src/{remoteOpen,fileContextMenu,browser/ElectronBrowserHost,components/chat/OpenInPicker,components/chat/OpenInPickerShortcut}.ts(x)`。
+
 ## 打包与签名
 
 ### 发布（GitHub Actions）

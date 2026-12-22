@@ -21,6 +21,7 @@ import {
   useRemoteCapableEditors,
   useRemoteOpenResolution,
 } from "./remoteOpen";
+import { openInRemoteCursorTunnel } from "./fork/remoteCursorSsh"; // fork: remote cursor SSH tunnel
 import { serverEnvironment } from "./state/server";
 import { useEnvironmentScope } from "./state/session";
 import { shellEnvironment } from "./state/shell";
@@ -122,13 +123,18 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isLocalExec = mode === "local-exec" && canOperateHost;
   const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
+  // fork: remote cursor SSH tunnel
+  const remoteCursorTunnel =
+    remoteOpen.state.mode === "remote-cursor-tunnel" ? remoteOpen.state : null;
 
   const localEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
   const availableEditors = isLocalExec
     ? (localEditors ?? [])
     : mode === "remote-links"
       ? remoteCapableEditors
-      : [];
+      : mode === "remote-cursor-tunnel" && remoteCapableEditors.includes("cursor")
+        ? (["cursor"] as const)
+        : [];
   // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
   const revealLabel = useAtomValue(configAtom, (config) =>
     isLocalExec &&
@@ -173,6 +179,29 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
         isFile: target.isDirectory !== true,
       });
       if (url !== undefined && (await openRemoteEditorUrl(url))) return;
+      toastManager.add({
+        type: "error",
+        title: editorFailureTitle(editor),
+        description: absolutePath,
+      });
+      return;
+    }
+    // fork: remote cursor SSH tunnel
+    if (remoteCursorTunnel !== null) {
+      if (
+        editor === "cursor" &&
+        (await openInRemoteCursorTunnel({
+          environmentId: remoteCursorTunnel.environmentId,
+          alias: remoteCursorTunnel.alias,
+          ...(remoteCursorTunnel.username === undefined
+            ? {}
+            : { username: remoteCursorTunnel.username }),
+          absolutePath,
+          isFile: target.isDirectory !== true,
+        }))
+      ) {
+        return;
+      }
       toastManager.add({
         type: "error",
         title: editorFailureTitle(editor),

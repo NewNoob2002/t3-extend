@@ -414,7 +414,12 @@
     "Providers": "provider 设置",
     "Agents reach HTTP MCP servers through T3 Extend, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.": "Agent 通过 T3 Extend 访问 HTTP MCP 服务器；登录由 T3 Extend 代办，agent 的配置里不会留下登录信息。在别处登录过的服务器需要在这里重新登录。打开着的对话会在其 agent 重启后切换过来。",
     "Eligible usage in T3 Extend uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.": "在 T3 Extend 中，符合条件的用量会使用你的 ChatGPT 套餐。共享用量和额度设置请在 ChatGPT 中管理。",
-    "We do not recommend managing multiple {providerName} accounts in T3 Extend.": "不建议在 T3 Extend 里管理多个 {providerName} 账号。"
+    "We do not recommend managing multiple {providerName} accounts in T3 Extend.": "不建议在 T3 Extend 里管理多个 {providerName} 账号。",
+    "Preview tunnel is turned off on {environment}": "{environment} 上已关闭预览隧道",
+    "Preview tunnel is turned off on this machine": "这台机器上已关闭预览隧道",
+    "Install Cursor to open on {environment}": "安装 Cursor 后即可在 {environment} 上打开",
+    "Install Cursor to open on this machine": "安装 Cursor 后即可在这台机器上打开",
+    "Opens in Cursor over T3 Extend tunnel": "通过 T3 Extend 隧道在 Cursor 中打开"
   },
   "keepEnglish": ["DM Sans", "MesloLGS NF", "provider", "{environment} · {detail}", "{speed}×"]
 }

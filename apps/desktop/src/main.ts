@@ -77,6 +77,7 @@ import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublishe
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
 import * as DesktopSelfHost from "./selfHost/DesktopSelfHost.ts"; // fork: self-hosted connection
 import * as DesktopBackgroundService from "./fork/backgroundService/DesktopBackgroundService.ts"; // fork: background service
+import * as DesktopRemoteCursorSsh from "./fork/remoteCursorSsh/DesktopRemoteCursorSsh.ts"; // fork: remote cursor SSH tunnel
 import * as DesktopPet from "./fork/pet/DesktopPet.ts"; // fork: desktop pet
 import * as DesktopUpdatePolicy from "./updates/DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./updates/DesktopUpdates.ts";
@@ -185,6 +186,7 @@ const layerDesktopServerExposure = DesktopServerExposure.layer.pipe(
 
 const layerDesktopPreview = PreviewManager.layer.pipe(
   Layer.provideMerge(LoopbackTunnel.layer),
+  Layer.provideMerge(DesktopRemoteCursorSsh.layer), // fork: remote cursor SSH tunnel
   Layer.provideMerge(DesktopBrowserHost.layer),
   // IPC needs both services on the same BrowserSession.
   Layer.provideMerge(BrowserImport.layer.pipe(Layer.provide(LinuxBrowserSecret.layer))),

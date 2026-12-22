@@ -4,11 +4,14 @@ import {
   type ConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import {
+  allowsPreviewTunnel, // fork: remote cursor SSH tunnel
+  AuthTerminalOperateScope, // fork: remote cursor SSH tunnel
   REMOTE_CAPABLE_EDITOR_IDS,
   type EditorId,
   type EnvironmentId,
   type RemoteOpenTarget,
 } from "@t3tools/contracts";
+import { remoteCursorSshAlias } from "@t3tools/shared/forkRemoteCursorSsh"; // fork: remote cursor SSH tunnel
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
@@ -17,9 +20,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { browserClientOs, type BrowserIdentity } from "~/connection/clientMetadata";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";
+import { getRemoteCursorSshBridge } from "~/fork/remoteCursorSsh"; // fork: remote cursor SSH tunnel
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { environmentPresentations } from "~/state/presentation";
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { environmentSession, sessionHasScope } from "~/state/session"; // fork: remote cursor SSH tunnel
 
 export interface RemoteOpenHost {
   readonly kind: "ssh-alias" | RemoteOpenTarget["kind"];
@@ -30,7 +35,17 @@ export interface RemoteOpenHost {
 export type RemoteOpenState =
   | { readonly mode: "local-exec" }
   | { readonly mode: "remote-links"; readonly host: RemoteOpenHost }
-  | { readonly mode: "remote-unavailable" };
+  // fork: remote cursor SSH tunnel
+  | {
+      readonly mode: "remote-cursor-tunnel";
+      readonly environmentId: EnvironmentId;
+      readonly alias: string;
+      readonly username?: string;
+    }
+  | {
+      readonly mode: "remote-unavailable";
+      readonly reason?: "preview-tunnel-disabled"; // fork: remote cursor SSH tunnel
+    };
 
 export type RemoteOpenMode = RemoteOpenState["mode"];
 
@@ -71,6 +86,15 @@ export function resolveRemoteOpenState(input: {
   readonly remoteOpenTargets: ReadonlyArray<RemoteOpenTarget> | undefined;
   readonly isDesktopRenderer: boolean;
   readonly hostEnvironmentId: string | null;
+  // fork: remote cursor SSH tunnel fallback when no direct SSH route exists
+  readonly remoteCursorTunnel?: {
+    readonly bridgeAvailable: boolean;
+    readonly supported: boolean;
+    readonly previewTunnelAllowed: boolean;
+    readonly canOperateTerminal: boolean;
+    readonly username?: string;
+    readonly label?: string | null;
+  };
 }): RemoteOpenState {
   const { target } = input;
   if (target === null || target.environmentId === input.hostEnvironmentId) {
@@ -109,11 +133,36 @@ export function resolveRemoteOpenState(input: {
   if (advertised !== undefined) {
     return { mode: "remote-links", host: advertised };
   }
+  // fork: fall back to T3's built-in remote Cursor SSH tunnel when no direct SSH route exists.
+  const tunnel = input.remoteCursorTunnel;
+  if (tunnel?.bridgeAvailable && tunnel.supported) {
+    if (!tunnel.previewTunnelAllowed) {
+      return { mode: "remote-unavailable", reason: "preview-tunnel-disabled" };
+    }
+    if (tunnel.canOperateTerminal) {
+      return {
+        mode: "remote-cursor-tunnel",
+        environmentId: target.environmentId,
+        alias: remoteCursorSshAlias(target.environmentId, tunnel.label ?? target.label),
+        ...(tunnel.username === undefined ? {} : { username: tunnel.username }),
+      };
+    }
+  }
   return REMOTE_UNAVAILABLE;
 }
 
 function remoteOpenStatesEqual(previous: RemoteOpenState, next: RemoteOpenState): boolean {
   if (previous.mode !== next.mode) return false;
+  if (previous.mode === "remote-unavailable" && next.mode === "remote-unavailable") {
+    return previous.reason === next.reason; // fork: remote cursor SSH tunnel
+  }
+  if (previous.mode === "remote-cursor-tunnel" && next.mode === "remote-cursor-tunnel") {
+    return (
+      previous.environmentId === next.environmentId &&
+      previous.alias === next.alias &&
+      previous.username === next.username
+    );
+  }
   if (previous.mode !== "remote-links" || next.mode !== "remote-links") return true;
   return (
     previous.host.kind === next.host.kind &&
@@ -130,13 +179,29 @@ const remoteOpenResolutionAtom = Atom.family((environmentId: EnvironmentId) =>
     if (entry === null) {
       return UNRESOLVED_REMOTE_OPEN;
     }
+    const serverConfig = presentation?.serverConfig ?? null;
+    const canOperateTerminal = sessionHasScope(
+      get(environmentSession.sessionStateAtom(environmentId)),
+      AuthTerminalOperateScope,
+    );
     const next: RemoteOpenResolution = {
       state: resolveRemoteOpenState({
         target: entry.target,
         routes: connectionRoutes(entry),
-        remoteOpenTargets: presentation?.serverConfig?.remoteOpenTargets,
+        remoteOpenTargets: serverConfig?.remoteOpenTargets,
         isDesktopRenderer: window.desktopBridge !== undefined,
         hostEnvironmentId: get(hostEnvironmentIdAtom),
+        // fork: remote cursor SSH tunnel
+        remoteCursorTunnel: {
+          bridgeAvailable: getRemoteCursorSshBridge() !== undefined,
+          supported: serverConfig?.environment.capabilities.remoteCursorSshTunnel === true,
+          previewTunnelAllowed: serverConfig !== null && allowsPreviewTunnel(serverConfig),
+          canOperateTerminal,
+          ...(serverConfig?.remoteSshUsername === undefined
+            ? {}
+            : { username: serverConfig.remoteSshUsername }),
+          label: serverConfig?.environment.label ?? entry.target.label,
+        },
       }),
       isResolved: true,
     };

@@ -144,6 +144,7 @@ import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
+import * as ForkRemoteCursorSsh from "./fork/remoteCursorSsh/ForkRemoteCursorSsh.ts"; // fork: built-in remote Cursor SSH tunnel
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
@@ -623,6 +624,7 @@ const layerTerminal = TerminalManager.layer(
 
 const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(PreviewTunnel.layer),
+  Layer.provideMerge(ForkRemoteCursorSsh.layer), // fork: built-in remote Cursor SSH tunnel
   Layer.provideMerge(PreviewManager.layer),
   Layer.provideMerge(layerPortScanner),
 );
@@ -1054,6 +1056,7 @@ const layerMakeRoutes = Layer.mergeAll(
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
+    ForkRemoteCursorSsh.routeLayer, // fork: built-in remote Cursor SSH tunnel
     ServerHttp.layerStaticAndDevRoute,
     DeviceAssertionAuth.layerRoute, // fork: POST /oauth/t3x-device
     Ws.layer,

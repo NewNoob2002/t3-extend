@@ -287,6 +287,7 @@ export const make = Effect.gen(function* () {
       threadWorkspaceMoves: true,
       ...(hostPlatform === "win32" ? {} : { localServerStop: true }),
       previewTunnelSetting: true,
+      ...(hostPlatform === "win32" ? {} : { remoteCursorSshTunnel: true }), // fork: built-in remote Cursor SSH tunnel
       environmentIcon: true,
       environmentName: true,
       projectCloneTracking: true,

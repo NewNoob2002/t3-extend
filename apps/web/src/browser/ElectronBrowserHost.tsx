@@ -23,6 +23,7 @@ import {
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewEnvironment } from "~/state/preview";
 import { readPreviewTunnelUrl } from "~/state/previewTunnel";
+import { startRemoteCursorSshBridge } from "~/fork/remoteCursorSsh"; // fork: remote cursor SSH tunnel
 import { useEnvironmentScope } from "~/state/session";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
@@ -125,6 +126,7 @@ export function startElectronBrowserHost(): () => void {
         preview.resolveTunnelAccess(requestId, url),
       );
     }),
+    startRemoteCursorSshBridge(), // fork: remote cursor SSH tunnel
   ];
   return () => {
     for (const dispose of disposers) dispose();

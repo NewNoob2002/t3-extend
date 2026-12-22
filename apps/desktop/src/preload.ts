@@ -20,6 +20,11 @@ import type { BackgroundServiceBridge } from "@t3tools/shared/backgroundService"
 import * as BackgroundServiceChannels from "./fork/backgroundService/channels.ts"; // fork: background service
 import type { PetBridge, PetSettings, PetWindowEvent } from "@t3tools/shared/desktopPet"; // fork: desktop pet
 import * as PetChannels from "./fork/pet/petChannels.ts"; // fork: desktop pet
+import type {
+  RemoteCursorSshAccessRequest,
+  RemoteCursorSshBridge,
+} from "@t3tools/shared/forkRemoteCursorSsh"; // fork: remote cursor SSH tunnel
+import * as RemoteCursorSshChannels from "./fork/remoteCursorSsh/channels.ts"; // fork: remote cursor SSH tunnel
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
@@ -143,6 +148,33 @@ contextBridge.exposeInMainWorld(BackgroundServiceChannels.BACKGROUND_SERVICE_BRI
   setEnabled: (enabled) =>
     ipcRenderer.invoke(BackgroundServiceChannels.SET_BACKGROUND_SERVICE_ENABLED_CHANNEL, enabled),
 } satisfies BackgroundServiceBridge);
+
+// fork: remote cursor SSH tunnel
+contextBridge.exposeInMainWorld(RemoteCursorSshChannels.REMOTE_CURSOR_SSH_BRIDGE_GLOBAL, {
+  openInCursor: (input) =>
+    ipcRenderer.invoke(RemoteCursorSshChannels.REMOTE_CURSOR_SSH_OPEN_CHANNEL, input),
+  onAccessRequest: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, request: RemoteCursorSshAccessRequest) =>
+      listener(request);
+    ipcRenderer.on(RemoteCursorSshChannels.REMOTE_CURSOR_SSH_ACCESS_REQUEST_CHANNEL, wrapped);
+    return () => {
+      ipcRenderer.removeListener(
+        RemoteCursorSshChannels.REMOTE_CURSOR_SSH_ACCESS_REQUEST_CHANNEL,
+        wrapped,
+      );
+    };
+  },
+  resolveAccess: (requestId, url) =>
+    ipcRenderer.invoke(RemoteCursorSshChannels.REMOTE_CURSOR_SSH_ACCESS_RESPONSE_CHANNEL, {
+      requestId,
+      url,
+    }),
+  syncEnvironments: (environmentIds) =>
+    ipcRenderer.invoke(
+      RemoteCursorSshChannels.REMOTE_CURSOR_SSH_SYNC_ENVIRONMENTS_CHANNEL,
+      environmentIds,
+    ),
+} satisfies RemoteCursorSshBridge);
 
 // fork: desktop pet
 const petInvoke = (channel: string, payload?: unknown) => ipcRenderer.invoke(channel, payload);

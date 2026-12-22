@@ -129,6 +129,70 @@ describe("resolveRemoteOpenState", () => {
       ).toEqual({ mode: "remote-unavailable" });
     }
   });
+
+  // fork: built-in remote Cursor SSH tunnel fallback
+  it("falls back to T3's built-in remote Cursor SSH tunnel when no direct SSH route exists", () => {
+    const state = resolveRemoteOpenState({
+      target: new RelayConnectionTarget({ environmentId, label: "Dev Box" }),
+      routes: [],
+      isDesktopRenderer: true,
+      remoteOpenTargets: [],
+      hostEnvironmentId: null,
+      remoteCursorTunnel: {
+        bridgeAvailable: true,
+        supported: true,
+        previewTunnelAllowed: true,
+        canOperateTerminal: true,
+        username: "alice",
+        label: "Dev Box",
+      },
+    });
+    expect(state).toMatchObject({
+      mode: "remote-cursor-tunnel",
+      environmentId,
+      username: "alice",
+    });
+    if (state.mode !== "remote-cursor-tunnel") throw new Error("Expected tunnel state");
+    expect(state.alias).toMatch(/^t3x-dev-box-[0-9a-f]{8}$/);
+
+    // Direct SSH routes keep priority over the built-in tunnel.
+    expect(
+      resolveRemoteOpenState({
+        target: new RelayConnectionTarget({ environmentId, label: "Dev Box" }),
+        routes: [],
+        isDesktopRenderer: true,
+        remoteOpenTargets: TAILSCALE_TARGETS,
+        hostEnvironmentId: null,
+        remoteCursorTunnel: {
+          bridgeAvailable: true,
+          supported: true,
+          previewTunnelAllowed: true,
+          canOperateTerminal: true,
+          username: "alice",
+        },
+      }),
+    ).toEqual({
+      mode: "remote-links",
+      host: { kind: "tailscale", host: "sol.tail1234.ts.net" },
+    });
+
+    // Disabled preview tunnel reports explicit reason.
+    expect(
+      resolveRemoteOpenState({
+        target: new RelayConnectionTarget({ environmentId, label: "Dev Box" }),
+        routes: [],
+        isDesktopRenderer: true,
+        remoteOpenTargets: [],
+        hostEnvironmentId: null,
+        remoteCursorTunnel: {
+          bridgeAvailable: true,
+          supported: true,
+          previewTunnelAllowed: false,
+          canOperateTerminal: true,
+        },
+      }),
+    ).toEqual({ mode: "remote-unavailable", reason: "preview-tunnel-disabled" });
+  });
 });
 
 describe("remoteFallbackEditors", () => {

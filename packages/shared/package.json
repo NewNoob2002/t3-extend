@@ -8,6 +8,10 @@
       "import": "./src/forkIdentity.ts"
     },
     "./directoryEntries": "./src/directoryEntries.ts",
+    "./forkRemoteCursorSsh": {
+      "types": "./src/forkRemoteCursorSsh.ts",
+      "import": "./src/forkRemoteCursorSsh.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",

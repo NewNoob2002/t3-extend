@@ -12,8 +12,10 @@ const state = vi.hoisted(() => ({
     environment: { platform: { os: "linux" } },
   },
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
+  remoteCapableEditors: ["vscode"] as ReadonlyArray<"vscode" | "cursor">,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
   openRemoteEditorUrl: vi.fn(async (_url: string) => true),
+  openInRemoteCursorTunnel: vi.fn(async () => true),
 }));
 
 vi.mock("@effect/atom-react", () => ({
@@ -33,8 +35,11 @@ vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.openInE
 vi.mock(import("./remoteOpen"), async (original) => ({
   ...(await original()),
   useRemoteOpenResolution: () => state.remoteOpen,
-  useRemoteCapableEditors: () => ["vscode"],
+  useRemoteCapableEditors: () => state.remoteCapableEditors,
   openRemoteEditorUrl: state.openRemoteEditorUrl,
+}));
+vi.mock("./fork/remoteCursorSsh", () => ({
+  openInRemoteCursorTunnel: state.openInRemoteCursorTunnel,
 }));
 
 const BASE_TARGET = {
@@ -86,6 +91,7 @@ describe("useFileContextMenu", () => {
 
   it("opens files on the server host when remote open is local-exec", async () => {
     state.remoteOpen = { state: { mode: "local-exec" }, isResolved: true };
+    state.remoteCapableEditors = ["vscode"];
     state.openInEditor.mockClear();
     const menu = useFileContextMenu(BASE_TARGET.environmentId);
 
@@ -110,5 +116,40 @@ describe("useFileContextMenu", () => {
         },
       ],
     ]);
+  });
+
+  // fork: remote cursor SSH tunnel
+  it("exposes only Cursor and routes through T3 tunnel in remote-cursor-tunnel mode", async () => {
+    state.remoteCapableEditors = ["vscode", "cursor"];
+    state.remoteOpen = {
+      state: {
+        mode: "remote-cursor-tunnel",
+        environmentId: BASE_TARGET.environmentId,
+        alias: "t3x-box-12345678",
+        username: "alice",
+      },
+      isResolved: true,
+    };
+    state.openInRemoteCursorTunnel.mockClear();
+    state.openInEditor.mockClear();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+
+    expect(menu.buildItems(BASE_TARGET)).toEqual([
+      {
+        id: "open-with",
+        label: "Open with",
+        children: [{ id: "editor:cursor", label: "Cursor" }],
+      },
+    ]);
+    await menu.activate("editor:cursor", BASE_TARGET);
+    expect(state.openInEditor).not.toHaveBeenCalled();
+    expect(state.openInRemoteCursorTunnel).toHaveBeenCalledWith({
+      environmentId: BASE_TARGET.environmentId,
+      alias: "t3x-box-12345678",
+      username: "alice",
+      absolutePath: "/workspace/project/src/index.ts",
+      isFile: true,
+    });
+    state.remoteCapableEditors = ["vscode"];
   });
 });

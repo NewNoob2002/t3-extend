@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   clientEditors: ["vscode"] as readonly EditorId[],
   run: vi.fn(),
   openUrl: vi.fn(),
+  openTunnel: vi.fn(),
   setPreferred: vi.fn(),
   markHintSeen: vi.fn(),
   listeners: new Set<() => void>(),
@@ -76,6 +77,9 @@ vi.mock(import("../../remoteOpen"), async (importOriginal) => ({
   useRemoteOpenHint: () => [false, state.markHintSeen] as const,
   openRemoteEditorUrl: state.openUrl,
 }));
+vi.mock("../../fork/remoteCursorSsh", () => ({
+  openInRemoteCursorTunnel: state.openTunnel,
+}));
 
 import { OpenInPicker } from "./OpenInPicker";
 import type { FileManagerAction } from "./OpenInPicker.logic";
@@ -94,6 +98,7 @@ async function setup() {
   state.clientEditors = editors;
   state.run.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.openUrl.mockReset().mockResolvedValue(true);
+  state.openTunnel.mockReset().mockResolvedValue(true);
   state.setPreferred.mockReset();
   state.markHintSeen.mockReset();
   state.listeners.clear();
@@ -338,6 +343,55 @@ describe("thread pop-out windows", () => {
     expect(state.run).toHaveBeenLastCalledWith({
       environmentId: selected,
       input: { cwd: "/work/main-project", editor: "vscode", position: {} },
+    });
+  });
+});
+
+// fork: built-in remote Cursor SSH tunnel
+describe("remote cursor tunnel", () => {
+  it("opens only Cursor through T3's tunnel via button and shortcut", async () => {
+    await using fixture = await setup();
+    const {
+      screen,
+      renderPicker,
+      byLabel,
+      primaryButton,
+      menuItems,
+      click,
+      pressOpenFavorite,
+      FavoriteEditorFallback,
+    } = fixture;
+    state.clientEditors = ["vscode", "cursor"];
+    state.remote = {
+      mode: "remote-cursor-tunnel",
+      environmentId: selected,
+      alias: "t3x-box-12345678",
+      username: "alice",
+    };
+
+    await renderPicker(editors, false, { openInCwd: "/home/alice/repo/main.ts" });
+    await click(byLabel("Choose editor"));
+    const labels = menuItems().map((el) => el.textContent?.trim());
+    expect(labels.some((l) => l?.includes("Cursor"))).toBe(true);
+    expect(labels.some((l) => l?.includes("VS Code"))).toBe(false);
+
+    await click(primaryButton());
+    expect(state.openTunnel).toHaveBeenLastCalledWith({
+      environmentId: selected,
+      alias: "t3x-box-12345678",
+      username: "alice",
+      absolutePath: "/home/alice/repo/main.ts",
+      isFile: false,
+    });
+
+    state.openTunnel.mockClear();
+    await act(async () => screen.rerender(<FavoriteEditorFallback openInCwd="/home/alice/repo" />));
+    await pressOpenFavorite();
+    expect(state.openTunnel).toHaveBeenLastCalledWith({
+      environmentId: selected,
+      alias: "t3x-box-12345678",
+      username: "alice",
+      absolutePath: "/home/alice/repo",
     });
   });
 });
