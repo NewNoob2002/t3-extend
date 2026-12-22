@@ -10,10 +10,10 @@ The fork's design details, identity table, and merge rules are in [FORK.md](../.
 
 | Item                          | Value                                                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Latest upstream commit merged | `5637ac704f4a8fd40232386e75d41b4171fc63e8` (2026-12-12)                                                       |
-| Position in upstream          | 70 commits after `v0.1.16`                                                                                    |
-| Latest desktop/server release | 0.1.16-1.16                                                                                                   |
-| Latest Android release (APK)  | 2.5.0-1.16                                                                                                    |
+| Latest upstream commit merged | `6f455be597a83b860f6545135743eab99b5ed841` (2026-12-20)                                                       |
+| Position in upstream          | 691 commits after `v0.1.17`                                                                                   |
+| Latest desktop/server release | 0.1.17-1.17                                                                                                   |
+| Latest Android release (APK)  | 2.6.2-1.17                                                                                                    |
 | iOS                           | Internal TestFlight only. For a local Xcode build, see [install.md](../user/install.md#ios-build-it-yourself) |
 
 A version is the upstream release it is built on, then the fork's own `major.minor`: `0.1.11-1.0` is upstream 0.1.11 and T3 Extend 1.0. The Android app puts the same suffix on upstream's mobile version (`2.3.0-1.0`). The fork's number keeps counting up across upstream syncs; it does not restart at each one.
@@ -36,6 +36,7 @@ This table lists only syncs you can verify in git history. The merge commit is o
 | 2026-12-06 | `c0eed7328d`    | 2026-12-05           | `f3c8c50d00` | 2681    |
 | 2026-12-09 | `4a68c84103`    | 2026-12-07           | `83040488ed` | 523     |
 | 2026-12-13 | `5637ac704f`    | 2026-12-12           | `f61362ecea` | 1430    |
+| 2026-12-20 | `6f455be597`    | 2026-12-20           | `e4a4a19f0b` | 3183    |
 
 Upstream was also merged in before 2026-11-04, but those merges did not leave an upstream commit ID we can verify, so they are not listed. The conflicts and trade-offs of each sync are recorded in the [Syncing upstream](../../FORK.md#同步上游) section of FORK.md.
 
@@ -54,9 +55,14 @@ Upstream was also merged in before 2026-11-04, but those merges did not leave an
 - **Outputs.** At the end of each reply, the fork lists the files and links that turn produced. The thread header (web) or the title bar (phone) shows the outputs of the whole thread. It makes no extra model calls. See [Outputs](../../FORK.md#产出) in FORK.md.
 - **Context ring and tokens per second.** Beside the composer, a context usage ring and the output speed of the last turn are always visible. You can click "Compact now" in the ring. The speed shows only when the provider reports usage for that turn. Without that data, it is hidden. See [Context ring and output speed](../../FORK.md#上下文圆环与输出速度) in FORK.md.
 
+### Coordination and board
+
+- **Master Bot and project board.** A floating Master Bot coordinator and a four-swimlane project board (To do, Doing, Needs review, Done) organize work across linked hosts, with quick capture, embedded live chat in card drawers, Bot schedules, and `t3_board_*` MCP tools available in ordinary chats.
+
 ### Connections and remote use
 
 - **Self-hosted connections.** Run a registry, frps, and Caddy on your own VPS instead of T3 Connect, so your computers and phone can connect to each other without the official relay or Cloudflare. You deploy the server with one command. Each computer and phone gets its own device key. If a connection fails, it does not fall back to the official service. See [Self-hosted connections](../../FORK.md#自建连接) in FORK.md. For deployment steps, see [infra/self-host/README.md](../../infra/self-host/README.md) (in Chinese). For the user guide, see [remote-access.md](../user/remote-access.md#your-own-server).
+- **Built-in remote Cursor SSH tunnel.** On desktop, opening files or folders on a linked macOS or Linux host without a direct SSH route falls back to an SSH tunnel carried over T3 Extend's own transport. It needs no `sshd` on the remote machine and does not touch `~/.ssh`. Cursor only. See [Built-in remote Cursor SSH tunnel](../../FORK.md#远程环境的-cursor-内置-ssh-隧道) in FORK.md.
 - **Clock skew in the preview tunnel.** Remote `localhost` forwarding is upstream's preview tunnel, unchanged. T3 Extend only fixes how its tickets expire when the two machines' clocks differ by minutes. See [Localhost forwarding for remote environments](../../FORK.md#远程环境的-localhost-转发) in FORK.md.
 - **New browser tabs on the phone.** On the phone, you can create a Browser tab yourself and open a page on the host (`localhost` means the host). The page is rendered on the host, and the phone only receives the picture. See [New browser tabs on the phone](../../FORK.md#手机新建浏览器标签页) in FORK.md. For the user guide, see [remote-access.md](../user/remote-access.md#browser-on-a-remote-environment).
 - **Push on Android without Google.** Agent alerts arrive through UnifiedPush (typically with ntfy running on your own VPS). Nothing goes through Firebase, Cloudflare, or Clerk, and the payload is end-to-end encrypted. See [Push without Google](../../FORK.md#不依赖-google-的推送android) in FORK.md. For the user guide, see [mobile-notifications.md](../user/mobile-notifications.md#push-without-google).
