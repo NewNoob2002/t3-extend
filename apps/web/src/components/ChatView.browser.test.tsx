@@ -1308,6 +1308,41 @@ it("renames, regenerates title, pins to a compact project-logo tab, and runs clo
     expect(first.querySelector('button[aria-label="Close tab"]')).toBeNull();
     expect(first.textContent).not.toContain(b.title);
     expect(document.querySelector("[data-chat-tab-separator]")).not.toBeNull();
+    // Unpinned tabs show their project icon on the left by default.
+    expect(tabNodes()[1]!.querySelector("[data-chat-tab-logo]")).not.toBeNull();
+    expect(tabNodes()[2]!.querySelector("[data-chat-tab-logo]")).not.toBeNull();
+  });
+
+  // Right-clicking empty space on the tab strip toggles project icons on unpinned tabs.
+  const openStripMenu = async () => {
+    const strip = document.querySelector<HTMLElement>("[data-chat-tab-strip]")!;
+    const rect = strip.getBoundingClientRect();
+    strip.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.right - 12,
+        clientY: rect.top + rect.height / 2,
+      }),
+    );
+    await expect.element(page.getByRole("menu")).toBeVisible();
+  };
+  await openStripMenu();
+  const showIconsItem = page.getByRole("menuitemradio", { name: "Show project icons" });
+  await expect.element(showIconsItem).toHaveAttribute("aria-checked", "true");
+  await userEvent.click(showIconsItem);
+  await vi.waitFor(() => {
+    expect(tabNodes()[0]!.querySelector("[data-chat-tab-logo]")).not.toBeNull();
+    expect(tabNodes()[1]!.querySelector("[data-chat-tab-logo]")).toBeNull();
+    expect(tabNodes()[2]!.querySelector("[data-chat-tab-logo]")).toBeNull();
+  });
+  await openStripMenu();
+  const hiddenIconsItem = page.getByRole("menuitemradio", { name: "Show project icons" });
+  await expect.element(hiddenIconsItem).toHaveAttribute("aria-checked", "false");
+  await userEvent.click(hiddenIconsItem);
+  await vi.waitFor(() => {
+    expect(tabNodes()[1]!.querySelector("[data-chat-tab-logo]")).not.toBeNull();
+    expect(tabNodes()[2]!.querySelector("[data-chat-tab-logo]")).not.toBeNull();
   });
 
   // Renaming a pinned tab expands temporarily for the input, then collapses back on Escape.

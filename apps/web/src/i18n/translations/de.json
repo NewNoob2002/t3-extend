@@ -9476,6 +9476,8 @@
   "6292b3261c117cdc": "Chat-Tab schließen",
   "a2f498d9d1d7226b": "Nächster Chat-Tab",
   "b5d3a75d9fa997b2": "Vorheriger Chat-Tab",
+  "4e2a50d379f28b87": "Hide tab project icons",
+  "e216618d1b0e4ca4": "Show tab project icons",
   "f8aa657622af5eee": "Geschlossenen Chat-Tab wieder öffnen",
   "cc818b9c04ff70a3": "Bereiche",
   "9fec2f3db8026965": "Terminal-Leiste",
@@ -9501,6 +9503,7 @@
   "902839a3573d25fe": "Pin tab",
   "641da20a65c0e777": "Reopen closed tab",
   "4ff3f89d244fdcd5": "Close to the left",
+  "391df6c57a0c7841": "Show project icons",
   "fc37d0dc21caa8aa": [
     [
       "count",

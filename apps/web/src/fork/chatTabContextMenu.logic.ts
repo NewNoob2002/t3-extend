@@ -110,3 +110,23 @@ export function buildChatTabContextMenuItems(
 
   return joinMenuGroups([titleGroup, tabGroup, closeGroup]);
 }
+
+export type ChatTabStripContextMenuAction = "toggle-project-icons";
+
+export interface ChatTabStripContextMenuState {
+  readonly showProjectIcons: boolean;
+}
+
+/** Context menu for empty space in the chat tab strip. */
+export function buildChatTabStripContextMenuItems(
+  state: ChatTabStripContextMenuState,
+  resolve: MessageResolver = mSource,
+): ReadonlyArray<ContextMenuItem<ChatTabStripContextMenuAction>> {
+  return [
+    {
+      id: "toggle-project-icons",
+      label: resolve(msg("Show project icons")),
+      checked: state.showProjectIcons,
+    },
+  ];
+}

@@ -60,7 +60,10 @@ export function ChatTabStatus(props: { readonly threadRef: ScopedThreadRef }) {
   const top = useChatTabTopStatus(props.threadRef);
   if (top === null) return null;
   return (
-    <span data-chat-tab-status="" className="flex shrink-0 items-center pl-2">
+    <span
+      data-chat-tab-status=""
+      className="flex shrink-0 items-center pl-2 group-has-[[data-chat-tab-logo]]/tab:pl-1"
+    >
       <SharedTooltipTrigger
         render={
           <span role="img" aria-label={top.label} className={cn("inline-flex", top.className)} />

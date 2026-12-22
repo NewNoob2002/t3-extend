@@ -65,6 +65,7 @@ interface ChatTabsState extends ChatTabsData {
   readonly reopen: () => ThreadRouteTarget | null;
   readonly setTiled: (tiled: boolean) => void;
   readonly setEdges: (edges: TileEdges) => void;
+  readonly setShowProjectIcons: (showProjectIcons: boolean) => void;
 }
 
 const dataOf = (state: ChatTabsState): ChatTabsData => ({
@@ -74,6 +75,7 @@ const dataOf = (state: ChatTabsState): ChatTabsData => ({
   edges: state.edges,
   closed: state.closed,
   seq: state.seq,
+  showProjectIcons: state.showProjectIcons,
 });
 
 const NEW_TAB_REQUEST_MS = 5000;
@@ -90,7 +92,8 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       data.activeId === current.activeId &&
       data.tiled === current.tiled &&
       data.edges === current.edges &&
-      data.closed === current.closed
+      data.closed === current.closed &&
+      data.showProjectIcons === current.showProjectIcons
     ) {
       return;
     }
@@ -151,6 +154,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => {
       commit({ ...data, tiled });
     },
     setEdges: (edges) => commit({ ...dataOf(get()), edges }),
+    setShowProjectIcons: (showProjectIcons) => commit({ ...dataOf(get()), showProjectIcons }),
   };
 });
 
