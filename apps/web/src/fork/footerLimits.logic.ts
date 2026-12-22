@@ -137,16 +137,51 @@ export type FooterLimitPanelItem =
       readonly limits: ServerProviderUsageLimits;
     };
 
+function readableUsageLimits(
+  limits: ServerProviderUsageLimits | undefined,
+): ServerProviderUsageLimits | undefined {
+  return limits !== undefined && limitsNotice(limits) === null && limits.windows.length > 0
+    ? limits
+    : undefined;
+}
+
+/**
+ * Antigravity stores per-account snapshots in `auth.accounts` and omits top-level `usageLimits`
+ * right after startup or an account switch. Fall back to the active (or first readable) account's
+ * snapshot so the footer chip and popover still show Antigravity alongside Codex/Claude.
+ */
+function resolveEffectiveUsageLimits(
+  provider: ServerProvider,
+): ServerProviderUsageLimits | undefined {
+  const direct = readableUsageLimits(provider.usageLimits);
+  if (direct !== undefined) return direct;
+  const accounts = provider.auth?.accounts ?? [];
+  const active = accounts.find((account) => account.current);
+  const activeReading = readableUsageLimits(active?.usageLimits);
+  if (activeReading !== undefined) return activeReading;
+  for (const account of accounts) {
+    const reading = readableUsageLimits(account.usageLimits);
+    if (reading !== undefined) return reading;
+  }
+  return undefined;
+}
+
 function providerAccountMetadata(
   provider: ServerProvider,
   clock: { readonly now: number; readonly staleAfterMs: number },
+  resolvedLimits?: ServerProviderUsageLimits,
 ) {
   const accounts = provider.auth?.accounts ?? [];
-  const active = accounts.find((account) => account.current);
+  const active =
+    accounts.find((account) => account.current) ??
+    (resolvedLimits !== undefined
+      ? accounts.find((account) => account.usageLimits === resolvedLimits)
+      : undefined);
   const email = active?.email ?? provider.auth?.email;
-  const plan = active?.plan ?? provider.usageLimits?.plan ?? provider.auth?.label;
+  const plan =
+    active?.plan ?? resolvedLimits?.plan ?? provider.usageLimits?.plan ?? provider.auth?.label;
   const otherAccounts: FooterLimitOtherAccount[] = accounts
-    .filter((account) => !account.current)
+    .filter((account) => account !== active)
     .map((account) => {
       const limits = account.usageLimits;
       const windows = limits ? sortFooterWindows(provider.driver, limits.windows) : [];
@@ -201,24 +236,18 @@ export function collectFooterLimits(
 ): readonly FooterLimitEntry[] {
   const entries: FooterLimitEntry[] = [];
   for (const provider of providers) {
-    const limits = provider.usageLimits;
-    if (
-      !limits ||
-      !provider.enabled ||
-      !provider.installed ||
-      !isProviderAvailable(provider) ||
-      limitsNotice(limits) !== null
-    ) {
+    if (!provider.enabled || !provider.installed || !isProviderAvailable(provider)) {
       continue;
     }
-    if (limits.windows.length === 0) continue;
+    const limits = resolveEffectiveUsageLimits(provider);
+    if (!limits) continue;
     const tightest = tightestUsageWindow(
       limits.windows.filter((window) => !windowHasReset(window, clock.now)),
     );
     const remaining = tightest === null ? 100 : remainingPercent(tightest);
     const checkedAt = Date.parse(limits.checkedAt);
     const stale = Number.isFinite(checkedAt) && clock.now - checkedAt > clock.staleAfterMs;
-    const { email, plan, otherAccounts } = providerAccountMetadata(provider, clock);
+    const { email, plan, otherAccounts } = providerAccountMetadata(provider, clock, limits);
     entries.push({
       instanceId: provider.instanceId,
       driver: provider.driver,

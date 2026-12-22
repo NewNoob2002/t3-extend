@@ -6,6 +6,7 @@ export default {
   "Show how much of each provider's subscription window is left.":
     "显示各 provider 订阅窗口还剩多少。",
   "Usage details": "用量详情",
+  "Usage details & history": "用量详情与历史",
   "{used}% used": "已用 {used}%",
   "{percent}% of window left": "窗口剩余 {percent}%",
   "Not used yet": "尚未使用",

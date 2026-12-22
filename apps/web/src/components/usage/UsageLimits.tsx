@@ -359,11 +359,13 @@ export function ResetCredits({
   input,
   credits,
   now,
+  revealActionOnHover = false, // fork: keep redeem hidden until hovering the ticket card to avoid mis-clicks
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: ProviderConsumeResetCreditInput;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
+  readonly revealActionOnHover?: boolean;
 }) {
   const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
     useResetCredit(environmentId);
@@ -373,17 +375,25 @@ export function ResetCredits({
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       {resetCreditChoices(credits, input, now, false, m).map((choice) => (
-        <div key={choice.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="tabular-nums">{choice.summary}</span>
+        <div key={choice.key} className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate tabular-nums">{choice.summary}</span>
           {choice.availableCount > 0 ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy || !canManageProviders}
-              onClick={() => confirm(choice)}
+            <span
+              className={
+                revealActionOnHover
+                  ? "shrink-0 pointer-events-none opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+                  : "shrink-0"
+              }
             >
-              {busy ? gt`Using…` : choice.actionLabel}
-            </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy || !canManageProviders}
+                onClick={() => confirm(choice)}
+              >
+                {busy ? gt`Using…` : choice.actionLabel}
+              </Button>
+            </span>
           ) : null}
         </div>
       ))}

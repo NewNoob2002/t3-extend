@@ -654,14 +654,15 @@ function AccountResetCreditsFooter({
   if (!credits || credits.availableCount === 0) return null;
   if (account.redeem) {
     return (
-      <div className="flex items-start gap-2 rounded-lg border border-border/50 bg-muted/25 px-3 py-2">
-        <TicketIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/80" aria-hidden />
+      <div className="group flex items-center gap-2 rounded-lg border border-border/50 bg-muted/25 px-3 py-2 transition-colors hover:border-border/80">
+        <TicketIcon className="size-3.5 shrink-0 text-foreground/80" aria-hidden />
         <div className="min-w-0 flex-1">
           <ResetCredits
             environmentId={account.redeem.environmentId}
             input={account.redeem.input}
             credits={credits}
             now={now}
+            revealActionOnHover
           />
         </div>
       </div>
