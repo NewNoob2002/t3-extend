@@ -237,4 +237,53 @@ describe("footer limits", () => {
       "gemini-weekly",
     ]);
   });
+
+  it("falls back to the active saved account snapshot when top-level usageLimits is absent", () => {
+    const [entry] = collectFooterLimits(
+      [
+        provider("antigravity", [], {
+          driver: "antigravity",
+          usageLimits: undefined,
+          auth: {
+            status: "authenticated",
+            accounts: [
+              {
+                id: "acc-other",
+                email: "other@example.com",
+                plan: "Pro",
+                current: false,
+                usageLimits: {
+                  checkedAt: CHECKED_AT,
+                  windows: [window("gemini-weekly", "weekly", 50)],
+                },
+              },
+              {
+                id: "acc-cur",
+                email: "cur@example.com",
+                plan: "Ultra",
+                current: true,
+                usageLimits: {
+                  checkedAt: CHECKED_AT,
+                  windows: [
+                    window("gemini-weekly", "weekly", 23),
+                    window("gemini-5h", "session", 10),
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      ],
+      (item) => item.instanceId,
+      FRESH,
+    );
+    expect(entry).toMatchObject({
+      label: "antigravity",
+      email: "cur@example.com",
+      plan: "Ultra",
+      remaining: 77,
+    });
+    expect(entry?.windows.map((item) => item.id)).toEqual(["gemini-5h", "gemini-weekly"]);
+    expect(entry?.otherAccounts.map((item) => item.email)).toEqual(["other@example.com"]);
+  });
 });

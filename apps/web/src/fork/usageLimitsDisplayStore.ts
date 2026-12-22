@@ -6,7 +6,7 @@ const STORAGE_KEY = "t3extend:usage-limits-style:v1";
 
 export type UsageLimitsDisplayStyle = "ring" | "bar";
 
-const DEFAULT_STYLE: UsageLimitsDisplayStyle = "ring";
+const DEFAULT_STYLE: UsageLimitsDisplayStyle = "bar";
 
 function parseUsageLimitsDisplayStyle(raw: string | null): UsageLimitsDisplayStyle {
   if (raw === "bar" || raw === "ring") return raw;

@@ -31,7 +31,7 @@ import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import {
   AlignLeftIcon,
-  ArrowUpRightIcon,
+  ArrowUpDownIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -127,6 +127,9 @@ function barFillColor(color: string, tone: "ok" | "warning" | "danger"): string 
   return color;
 }
 
+const POPOVER_CARD_CLASS =
+  "rounded-xl border border-border bg-popover text-popover-foreground shadow-xl";
+
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const NO_PROVIDERS_ATOM = Atom.make<ReadonlyArray<ServerProvider> | null>(null);
 const NO_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null);
@@ -186,6 +189,29 @@ export function footerLimitsSize(data: FooterLimitsData): FooterChipSize {
   return footerChipSize(limitsLabels(data));
 }
 
+function MiniQuotaRing({
+  percent,
+  color,
+  tone,
+}: {
+  readonly percent: number;
+  readonly color: string;
+  readonly tone: "ok" | "warning" | "danger";
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const fill = barFillColor(color, tone);
+  const track = "color-mix(in srgb, var(--foreground) 14%, transparent)";
+  return (
+    <span
+      aria-hidden
+      className="inline-grid size-4 shrink-0 place-items-center rounded-full"
+      style={{ background: `conic-gradient(${fill} ${clamped}%, ${track} 0)` }}
+    >
+      <span className="size-2.5 rounded-full bg-popover" />
+    </span>
+  );
+}
+
 function WindowRingTile({
   window,
   color,
@@ -193,7 +219,6 @@ function WindowRingTile({
   showUsed,
   now,
   featured,
-  compact = false,
   onToggleMode,
 }: {
   readonly window: ServerProviderUsageWindow;
@@ -202,7 +227,6 @@ function WindowRingTile({
   readonly showUsed: boolean;
   readonly now: number;
   readonly featured: boolean;
-  readonly compact?: boolean;
   readonly onToggleMode: () => void;
 }) {
   const t = useT();
@@ -218,7 +242,7 @@ function WindowRingTile({
   const paceMark = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
   const translated = usageWindowLabel(window.label, m);
   const { family, period } = splitUsageWindowLabel(translated);
-  // Keep the full translated label in tooltip/aria-label; drop the redundant "(shared)" suffix on the tight ring tile.
+  // Keep the full translated label in tooltip/aria-label; drop the redundant "(shared)" suffix on tight tiles.
   const compactFamily = family?.replace(/\s*(?:\(shared\)|（共用）)$/u, "") ?? null;
   const resetCaption = reset
     ? t("resets now")
@@ -244,8 +268,8 @@ function WindowRingTile({
               : `${translated}: ${t("{remaining}% left", { remaining })}`
           }
           className={cn(
-            "group flex min-w-0 cursor-pointer items-center rounded-lg border border-border/50 bg-muted/25 text-start transition-colors outline-none hover:border-border hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            featured ? "gap-3 p-2.5" : compact ? "gap-2 p-1.5" : "gap-2.5 p-2",
+            "group flex min-w-0 cursor-pointer items-center rounded-lg border border-border/45 bg-muted/20 text-start transition-colors outline-none hover:border-border hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            featured ? "gap-2.5 p-2" : "gap-1.5 p-1.5",
           )}
         />
       }
@@ -278,7 +302,7 @@ function WindowRingTile({
         percent={displayed}
         color={color}
         tone={tone}
-        size={featured ? "lg" : compact ? "sm" : "md"}
+        size={featured ? "md" : "sm"}
         pacePercent={paceMark}
         innerSurfaceClassName="bg-popover"
       />
@@ -288,9 +312,11 @@ function WindowRingTile({
             {compactFamily}
           </span>
         ) : null}
-        <span className="truncate font-medium text-foreground text-xs leading-tight">{period}</span>
+        <span className="truncate font-medium text-foreground text-2xs leading-tight">
+          {period}
+        </span>
         {featured ? (
-          <span className="truncate text-2xs text-muted-foreground tabular-nums">
+          <span className="truncate text-3xs text-muted-foreground tabular-nums">
             {hasFutureReset && resetTimestamp
               ? t("Resets in {duration} · {time}", {
                   duration: formatDuration(resetsAtMs - now, m),
@@ -301,7 +327,7 @@ function WindowRingTile({
         ) : resetCaption ? (
           <span
             className={cn(
-              "truncate text-2xs leading-tight tabular-nums",
+              "truncate text-3xs leading-tight tabular-nums",
               tone === "ok" ? "text-muted-foreground" : FOOTER_TONE_CLASS[tone],
             )}
           >
@@ -367,7 +393,7 @@ function WindowBarRow({
               ? `${translated}: ${t("{used}% used", { used: displayed })}`
               : `${translated}: ${t("{remaining}% left", { remaining })}`
           }
-          className="group flex w-full min-w-0 cursor-pointer flex-col gap-1.5 rounded-lg px-1.5 py-1 text-start transition-colors outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="group flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-md px-1 py-0.5 text-start transition-colors outline-none hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         />
       }
       label={
@@ -396,24 +422,24 @@ function WindowBarRow({
       }
     >
       <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <span className="flex min-w-0 items-baseline gap-1 text-xs">
+        <span className="flex min-w-0 items-baseline gap-1 text-2xs">
           <span className="truncate font-medium text-foreground">{compactLabel}</span>
           {resetsIn ? (
-            <span className="shrink-0 truncate text-2xs text-muted-foreground tabular-nums">
+            <span className="shrink-0 truncate text-3xs text-muted-foreground tabular-nums">
               · {resetsIn}
             </span>
           ) : null}
         </span>
         <span
           className={cn(
-            "shrink-0 text-xs font-semibold tabular-nums",
+            "shrink-0 text-2xs font-semibold tabular-nums",
             tone === "ok" ? "text-foreground" : FOOTER_TONE_CLASS[tone],
           )}
         >
           {displayed}%
         </span>
       </div>
-      <div ref={barRef} aria-hidden className="relative h-2 w-full rounded-full bg-foreground/12">
+      <div ref={barRef} aria-hidden className="relative h-1.5 w-full rounded-full bg-foreground/12">
         <div className="absolute inset-0 overflow-hidden rounded-full" style={paceMark?.gap}>
           {displayed > 0 ? (
             <div
@@ -454,7 +480,7 @@ function WindowMeters({
 }) {
   if (style === "bar") {
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5">
         {windows.map((window) => (
           <WindowBarRow
             key={window.id}
@@ -480,7 +506,6 @@ function WindowMeters({
           showUsed={showUsed}
           now={now}
           featured={!compact && windows.length === 1}
-          compact={compact}
           onToggleMode={onToggleMode}
         />
       ))}
@@ -488,7 +513,7 @@ function WindowMeters({
   );
 }
 
-function FooterResetCreditsCard({
+function FooterResetCreditsSection({
   environmentId,
   instanceId,
   credits,
@@ -525,14 +550,14 @@ function FooterResetCreditsSummary({
   const expiresMs = credits.nextExpiresAt ? Date.parse(credits.nextExpiresAt) - now : Number.NaN;
   const expires = Number.isFinite(expiresMs) ? formatDuration(expiresMs, m) : null;
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-border/50 bg-muted/25 px-2.5 py-2">
-      <TicketIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/80" aria-hidden />
+    <div className="flex items-start gap-2 border-t border-border/50 pt-2">
+      <TicketIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-medium text-foreground text-xs tabular-nums">
+        <span className="font-medium text-foreground text-2xs tabular-nums">
           {t("Resettable {count} time(s)", { count: credits.availableCount })}
         </span>
         {expires ? (
-          <span className="text-2xs text-muted-foreground tabular-nums">
+          <span className="text-3xs text-muted-foreground tabular-nums">
             {t("Expires in {duration}", { duration: expires })}
           </span>
         ) : null}
@@ -541,6 +566,10 @@ function FooterResetCreditsSummary({
   );
 }
 
+/**
+ * Calm reset-credits display: shows count and expiration quietly by default, and reveals the
+ * redeem button only when hovering or focusing the ticket block (always gated by ResetCreditDialog).
+ */
 function RedeemableFooterResetCredits({
   environmentId,
   instanceId,
@@ -559,60 +588,66 @@ function RedeemableFooterResetCredits({
   const expiresMs = credits.nextExpiresAt ? Date.parse(credits.nextExpiresAt) - now : Number.NaN;
   const expires = Number.isFinite(expiresMs) ? formatDuration(expiresMs, m) : null;
   const hasMultipleOptions = Boolean(credits.options && credits.options.length > 1);
+  const revealClass =
+    "shrink-0 pointer-events-none opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100";
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-border/50 bg-muted/25 px-2.5 py-2">
+    <div className="group flex flex-col gap-1 border-t border-border/50 pt-2">
       {hasMultipleOptions ? (
         choices.map((choice) => (
           <div key={choice.key} className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1.5 text-2xs text-foreground tabular-nums">
-              <TicketIcon className="size-3.5 shrink-0 text-foreground/80" aria-hidden />
+              <TicketIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
               <span className="truncate">{choice.summary}</span>
             </span>
             {choice.availableCount > 0 ? (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={redeem.busy || !redeem.canManageProviders}
-                onClick={() => redeem.confirm(choice)}
-              >
-                {redeem.busy ? t("Using…") : choice.actionLabel}
-              </Button>
+              <span className={revealClass}>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={redeem.busy || !redeem.canManageProviders}
+                  onClick={() => redeem.confirm(choice)}
+                >
+                  {redeem.busy ? t("Using…") : choice.actionLabel}
+                </Button>
+              </span>
             ) : null}
           </div>
         ))
       ) : (
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-start gap-2">
-            <TicketIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/80" aria-hidden />
+            <TicketIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="font-medium text-foreground text-xs tabular-nums">
+              <span className="font-medium text-foreground text-2xs tabular-nums">
                 {t("Resettable {count} time(s)", { count: credits.availableCount })}
               </span>
               {expires ? (
-                <span className="text-2xs text-muted-foreground tabular-nums">
+                <span className="text-3xs text-muted-foreground tabular-nums">
                   {t("Expires in {duration}", { duration: expires })}
                 </span>
               ) : null}
             </div>
           </div>
           {choices[0] && choices[0].availableCount > 0 ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={redeem.busy || !redeem.canManageProviders}
-              onClick={() => {
-                const first = choices[0];
-                if (first) redeem.confirm(first);
-              }}
-            >
-              {redeem.busy ? t("Using…") : choices[0].actionLabel}
-            </Button>
+            <span className={revealClass}>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={redeem.busy || !redeem.canManageProviders}
+                onClick={() => {
+                  const first = choices[0];
+                  if (first) redeem.confirm(first);
+                }}
+              >
+                {redeem.busy ? t("Using…") : choices[0].actionLabel}
+              </Button>
+            </span>
           ) : null}
         </div>
       )}
       {redeem.status ? (
-        <span role="status" className="text-2xs text-muted-foreground">
+        <span role="status" className="text-3xs text-muted-foreground">
           {redeem.status}
         </span>
       ) : null}
@@ -685,7 +720,7 @@ function OtherSavedAccountRow({
 
   return (
     <div className="flex flex-col rounded-lg border border-border/50 bg-muted/20">
-      <div className="flex min-w-0 items-center gap-1.5 px-2 py-1.5">
+      <div className="flex min-w-0 items-center gap-1 px-2 py-1.5">
         <button
           type="button"
           aria-expanded={expanded}
@@ -731,7 +766,7 @@ function OtherSavedAccountRow({
       </div>
 
       {expanded ? (
-        <div className="flex flex-col gap-2 border-t border-border/40 px-2 py-2">
+        <div className="flex flex-col gap-1.5 border-t border-border/40 px-2 py-2">
           <div className="flex flex-wrap items-center justify-between gap-1 text-3xs text-muted-foreground tabular-nums">
             <span>{readAgo ?? t("No reading yet")}</span>
             {account.windows.length > 0 && account.stale ? (
@@ -781,12 +816,14 @@ function OtherSavedAccountRow({
   );
 }
 
-function ReadyProviderCard({
+function ReadyDetailFlyout({
   entry,
   environmentId,
   now,
   showUsed,
   style,
+  refreshing,
+  onRefresh,
   onToggleMode,
 }: {
   readonly entry: FooterLimitEntry;
@@ -794,6 +831,8 @@ function ReadyProviderCard({
   readonly now: number;
   readonly showUsed: boolean;
   readonly style: UsageLimitsDisplayStyle;
+  readonly refreshing: boolean;
+  readonly onRefresh: () => void;
   readonly onToggleMode: () => void;
 }) {
   const t = useT();
@@ -827,92 +866,117 @@ function ReadyProviderCard({
   };
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-border/60 bg-card/70 p-2.5">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+    <div className={cn("flex w-76 shrink-0 flex-col", POPOVER_CARD_CLASS)}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           <ProviderInstanceIcon
             driverKind={entry.driver}
             displayName={entry.label}
             accentColor={entry.accentColor}
             indicatorBackground="var(--popover)"
-            className="size-6"
-            iconClassName="size-4 text-foreground/85"
+            className="size-4.5"
+            iconClassName="size-3.5 text-foreground/85"
           />
-          <div className="flex min-w-0 flex-col">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-medium text-foreground text-xs">{entry.label}</span>
-              <PlanBadge plan={plan} />
-            </div>
-            {entry.email ? (
-              <span className="truncate text-2xs text-muted-foreground">{entry.email}</span>
-            ) : null}
-          </div>
+          <span className="truncate font-semibold text-foreground text-xs">{entry.label}</span>
+          <PlanBadge plan={plan} />
         </div>
-        <span className="shrink-0 pt-0.5 text-2xs text-muted-foreground tabular-nums">
-          {t("Updated {time}", { time: formatRelativeTimeLabel(entry.checkedAt, now, m) })}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="text-3xs text-muted-foreground tabular-nums">
+            {t("Updated {time}", { time: formatRelativeTimeLabel(entry.checkedAt, now, m) })}
+          </span>
+          {environmentId !== null ? (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={t("Refresh limits")}
+              aria-busy={refreshing}
+              disabled={refreshing}
+              onClick={onRefresh}
+            >
+              <RefreshIcon size="xs" refreshing={refreshing} />
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      <WindowMeters
-        windows={entry.windows}
-        color={color}
-        stale={entry.stale}
-        showUsed={showUsed}
-        style={style}
-        now={now}
-        onToggleMode={onToggleMode}
-      />
-
-      {entry.resetCredits && entry.resetCredits.availableCount > 0 ? (
-        <FooterResetCreditsCard
-          environmentId={environmentId}
-          instanceId={entry.instanceId}
-          credits={entry.resetCredits}
-          now={now}
-        />
-      ) : null}
-
-      {entry.otherAccounts.length > 0 ? (
-        <div className="flex flex-col gap-1.5 border-t border-border/50 pt-2">
+      <div className="flex max-h-[min(58vh,380px)] min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5">
+        <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-background/65 p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-3xs font-medium text-muted-foreground">
-              {t("Other saved accounts ({count})", { count: entry.otherAccounts.length })}
+            <span className="truncate text-2xs font-medium text-foreground">
+              {entry.email ?? t("System default")}
             </span>
-            {entry.otherAccounts.length > 1 ? (
-              <button
-                type="button"
-                onClick={toggleAllAccounts}
-                className="cursor-pointer rounded-sm px-1 py-0.5 text-3xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                {allExpanded ? t("Collapse all") : t("Expand all")}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={onToggleMode}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-2xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <span>{showUsed ? t("Used") : t("Left")}</span>
+              <ArrowUpDownIcon className="size-3" aria-hidden />
+            </button>
           </div>
-          <div className="flex flex-col gap-1.5">
-            {entry.otherAccounts.map((account) => (
-              <OtherSavedAccountRow
-                key={account.id}
-                account={account}
-                environmentId={environmentId}
-                instanceId={entry.instanceId}
-                color={color}
-                now={now}
-                showUsed={showUsed}
-                style={style}
-                expanded={expandedAccountIds.has(account.id)}
-                onToggleExpand={() => toggleAccount(account.id)}
-                onToggleMode={onToggleMode}
-                refreshController={refreshController}
-              />
-            ))}
-          </div>
+
+          <WindowMeters
+            windows={entry.windows}
+            color={color}
+            stale={entry.stale}
+            showUsed={showUsed}
+            style={style}
+            now={now}
+            onToggleMode={onToggleMode}
+          />
+
+          {entry.resetCredits && entry.resetCredits.availableCount > 0 ? (
+            <FooterResetCreditsSection
+              environmentId={environmentId}
+              instanceId={entry.instanceId}
+              credits={entry.resetCredits}
+              now={now}
+            />
+          ) : null}
         </div>
-      ) : null}
+
+        {entry.otherAccounts.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-3xs font-medium text-muted-foreground">
+                {t("Other saved accounts ({count})", { count: entry.otherAccounts.length })}
+              </span>
+              {entry.otherAccounts.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={toggleAllAccounts}
+                  className="cursor-pointer rounded-sm px-1 py-0.5 text-3xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  {allExpanded ? t("Collapse all") : t("Expand all")}
+                </button>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-1">
+              {entry.otherAccounts.map((account) => (
+                <OtherSavedAccountRow
+                  key={account.id}
+                  account={account}
+                  environmentId={environmentId}
+                  instanceId={entry.instanceId}
+                  color={color}
+                  now={now}
+                  showUsed={showUsed}
+                  style={style}
+                  expanded={expandedAccountIds.has(account.id)}
+                  onToggleExpand={() => toggleAccount(account.id)}
+                  onToggleMode={onToggleMode}
+                  refreshController={refreshController}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-function CodexCustomEndpointCard({
+function CodexCustomEndpointFlyout({
   item,
   environmentId,
 }: {
@@ -925,23 +989,23 @@ function CodexCustomEndpointCard({
   const enabling = environmentId !== null && isEnabling(environmentId, item.instanceId);
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-border/60 bg-card/70 p-3">
+    <div className={cn("flex w-76 shrink-0 flex-col gap-2.5 p-3", POPOVER_CARD_CLASS)}>
       <div className="flex items-center gap-2">
         <ProviderInstanceIcon
           driverKind={item.driver}
           displayName={item.label}
           accentColor={item.accentColor}
           indicatorBackground="var(--popover)"
-          className="size-6"
-          iconClassName="size-4 text-foreground/85"
+          className="size-5"
+          iconClassName="size-3.5 text-foreground/85"
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-medium text-foreground text-xs">{item.label}</span>
+            <span className="truncate font-semibold text-foreground text-xs">{item.label}</span>
             <PlanBadge plan={plan} />
           </div>
           {item.email ? (
-            <span className="truncate text-2xs text-muted-foreground">{item.email}</span>
+            <span className="truncate text-3xs text-muted-foreground">{item.email}</span>
           ) : null}
         </div>
       </div>
@@ -960,7 +1024,7 @@ function CodexCustomEndpointCard({
       </p>
 
       {environmentId !== null ? (
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex justify-end">
           <Button
             size="xs"
             disabled={!canManage || enabling}
@@ -974,7 +1038,7 @@ function CodexCustomEndpointCard({
   );
 }
 
-function UnavailableProviderCard({
+function UnavailableFlyout({
   item,
 }: {
   readonly item: Extract<FooterLimitPanelItem, { readonly kind: "unavailable" }>;
@@ -986,23 +1050,23 @@ function UnavailableProviderCard({
   const external = item.limits.externalUsage;
 
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border/60 bg-card/70 p-3">
+    <div className={cn("flex w-76 shrink-0 flex-col gap-2 p-3", POPOVER_CARD_CLASS)}>
       <div className="flex items-center gap-2">
         <ProviderInstanceIcon
           driverKind={item.driver}
           displayName={item.label}
           accentColor={item.accentColor}
           indicatorBackground="var(--popover)"
-          className="size-6"
-          iconClassName="size-4 text-foreground/85"
+          className="size-5"
+          iconClassName="size-3.5 text-foreground/85"
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-medium text-foreground text-xs">{item.label}</span>
+            <span className="truncate font-semibold text-foreground text-xs">{item.label}</span>
             <PlanBadge plan={plan} />
           </div>
           {item.email ? (
-            <span className="truncate text-2xs text-muted-foreground">{item.email}</span>
+            <span className="truncate text-3xs text-muted-foreground">{item.email}</span>
           ) : null}
         </div>
       </div>
@@ -1019,190 +1083,6 @@ function UnavailableProviderCard({
           </Button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function ProviderSwitcher({
-  panels,
-  activeId,
-  showUsed,
-  style,
-  now,
-  onSelectProvider,
-}: {
-  readonly panels: readonly FooterLimitPanelItem[];
-  readonly activeId: ProviderInstanceId;
-  readonly showUsed: boolean;
-  readonly style: UsageLimitsDisplayStyle;
-  readonly now: number;
-  readonly onSelectProvider: (instanceId: ProviderInstanceId) => void;
-}) {
-  const t = useT();
-  const m = useMessages();
-
-  if (panels.length <= 1) return null;
-
-  if (style === "bar") {
-    return (
-      <div
-        role="tablist"
-        aria-label={t("Subscription providers")}
-        className="flex flex-col gap-0.5 rounded-xl border border-border/60 bg-card/55 p-1"
-      >
-        {panels.map((item) => {
-          const isSelected = item.instanceId === activeId;
-          const plan =
-            item.kind === "limits" ? shortPlanLabel(item.entry.plan) : shortPlanLabel(item.plan);
-          const percent =
-            item.kind === "limits"
-              ? usageLimitDisplayPercent(item.entry.remaining, showUsed)
-              : null;
-          const tightest = item.kind === "limits" ? item.entry.tightest : null;
-          const resetsAtMs = tightest?.resetsAt ? Date.parse(tightest.resetsAt) : Number.NaN;
-          const countdown =
-            tightest && Number.isFinite(resetsAtMs) && resetsAtMs > now
-              ? formatDuration(resetsAtMs - now, m)
-              : null;
-          const color = normalizeProviderAccentColor(item.accentColor) ?? barColor(item.driver);
-          const tone = item.kind === "limits" ? item.entry.severity : "ok";
-          const fill = barFillColor(color, tone);
-
-          return (
-            <button
-              key={item.instanceId}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => onSelectProvider(item.instanceId)}
-              className={cn(
-                "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                isSelected
-                  ? "bg-muted/75 text-foreground ring-1 ring-border/60"
-                  : "text-foreground/85 hover:bg-muted/45",
-              )}
-            >
-              <ProviderInstanceIcon
-                driverKind={item.driver}
-                displayName={item.label}
-                accentColor={item.accentColor}
-                indicatorBackground="var(--popover)"
-                className="size-4.5"
-                iconClassName="size-3.5"
-              />
-              <span className="flex min-w-0 flex-1 items-baseline gap-1">
-                <span className="shrink-0 text-xs font-medium">{item.label}</span>
-                {plan ? (
-                  <span className="min-w-0 truncate text-3xs text-muted-foreground">· {plan}</span>
-                ) : null}
-              </span>
-              {item.kind === "limits" && percent !== null ? (
-                <span className="flex shrink-0 items-center gap-1.5">
-                  {countdown ? (
-                    <span className="hidden max-w-20 truncate text-3xs text-muted-foreground tabular-nums sm:inline">
-                      {countdown}
-                    </span>
-                  ) : null}
-                  <span
-                    aria-hidden
-                    className="relative h-1.5 w-11 shrink-0 overflow-hidden rounded-full bg-foreground/12"
-                  >
-                    <span
-                      className="absolute inset-y-0 left-0 rounded-full"
-                      style={{ width: `${percent}%`, backgroundColor: fill }}
-                    />
-                  </span>
-                  <span
-                    className={cn(
-                      "w-8 shrink-0 text-end text-2xs font-semibold tabular-nums",
-                      tone === "ok" ? "text-foreground" : FOOTER_TONE_CLASS[tone],
-                    )}
-                  >
-                    {percent}%
-                  </span>
-                  <ChevronRightIcon
-                    className={cn(
-                      "size-3 shrink-0 transition-colors",
-                      isSelected ? "text-foreground" : "text-muted-foreground/70",
-                    )}
-                    aria-hidden
-                  />
-                </span>
-              ) : item.kind === "codexCustomEndpointBlocked" ? (
-                <span className="flex shrink-0 items-center gap-1">
-                  <Badge size="sm" variant="warning">
-                    !
-                  </Badge>
-                  <ChevronRightIcon
-                    className="size-3 shrink-0 text-muted-foreground/70"
-                    aria-hidden
-                  />
-                </span>
-              ) : (
-                <ChevronRightIcon
-                  className="size-3 shrink-0 text-muted-foreground/70"
-                  aria-hidden
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  return (
-    <div
-      role="tablist"
-      aria-label={t("Subscription providers")}
-      className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/50 p-1"
-    >
-      {panels.map((item) => {
-        const isSelected = item.instanceId === activeId;
-        const percent =
-          item.kind === "limits" ? usageLimitDisplayPercent(item.entry.remaining, showUsed) : null;
-        return (
-          <button
-            key={item.instanceId}
-            type="button"
-            role="tab"
-            aria-selected={isSelected}
-            onClick={() => onSelectProvider(item.instanceId)}
-            className={cn(
-              "flex min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              isSelected
-                ? "bg-background text-foreground shadow-xs ring-1 ring-border/60"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <ProviderInstanceIcon
-              driverKind={item.driver}
-              displayName={item.label}
-              accentColor={item.accentColor}
-              indicatorBackground="var(--popover)"
-              className="size-3.5"
-              iconClassName="size-3"
-            />
-            <span className="max-w-24 truncate">{item.label}</span>
-            {item.kind === "limits" && percent !== null ? (
-              <span
-                className={cn(
-                  "shrink-0 tabular-nums",
-                  item.entry.severity === "ok"
-                    ? "text-muted-foreground"
-                    : FOOTER_TONE_CLASS[item.entry.severity],
-                )}
-              >
-                {percent}%
-              </span>
-            ) : item.kind === "codexCustomEndpointBlocked" ? (
-              <Badge size="sm" variant="warning">
-                !
-              </Badge>
-            ) : null}
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -1237,15 +1117,12 @@ function EnvironmentSwitcher({
         aria-expanded={menuOpen}
         aria-label={t("Switch environment")}
         onClick={() => setMenuOpen((open) => !open)}
-        className="flex max-w-32 cursor-pointer items-center gap-1 rounded-md border border-border/50 bg-muted/45 px-1.5 py-0.5 text-2xs font-medium text-foreground transition-colors outline-none hover:border-border hover:bg-muted/75 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex max-w-36 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-medium text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <ServerIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+        <ServerIcon className="size-3 shrink-0" aria-hidden />
         <span className="truncate">{current.label}</span>
         <ChevronDownIcon
-          className={cn(
-            "size-3 shrink-0 text-muted-foreground transition-transform",
-            menuOpen && "rotate-180",
-          )}
+          className={cn("size-3 shrink-0 transition-transform", menuOpen && "rotate-180")}
           aria-hidden
         />
       </button>
@@ -1253,7 +1130,7 @@ function EnvironmentSwitcher({
         <div
           role="menu"
           aria-label={t("Environments")}
-          className="absolute top-full left-0 z-20 mt-1 flex max-h-52 min-w-40 max-w-56 flex-col gap-0.5 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
+          className="absolute top-full left-0 z-30 mt-1 flex max-h-48 min-w-36 max-w-52 flex-col gap-0.5 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
         >
           {environments.map((env) => {
             const selected = env.environmentId === current.environmentId;
@@ -1274,10 +1151,10 @@ function EnvironmentSwitcher({
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                 )}
               >
-                <ServerIcon className="size-3.5 shrink-0 opacity-75" aria-hidden />
+                <ServerIcon className="size-3 shrink-0 opacity-75" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{env.label}</span>
                 {selected ? (
-                  <CheckIcon className="size-3.5 shrink-0 text-foreground" aria-hidden />
+                  <CheckIcon className="size-3 shrink-0 text-foreground" aria-hidden />
                 ) : null}
               </button>
             );
@@ -1295,8 +1172,6 @@ function LimitsPanel(props: {
   readonly machineLabel: string | null;
   readonly pickedEnvironmentId: EnvironmentId | null;
   readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
-  readonly selectedId: ProviderInstanceId | null;
-  readonly onSelectProvider: (instanceId: ProviderInstanceId) => void;
 }) {
   const {
     scopeEnvironmentId,
@@ -1305,10 +1180,9 @@ function LimitsPanel(props: {
     machineLabel,
     pickedEnvironmentId,
     onSelectEnvironment,
-    selectedId,
-    onSelectProvider,
   } = props;
   const t = useT();
+  const m = useMessages();
   const navigate = useNavigate();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const style = useUsageLimitsDisplayStyle();
@@ -1316,6 +1190,8 @@ function LimitsPanel(props: {
     reportFailure: false,
   });
   const [refreshing, setRefreshing] = useState(false);
+  // Hovered or clicked provider row opens the compact right-side detail flyout.
+  const [activeId, setActiveId] = useState<ProviderInstanceId | null>(null);
   // Only mounted while the panel is open, so the minute clock runs only then.
   const now = Date.parse(`${useNowMinute()}Z`);
 
@@ -1329,8 +1205,10 @@ function LimitsPanel(props: {
   const switchedData = useFooterLimits(switchedEnvironment ? activeEnvironmentId : null);
   const panels = switchedEnvironment ? switchedData.panels : scopeData.panels;
 
-  const active = panels.find((item) => item.instanceId === selectedId) ?? panels[0] ?? null;
-  const hasLimits = panels.some((item) => item.kind === "limits");
+  const activePanel =
+    (activeId !== null ? panels.find((item) => item.instanceId === activeId) : undefined) ??
+    (panels.length === 1 ? panels[0] : null) ??
+    null;
 
   const toggleMode = () => {
     void updateClientSettings({ usageLimitsShowUsed: !showUsed });
@@ -1352,48 +1230,31 @@ function LimitsPanel(props: {
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 font-medium text-foreground text-xs">
-            {t("Subscription limits")}
-          </span>
-          <EnvironmentSwitcher
-            environments={environments}
-            activeEnvironmentId={activeEnvironmentId}
-            fallbackLabel={machineLabel}
-            onSelectEnvironment={(environmentId) => {
-              onSelectEnvironment(environmentId);
-            }}
-          />
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {hasLimits ? (
-            <>
+    <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-end">
+      {/* Compact main quick-view card */}
+      <div className={cn("flex w-80 shrink-0 flex-col", POPOVER_CARD_CLASS)}>
+        <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border/50 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 font-semibold text-foreground text-xs">
+              {t("Subscription limits")}
+            </span>
+            <EnvironmentSwitcher
+              environments={environments}
+              activeEnvironmentId={activeEnvironmentId}
+              fallbackLabel={machineLabel}
+              onSelectEnvironment={(environmentId) => {
+                onSelectEnvironment(environmentId);
+                setActiveId(null);
+              }}
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {panels.some((item) => item.kind === "limits") ? (
               <div
                 role="group"
                 aria-label={t("Display style")}
                 className="inline-flex rounded-md bg-muted/60 p-0.5"
               >
-                <SharedTooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={t("Ring view")}
-                      aria-pressed={style === "ring"}
-                      onClick={() => setUsageLimitsDisplayStyle("ring")}
-                      className={cn(
-                        "inline-flex cursor-pointer items-center justify-center rounded-sm p-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        style === "ring"
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    />
-                  }
-                  label={t("Ring view")}
-                >
-                  <CircleDotIcon className="size-3" aria-hidden />
-                </SharedTooltipTrigger>
                 <SharedTooltipTrigger
                   render={
                     <button
@@ -1413,107 +1274,198 @@ function LimitsPanel(props: {
                 >
                   <AlignLeftIcon className="size-3" aria-hidden />
                 </SharedTooltipTrigger>
+                <SharedTooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={t("Ring view")}
+                      aria-pressed={style === "ring"}
+                      onClick={() => setUsageLimitsDisplayStyle("ring")}
+                      className={cn(
+                        "inline-flex cursor-pointer items-center justify-center rounded-sm p-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        style === "ring"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    />
+                  }
+                  label={t("Ring view")}
+                >
+                  <CircleDotIcon className="size-3" aria-hidden />
+                </SharedTooltipTrigger>
               </div>
-              <div
-                role="group"
-                aria-label={t("Display mode")}
-                className="inline-flex rounded-md bg-muted/60 p-0.5 text-3xs"
+            ) : null}
+            {activeEnvironmentId !== null ? (
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={t("Refresh limits")}
+                aria-busy={refreshing}
+                disabled={refreshing}
+                onClick={() => void handleRefresh()}
               >
+                <RefreshIcon size="xs" refreshing={refreshing} />
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label={t("Subscription providers")}
+          className="flex max-h-60 flex-col gap-0.5 overflow-y-auto p-1.5"
+        >
+          {panels.length === 0 ? (
+            <div className="flex min-h-20 items-center justify-center px-3 py-4 text-center text-2xs text-muted-foreground">
+              {t("No provider on this environment reports subscription limits.")}
+            </div>
+          ) : (
+            panels.map((item) => {
+              const isSelected = activePanel?.instanceId === item.instanceId;
+              const plan =
+                item.kind === "limits"
+                  ? shortPlanLabel(item.entry.plan)
+                  : shortPlanLabel(item.plan);
+              const percent =
+                item.kind === "limits"
+                  ? usageLimitDisplayPercent(item.entry.remaining, showUsed)
+                  : null;
+              const tightest = item.kind === "limits" ? item.entry.tightest : null;
+              const resetsAtMs = tightest?.resetsAt ? Date.parse(tightest.resetsAt) : Number.NaN;
+              const countdown =
+                tightest && Number.isFinite(resetsAtMs) && resetsAtMs > now
+                  ? formatDuration(resetsAtMs - now, m)
+                  : null;
+              const color = normalizeProviderAccentColor(item.accentColor) ?? barColor(item.driver);
+              const tone = item.kind === "limits" ? item.entry.severity : "ok";
+              const fill = barFillColor(color, tone);
+
+              return (
                 <button
+                  key={item.instanceId}
                   type="button"
-                  aria-pressed={!showUsed}
-                  onClick={() => void updateClientSettings({ usageLimitsShowUsed: false })}
+                  role="tab"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setActiveId(item.instanceId)}
+                  onFocus={() => setActiveId(item.instanceId)}
+                  onClick={() => setActiveId(item.instanceId)}
                   className={cn(
-                    "cursor-pointer rounded-sm px-1.5 py-0.5 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    !showUsed
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
+                    "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    isSelected
+                      ? "bg-muted/80 text-foreground"
+                      : "text-foreground/90 hover:bg-muted/50",
                   )}
                 >
-                  {t("Left")}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showUsed}
-                  onClick={() => void updateClientSettings({ usageLimitsShowUsed: true })}
-                  className={cn(
-                    "cursor-pointer rounded-sm px-1.5 py-0.5 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    showUsed
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
+                  <ProviderInstanceIcon
+                    driverKind={item.driver}
+                    displayName={item.label}
+                    accentColor={item.accentColor}
+                    indicatorBackground="var(--popover)"
+                    className="size-4.5"
+                    iconClassName="size-3.5"
+                  />
+                  <span className="flex min-w-0 flex-1 items-baseline gap-1">
+                    <span className="shrink-0 text-xs font-medium">{item.label}</span>
+                    {plan ? (
+                      <span className="min-w-0 truncate text-3xs text-muted-foreground">
+                        · {plan}
+                      </span>
+                    ) : null}
+                  </span>
+                  {item.kind === "limits" && percent !== null ? (
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {countdown ? (
+                        <span className="max-w-16 truncate text-3xs text-muted-foreground tabular-nums">
+                          {countdown}
+                        </span>
+                      ) : null}
+                      {style === "ring" ? (
+                        <MiniQuotaRing percent={percent} color={color} tone={tone} />
+                      ) : (
+                        <span
+                          aria-hidden
+                          className="relative h-1.5 w-9 shrink-0 overflow-hidden rounded-full bg-foreground/14"
+                        >
+                          <span
+                            className="absolute inset-y-0 left-0 rounded-full"
+                            style={{ width: `${percent}%`, backgroundColor: fill }}
+                          />
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          "w-8 shrink-0 text-end text-xs font-semibold tabular-nums",
+                          tone === "ok" ? "text-foreground" : FOOTER_TONE_CLASS[tone],
+                        )}
+                      >
+                        {percent}%
+                      </span>
+                      <ChevronRightIcon
+                        className={cn(
+                          "size-3 shrink-0",
+                          isSelected ? "text-foreground" : "text-muted-foreground/55",
+                        )}
+                        aria-hidden
+                      />
+                    </span>
+                  ) : item.kind === "codexCustomEndpointBlocked" ? (
+                    <span className="flex shrink-0 items-center gap-1">
+                      <Badge size="sm" variant="warning">
+                        !
+                      </Badge>
+                      <ChevronRightIcon
+                        className="size-3 shrink-0 text-muted-foreground/60"
+                        aria-hidden
+                      />
+                    </span>
+                  ) : (
+                    <ChevronRightIcon
+                      className="size-3 shrink-0 text-muted-foreground/60"
+                      aria-hidden
+                    />
                   )}
-                >
-                  {t("Used")}
                 </button>
-              </div>
-            </>
-          ) : null}
-          {activeEnvironmentId !== null ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={t("Refresh limits")}
-              aria-busy={refreshing}
-              disabled={refreshing}
-              onClick={() => void handleRefresh()}
-            >
-              <RefreshIcon size="xs" refreshing={refreshing} />
-            </Button>
-          ) : null}
+              );
+            })
+          )}
+        </div>
+
+        <div className="border-t border-border/50 p-1">
+          <PopoverClose
+            onClick={openUsageDetails}
+            render={
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+          >
+            <span>{t("Usage details & history")}</span>
+            <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden />
+          </PopoverClose>
         </div>
       </div>
 
-      <div className="flex max-h-[min(64vh,460px)] min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain pe-0.5">
-        {active === null ? (
-          <div className="flex min-h-24 items-center justify-center rounded-xl border border-border/60 bg-card/70 p-4 text-center text-xs text-muted-foreground">
-            {t("No provider on this environment reports subscription limits.")}
-          </div>
+      {/* Compact side detail flyout (shown when a provider is hovered/selected, or when alone) */}
+      {activePanel !== null ? (
+        activePanel.kind === "limits" ? (
+          <ReadyDetailFlyout
+            key={`${activeEnvironmentId ?? "local"}:${activePanel.instanceId}`}
+            entry={activePanel.entry}
+            environmentId={activeEnvironmentId}
+            now={now}
+            showUsed={showUsed}
+            style={style}
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            onToggleMode={toggleMode}
+          />
+        ) : activePanel.kind === "codexCustomEndpointBlocked" ? (
+          <CodexCustomEndpointFlyout item={activePanel} environmentId={activeEnvironmentId} />
         ) : (
-          <>
-            <ProviderSwitcher
-              panels={panels}
-              activeId={active.instanceId}
-              showUsed={showUsed}
-              style={style}
-              now={now}
-              onSelectProvider={onSelectProvider}
-            />
-
-            {active.kind === "limits" ? (
-              <ReadyProviderCard
-                key={`${activeEnvironmentId ?? "local"}:${active.instanceId}`}
-                entry={active.entry}
-                environmentId={activeEnvironmentId}
-                now={now}
-                showUsed={showUsed}
-                style={style}
-                onToggleMode={toggleMode}
-              />
-            ) : active.kind === "codexCustomEndpointBlocked" ? (
-              <CodexCustomEndpointCard item={active} environmentId={activeEnvironmentId} />
-            ) : (
-              <UnavailableProviderCard item={active} />
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/40 pt-1.5">
-        <span className="truncate text-3xs text-muted-foreground">
-          {active?.kind === "limits"
-            ? style === "ring"
-              ? t("Click a ring to switch left / used")
-              : t("Click a bar to switch left / used")
-            : ""}
-        </span>
-        <PopoverClose
-          onClick={openUsageDetails}
-          render={<Button size="xs" variant="ghost-muted" />}
-        >
-          {t("Usage details")}
-          <ArrowUpRightIcon className="size-3" aria-hidden />
-        </PopoverClose>
-      </div>
+          <UnavailableFlyout item={activePanel} />
+        )
+      ) : null}
     </div>
   );
 }
@@ -1530,7 +1482,6 @@ export function FooterUsageLimits(props: {
   const { environmentId, environments = EMPTY_ENVIRONMENTS, data, density, machineLabel } = props;
   const t = useT();
   const [pickedEnvironmentId, setPickedEnvironmentId] = useState<EnvironmentId | null>(null);
-  const [selectedId, setSelectedId] = useState<ProviderInstanceId | null>(null);
   const urgent = mostUrgentLimit(data.entries);
   if (data.panels.length === 0) return null;
   const tone = urgent?.severity ?? "ok";
@@ -1540,7 +1491,9 @@ export function FooterUsageLimits(props: {
       icon={<GaugeIcon />}
       density={density}
       tone={tone}
-      popoverWidth="lg"
+      popoverWidth="auto"
+      popoverVariant="bare"
+      popoverPadding="none"
       ariaLabel={t("Subscription limits")}
       fullLabel={
         data.entries.length > 0 ? (
@@ -1564,12 +1517,7 @@ export function FooterUsageLimits(props: {
         scopeData={data}
         machineLabel={machineLabel}
         pickedEnvironmentId={pickedEnvironmentId}
-        onSelectEnvironment={(nextEnvironmentId) => {
-          setPickedEnvironmentId(nextEnvironmentId);
-          setSelectedId(null);
-        }}
-        selectedId={selectedId}
-        onSelectProvider={setSelectedId}
+        onSelectEnvironment={setPickedEnvironmentId}
       />
     </FooterChip>
   );

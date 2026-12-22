@@ -22,7 +22,9 @@ export function FooterChip(props: {
   readonly compactLabel: ReactNode;
   readonly tone?: FooterLimitSeverity;
   readonly ariaLabel: string;
-  readonly popoverWidth?: "sm" | "md" | "lg";
+  readonly popoverWidth?: "auto" | "sm" | "md" | "lg";
+  readonly popoverVariant?: "solid" | "bare";
+  readonly popoverPadding?: "compact" | "none";
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly children: ReactNode;
@@ -35,6 +37,8 @@ export function FooterChip(props: {
     tone = "ok",
     ariaLabel,
     popoverWidth = "md",
+    popoverVariant = "solid",
+    popoverPadding = "compact",
     children,
   } = props;
   return (
@@ -68,8 +72,8 @@ export function FooterChip(props: {
       <PopoverPopup
         side="top"
         align="start"
-        padding="compact"
-        variant="solid"
+        padding={popoverPadding}
+        variant={popoverVariant}
         width={popoverWidth}
         initialFocus={false}
       >
