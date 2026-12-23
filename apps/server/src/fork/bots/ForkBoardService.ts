@@ -34,6 +34,7 @@ import {
   type ForkBotRecord,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { isSvgAttachment } from "@t3tools/shared/image";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -46,6 +47,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { extractedTextPath } from "../../attachmentPaths.ts";
 import {
   parseThreadSegmentFromAttachmentId,
   PENDING_ATTACHMENT_THREAD_SEGMENT,
@@ -593,7 +595,7 @@ export const layer = Layer.effect(
       if (requested.length > FORK_BOARD_MAX_ATTACHMENTS) {
         return yield* new ForkBoardError({
           reason: "invalid_input",
-          message: `Board tasks support at most ${FORK_BOARD_MAX_ATTACHMENTS} images.`,
+          message: `Board tasks support at most ${FORK_BOARD_MAX_ATTACHMENTS} attachments.`,
         });
       }
       if (new Set(requested.map((item) => item.id)).size !== requested.length) {
@@ -623,7 +625,10 @@ export const layer = Layer.effect(
                 message: `Attachment '${attachment.name}' must be a pending upload.`,
               });
             }
-            if (!isProviderSendTurnSupportedImageMimeType(attachment.mimeType)) {
+            if (
+              attachment.type === "image" &&
+              !isProviderSendTurnSupportedImageMimeType(attachment.mimeType)
+            ) {
               return yield* new ForkBoardError({
                 reason: "invalid_input",
                 message: `Attachment '${attachment.name}' uses an unsupported image type.`,
@@ -661,13 +666,25 @@ export const layer = Layer.effect(
                 message: `Attachment '${attachment.name}' size does not match uploaded bytes.`,
               });
             }
-            const normalized: ForkBoardAttachment = {
-              type: "image",
-              id: ChatAttachmentId.make(claim.finalId),
-              name: attachment.name,
-              mimeType: attachment.mimeType.toLowerCase(),
-              sizeBytes: attachment.sizeBytes,
-            };
+            const normalized: ForkBoardAttachment =
+              attachment.type === "image"
+                ? {
+                    type: "image",
+                    id: ChatAttachmentId.make(claim.finalId),
+                    name: attachment.name,
+                    mimeType: attachment.mimeType.toLowerCase(),
+                    sizeBytes: attachment.sizeBytes,
+                  }
+                : {
+                    type: "file",
+                    id: ChatAttachmentId.make(claim.finalId),
+                    name:
+                      isSvgAttachment(attachment) && !/\.svg$/i.test(attachment.name)
+                        ? `${attachment.name}.svg`
+                        : attachment.name,
+                    mimeType: attachment.mimeType.toLowerCase(),
+                    sizeBytes: attachment.sizeBytes,
+                  };
             const expectedPath = resolveAttachmentPath({
               attachmentsDir: config.attachmentsDir,
               attachment: normalized,
@@ -683,6 +700,18 @@ export const layer = Layer.effect(
               Effect.andThen(Effect.sync(() => claimedPaths.push(claim.finalPath))),
               Effect.uninterruptible,
             );
+            const sidecar = extractedTextPath(claim.currentPath);
+            if (yield* fileSystem.exists(sidecar).pipe(Effect.orElseSucceed(() => false))) {
+              const finalSidecar = extractedTextPath(claim.finalPath);
+              yield* fileSystem.copyFile(sidecar, finalSidecar).pipe(
+                Effect.andThen(Effect.sync(() => claimedPaths.push(finalSidecar))),
+                Effect.onError(() =>
+                  fileSystem.remove(finalSidecar, { force: true }).pipe(Effect.ignore),
+                ),
+                Effect.uninterruptible,
+                Effect.ignore,
+              );
+            }
             return normalized;
           }),
         { concurrency: 1 },

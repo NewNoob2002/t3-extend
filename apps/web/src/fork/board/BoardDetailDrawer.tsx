@@ -28,9 +28,9 @@ import {
   CheckCheckIcon,
   FileTextIcon,
   FlagIcon,
-  ImagePlusIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  PaperclipIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -42,6 +42,7 @@ import {
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
+import { ComposerAttachInput } from "../../components/chat/ComposerAttachmentStrip";
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -64,11 +65,11 @@ import { useEnvironmentProviders } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BoardInlinePendingActions } from "./BoardInlinePendingActions";
 import {
-  BoardDraftImageStrip,
-  BoardSavedImageGallery,
-  extractClipboardImageFiles,
-  useBoardImageUploads,
-} from "./BoardImageAttachments";
+  BoardDraftAttachments,
+  BoardSavedAttachments,
+  extractClipboardAttachmentFiles,
+  useBoardAttachmentUploads,
+} from "./BoardAttachments";
 import { BoardProjectBadge, type BoardProjectVisual } from "./BoardProjectBadge";
 import { BoardTaskKindBadge, boardTaskKindLabel } from "./BoardTaskKindBadge";
 import { ForkBoardMiniChat } from "./ForkBoardMiniChat";
@@ -152,7 +153,7 @@ export function BoardDetailDrawer({
   const rawProjects = useProjects();
   const providersByEnv = useEnvironmentProviders();
   const { openTaskChat } = useOpenBoardTaskChat();
-  const editUploads = useBoardImageUploads(masterEnvironmentId);
+  const editUploads = useBoardAttachmentUploads(masterEnvironmentId);
   const editFileInputRef = useRef<HTMLInputElement>(null);
 
   const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
@@ -264,12 +265,12 @@ export function BoardDetailDrawer({
     }
   }
 
-  const clearEditUploadsRef = useRef(editUploads.clearImages);
+  const clearEditUploadsRef = useRef(editUploads.clearAttachments);
   const previousCardKeyRef = useRef(loadedCardKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest cleanup handle for card switch reset
   useEffect(() => {
-    clearEditUploadsRef.current = editUploads.clearImages;
-  }, [editUploads.clearImages]);
+    clearEditUploadsRef.current = editUploads.clearAttachments;
+  }, [editUploads.clearAttachments]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- revokes and deletes unsaved pending uploads when switching cards
   useEffect(() => {
     if (previousCardKeyRef.current !== loadedCardKey) {
@@ -297,13 +298,13 @@ export function BoardDetailDrawer({
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
     if (overrideAcceptance === undefined && editUploads.hasUploading) {
-      toastManager.add({ type: "info", title: t("Wait for images to finish uploading") });
+      toastManager.add({ type: "info", title: t("Wait for attachments to finish uploading") });
       return;
     }
     if (overrideAcceptance === undefined && editUploads.hasFailed) {
       toastManager.add({
         type: "warning",
-        title: t("Some images failed to upload. Retry or remove them before saving."),
+        title: t("Some attachments failed to upload. Retry or remove them before saving."),
       });
       return;
     }
@@ -367,7 +368,7 @@ export function BoardDetailDrawer({
     }
     setFormDirty(false);
     if (overrideAcceptance === undefined) {
-      editUploads.clearImages({ keepUploadedOnServer: true });
+      editUploads.clearAttachments({ keepUploadedOnServer: true });
       setEditing(false);
       toastManager.add({ type: "success", title: t("Saved") });
     }
@@ -389,14 +390,14 @@ export function BoardDetailDrawer({
       setAcceptance(task.acceptance);
       setSavedAttachments(task.attachments ?? []);
     }
-    editUploads.clearImages();
+    editUploads.clearAttachments();
     setFormDirty(false);
     setEditing(false);
   };
 
   const handleEditPaste = (event: ClipboardEvent<HTMLElement>) => {
     if (!editing || !canOperate) return;
-    const extracted = extractClipboardImageFiles(event.clipboardData);
+    const extracted = extractClipboardAttachmentFiles(event.clipboardData);
     if (extracted.files.length === 0) return;
     if (extracted.preventDefault) {
       event.preventDefault();
@@ -1218,15 +1219,9 @@ export function BoardDetailDrawer({
                             }}
                             onDrop={handleEditDrop}
                           >
-                            <input
+                            <ComposerAttachInput
                               ref={editFileInputRef}
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp,image/gif,.heic,.heif"
-                              multiple
-                              className="hidden"
-                              onChange={(event) => {
-                                const picked = Array.from(event.target.files ?? []);
-                                event.target.value = "";
+                              onPickFiles={(picked) => {
                                 if (picked.length > 0) {
                                   setFormDirty(true);
                                   void editUploads.addFiles(picked, savedAttachments.length);
@@ -1452,7 +1447,7 @@ export function BoardDetailDrawer({
                             <div className="flex flex-col gap-2">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-2xs font-medium text-muted-foreground">
-                                  {t("Image attachments")}
+                                  {t("Attachments")}
                                 </span>
                                 {canOperate ? (
                                   <Button
@@ -1461,12 +1456,12 @@ export function BoardDetailDrawer({
                                     variant="outline"
                                     onClick={() => editFileInputRef.current?.click()}
                                   >
-                                    <ImagePlusIcon className="size-3" />
-                                    {t("Add image")}
+                                    <PaperclipIcon className="size-3" />
+                                    {t("Add attachment")}
                                   </Button>
                                 ) : null}
                               </div>
-                              <BoardSavedImageGallery
+                              <BoardSavedAttachments
                                 environmentId={masterEnvironmentId}
                                 attachments={savedAttachments}
                                 editable={canOperate}
@@ -1477,15 +1472,16 @@ export function BoardDetailDrawer({
                                   setFormDirty(true);
                                 }}
                               />
-                              <BoardDraftImageStrip
-                                images={editUploads.draftImages}
-                                onRemove={editUploads.removeImage}
-                                onRetry={editUploads.retryImage}
+                              <BoardDraftAttachments
+                                environmentId={masterEnvironmentId}
+                                attachments={editUploads.draftAttachments}
+                                onRemove={editUploads.removeAttachment}
+                                onRetry={editUploads.retryAttachment}
                               />
                               {savedAttachments.length === 0 &&
-                              editUploads.draftImages.length === 0 ? (
+                              editUploads.draftAttachments.length === 0 ? (
                                 <p className="text-2xs text-muted-foreground/75">
-                                  {t("Paste or drop images here")}
+                                  {t("Paste or drop images or files here")}
                                 </p>
                               ) : null}
                             </div>
@@ -1574,9 +1570,9 @@ export function BoardDetailDrawer({
                                 {taskAttachments.length > 0 ? (
                                   <div className="flex flex-col gap-1.5">
                                     <span className="text-2xs font-medium text-muted-foreground">
-                                      {t("Image attachments")} ({taskAttachments.length})
+                                      {t("Attachments")} ({taskAttachments.length})
                                     </span>
-                                    <BoardSavedImageGallery
+                                    <BoardSavedAttachments
                                       environmentId={masterEnvironmentId}
                                       attachments={taskAttachments}
                                     />

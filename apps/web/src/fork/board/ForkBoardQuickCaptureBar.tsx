@@ -1,4 +1,4 @@
-// fork: expandable multi-line quick-capture composer on the board with clipboard image paste and auto task-kind detection.
+// fork: expandable multi-line quick-capture composer on the board with image/file attachments and auto task-kind detection.
 import type { BoardProjectInfo } from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
   isAtomCommandInterrupted,
@@ -10,8 +10,10 @@ import {
   type EnvironmentId,
   type ForkBoardTaskKind,
 } from "@t3tools/contracts";
-import { ChevronUpIcon, CornerDownLeftIcon, ImagePlusIcon, PlusIcon } from "lucide-react";
+import { ChevronUpIcon, CornerDownLeftIcon, PaperclipIcon, PlusIcon } from "lucide-react";
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+
+import { ComposerAttachInput } from "../../components/chat/ComposerAttachmentStrip";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -28,10 +30,10 @@ import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
-  BoardDraftImageStrip,
-  extractClipboardImageFiles,
-  useBoardImageUploads,
-} from "./BoardImageAttachments";
+  BoardDraftAttachments,
+  extractClipboardAttachmentFiles,
+  useBoardAttachmentUploads,
+} from "./BoardAttachments";
 import { BoardProjectBadge, type BoardProjectVisual } from "./BoardProjectBadge";
 import { BoardTaskKindBadge, boardTaskKindLabel } from "./BoardTaskKindBadge";
 import { forkBoardCommands } from "./boardStore";
@@ -57,7 +59,7 @@ export function ForkBoardQuickCaptureBar({
 }: ForkBoardQuickCaptureBarProps) {
   const t = useT();
   const quickCapture = useAtomCommand(forkBoardCommands.quickCapture, { reportFailure: false });
-  const uploads = useBoardImageUploads(masterEnvironmentId);
+  const uploads = useBoardAttachmentUploads(masterEnvironmentId);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [expanded, setExpanded] = useState(false);
@@ -101,7 +103,7 @@ export function ForkBoardQuickCaptureBar({
 
   const projectTriggerLabel = chosenProject ? chosenProject.label : t("Auto-match project");
 
-  const hasContent = trimmedText.length > 0 || uploads.draftImages.length > 0;
+  const hasContent = trimmedText.length > 0 || uploads.draftAttachments.length > 0;
   const canSubmit = hasContent && !submitting && !uploads.hasUploading;
 
   const openExpanded = () => {
@@ -114,7 +116,7 @@ export function ForkBoardQuickCaptureBar({
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLElement>) => {
-    const extracted = extractClipboardImageFiles(event.clipboardData);
+    const extracted = extractClipboardAttachmentFiles(event.clipboardData);
     if (extracted.files.length === 0) return;
     if (extracted.preventDefault) {
       event.preventDefault();
@@ -153,14 +155,14 @@ export function ForkBoardQuickCaptureBar({
     if (uploads.hasUploading) {
       toastManager.add({
         type: "info",
-        title: t("Wait for images to finish uploading"),
+        title: t("Wait for attachments to finish uploading"),
       });
       return;
     }
     if (uploads.hasFailed) {
       toastManager.add({
         type: "warning",
-        title: t("Some images failed to upload. Retry or remove them before saving."),
+        title: t("Some attachments failed to upload. Retry or remove them before saving."),
       });
       return;
     }
@@ -189,7 +191,7 @@ export function ForkBoardQuickCaptureBar({
       setText("");
       setSelectedTaskKind(AUTO_VALUE);
       setSelectedProjectKey(activeProjectKey ?? AUTO_VALUE);
-      uploads.clearImages({ keepUploadedOnServer: true });
+      uploads.clearAttachments({ keepUploadedOnServer: true });
       setExpanded(false);
       toastManager.add({
         type: "success",
@@ -218,15 +220,9 @@ export function ForkBoardQuickCaptureBar({
         dragActive && "bg-accent/35",
       )}
     >
-      <input
+      <ComposerAttachInput
         ref={fileInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif,.heic,.heif"
-        multiple
-        className="hidden"
-        onChange={(event) => {
-          const picked = Array.from(event.target.files ?? []);
-          event.target.value = "";
+        onPickFiles={(picked) => {
           if (picked.length > 0) {
             void uploads.addFiles(picked);
           }
@@ -244,8 +240,9 @@ export function ForkBoardQuickCaptureBar({
             <PlusIcon className="size-3.5 shrink-0 text-muted-foreground/80" />
             <span className="truncate">
               {hasContent
-                ? trimmedText || t("{count} images", { count: uploads.draftImages.length })
-                : t("Jot down a task… (multi-line & paste images)")}
+                ? trimmedText ||
+                  t("{count} attachments", { count: uploads.draftAttachments.length })
+                : t("Jot down a task… (multi-line, images & files)")}
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
@@ -275,7 +272,7 @@ export function ForkBoardQuickCaptureBar({
             value={text}
             disabled={submitting}
             placeholder={t(
-              "Write your task in detail… Supports multiple lines and pasting images (⌘/Ctrl + Enter to save)",
+              "Write your task in detail… Supports multiple lines, images, and files (⌘/Ctrl + Enter to save)",
             )}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
@@ -293,11 +290,12 @@ export function ForkBoardQuickCaptureBar({
             }}
           />
 
-          {uploads.draftImages.length > 0 ? (
-            <BoardDraftImageStrip
-              images={uploads.draftImages}
-              onRemove={uploads.removeImage}
-              onRetry={uploads.retryImage}
+          {uploads.draftAttachments.length > 0 ? (
+            <BoardDraftAttachments
+              environmentId={masterEnvironmentId}
+              attachments={uploads.draftAttachments}
+              onRemove={uploads.removeAttachment}
+              onRetry={uploads.retryAttachment}
             />
           ) : null}
 
@@ -313,10 +311,10 @@ export function ForkBoardQuickCaptureBar({
                     onClick={() => fileInputRef.current?.click()}
                   />
                 }
-                label={t("Paste or drop images here")}
+                label={t("Paste or drop images or files here")}
               >
-                <ImagePlusIcon className="size-3.5" />
-                <span>{t("Add image")}</span>
+                <PaperclipIcon className="size-3.5" />
+                <span>{t("Add attachment")}</span>
               </SharedTooltipTrigger>
 
               <Select

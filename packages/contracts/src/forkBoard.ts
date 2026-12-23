@@ -13,7 +13,11 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { ChatAttachmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "./chatAttachment.ts";
+import {
+  ChatAttachmentId,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+} from "./chatAttachment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 // fork: master bot and four-swimlane project board contracts.
@@ -122,13 +126,31 @@ export function inferForkBoardTaskKind(text: string): ForkBoardTaskKind {
   return "feature";
 }
 
-export const ForkBoardAttachment = Schema.Struct({
+export const ForkBoardImageAttachment = Schema.Struct({
   type: Schema.Literal("image"),
   id: ChatAttachmentId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^image\//i)),
   sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)),
 });
+export type ForkBoardImageAttachment = typeof ForkBoardImageAttachment.Type;
+
+export const ForkBoardFileAttachment = Schema.Struct({
+  type: Schema.Literal("file"),
+  id: ChatAttachmentId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  sizeBytes: NonNegativeInt.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES),
+  ),
+});
+export type ForkBoardFileAttachment = typeof ForkBoardFileAttachment.Type;
+
+export const ForkBoardAttachment = Schema.Union([
+  ForkBoardImageAttachment,
+  ForkBoardFileAttachment,
+]);
 export type ForkBoardAttachment = typeof ForkBoardAttachment.Type;
 
 export const ForkBoardLinkRole = Schema.Literals(["primary", "subtask", "review"]);

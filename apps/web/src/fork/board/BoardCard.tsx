@@ -6,8 +6,8 @@ import {
   CheckCheckIcon,
   CheckIcon,
   EyeIcon,
-  ImageIcon,
   MessageSquarePlusIcon,
+  PaperclipIcon,
   PlusIcon,
   RotateCcwIcon,
 } from "lucide-react";
@@ -303,10 +303,10 @@ export function BoardCard({
           {card.attachmentCount > 0 ? (
             <span
               data-board-card-attachments={card.attachmentCount}
-              aria-label={t("{count} images", { count: card.attachmentCount })}
+              aria-label={t("{count} attachments", { count: card.attachmentCount })}
               className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border/65 bg-muted/45 px-1.5 py-0.5 font-mono text-3xs leading-none text-muted-foreground"
             >
-              <ImageIcon className="size-2.5" aria-hidden />
+              <PaperclipIcon className="size-2.5" aria-hidden />
               <span>{card.attachmentCount}</span>
             </span>
           ) : null}

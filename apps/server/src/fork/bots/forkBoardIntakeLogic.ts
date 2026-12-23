@@ -38,7 +38,7 @@ export function deriveImmediateCaptureTitle(
   if (firstAttachment) {
     return firstAttachment.length <= 80 ? firstAttachment : `${firstAttachment.slice(0, 79)}…`;
   }
-  return "Image note";
+  return "Attachment note";
 }
 
 const PLACEHOLDER_PROJECT_LABELS = new Set(["no project"]);
@@ -183,7 +183,7 @@ export function buildQuickCapturePrompt(
           .join("\n");
   const attachmentsBlock =
     attachmentNames && attachmentNames.length > 0
-      ? `\n\nAttached Images (${attachmentNames.length}):\n${attachmentNames
+      ? `\n\nAttached Files (${attachmentNames.length}):\n${attachmentNames
           .slice(0, 12)
           .map((name) => `- ${name}`)
           .join("\n")}`

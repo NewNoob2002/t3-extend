@@ -1332,7 +1332,7 @@ it.effect(
 );
 
 it.effect(
-  "claims pending image attachments on board tasks, cleans removed or deleted files, and rejects invalid ids",
+  "claims pending image and file attachments on board tasks, copies text sidecars, cleans removed or deleted files, and rejects invalid ids",
   () =>
     Effect.gen(function* () {
       const board = yield* ForkBoardService.ForkBoardService;
@@ -1348,10 +1348,20 @@ it.effect(
           return pendingId;
         });
 
+      const writePendingPdfWithSidecar = (payload: Uint8Array, extractedText: string) =>
+        Effect.gen(function* () {
+          const pendingId = ChatAttachmentId.make(createPendingAttachmentId(".pdf"));
+          yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+          const pdfPath = path.join(config.attachmentsDir, `${pendingId}.pdf`);
+          yield* fs.writeFile(pdfPath, payload);
+          yield* fs.writeFileString(`${pdfPath}.txt`, extractedText);
+          return pendingId;
+        });
+
       const firstBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
-      const secondBytes = new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8, 9]);
+      const pdfBytes = new TextEncoder().encode("%PDF-1.4 spec draft");
       const pendingFirst = yield* writePendingPng(firstBytes);
-      const pendingSecond = yield* writePendingPng(secondBytes);
+      const pendingPdf = yield* writePendingPdfWithSidecar(pdfBytes, "Extracted board spec");
 
       const created = yield* board.createTask({
         title: "修复登录页截图错位",
@@ -1378,29 +1388,31 @@ it.effect(
       });
       expect(firstDiskPath).not.toBeNull();
 
-      // Updating with a second image keeps the first claimed file and claims the second.
+      // Updating with a PDF file attachment keeps the first claimed image, claims the PDF + .txt sidecar.
       const withTwo = yield* board.updateTask({
         taskId: created.id,
         taskKind: "improvement",
         attachments: [
           claimedFirst,
           {
-            type: "image",
-            id: pendingSecond,
-            name: "screen-2.png",
-            mimeType: "image/png",
-            sizeBytes: secondBytes.byteLength,
+            type: "file",
+            id: pendingPdf,
+            name: "design-spec.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: pdfBytes.byteLength,
           },
         ],
       });
       expect(withTwo.taskKind).toBe("improvement");
       expect(withTwo.attachments).toHaveLength(2);
       const claimedSecond = withTwo.attachments![1]!;
+      expect(claimedSecond.type).toBe("file");
       const secondDiskPath = resolveAttachmentPathById({
         attachmentsDir: config.attachmentsDir,
         attachmentId: claimedSecond.id,
       });
       expect(secondDiskPath).not.toBeNull();
+      expect(yield* fs.readFileString(`${secondDiskPath}.txt`)).toBe("Extracted board spec");
 
       // Rejecting a foreign non-pending attachment id leaves the task untouched.
       const foreignExit = yield* Effect.exit(
@@ -1419,7 +1431,7 @@ it.effect(
       );
       expect(Exit.isFailure(foreignExit)).toBe(true);
 
-      // Removing the first image cleans up its claimed file on disk while keeping the second.
+      // Removing the first image cleans up its claimed file on disk while keeping the PDF + sidecar.
       const withOne = yield* board.updateTask({
         taskId: created.id,
         attachments: [claimedSecond],
@@ -1438,7 +1450,7 @@ it.effect(
         }),
       ).not.toBeNull();
 
-      // Deleting the task removes the remaining claimed file.
+      // Deleting the task removes the remaining claimed PDF and its extracted text sidecar.
       yield* board.deleteTask(created.id);
       expect(
         resolveAttachmentPathById({
@@ -1446,6 +1458,7 @@ it.effect(
           attachmentId: claimedSecond.id,
         }),
       ).toBeNull();
+      expect(yield* fs.exists(`${secondDiskPath}.txt`)).toBe(false);
     }).pipe(
       Effect.provide(
         ForkBoardService.layer.pipe(
@@ -1542,7 +1555,7 @@ it.effect(
           expect(autoTask.attachments).toHaveLength(1);
           yield* intake.drain;
 
-          expect(helperPrompts.at(-1)).toContain("Attached Images (1):");
+          expect(helperPrompts.at(-1)).toContain("Attached Files (1):");
           const enrichedAuto = yield* board.getTask(autoTask.id);
           expect(enrichedAuto.taskKind).toBe("bug");
           expect(enrichedAuto.rawInput).toBe("详情页里的缩略图有点奇怪\n点开以后位置偏了");

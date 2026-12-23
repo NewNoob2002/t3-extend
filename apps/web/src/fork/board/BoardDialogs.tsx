@@ -17,8 +17,10 @@ import {
   type ForkBoardTask,
   type ForkBoardTaskKind,
 } from "@t3tools/contracts";
-import { ImagePlusIcon, MessageSquarePlusIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
+import { MessageSquarePlusIcon, PaperclipIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+
+import { ComposerAttachInput } from "../../components/chat/ComposerAttachmentStrip";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -49,10 +51,10 @@ import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
-  BoardDraftImageStrip,
-  extractClipboardImageFiles,
-  useBoardImageUploads,
-} from "./BoardImageAttachments";
+  BoardDraftAttachments,
+  extractClipboardAttachmentFiles,
+  useBoardAttachmentUploads,
+} from "./BoardAttachments";
 import { BoardProjectBadge, type BoardProjectVisual } from "./BoardProjectBadge";
 import { BoardTaskKindBadge, boardTaskKindLabel } from "./BoardTaskKindBadge";
 import { forkBoardCommands } from "./boardStore";
@@ -81,7 +83,7 @@ export function BoardCreateTaskDialog({
 }) {
   const t = useT();
   const createTask = useAtomCommand(forkBoardCommands.createTask, { reportFailure: false });
-  const uploads = useBoardImageUploads(masterEnvironmentId);
+  const uploads = useBoardAttachmentUploads(masterEnvironmentId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -106,12 +108,12 @@ export function BoardCreateTaskDialog({
     }
   }
 
-  const clearUploadsRef = useRef(uploads.clearImages);
+  const clearUploadsRef = useRef(uploads.clearAttachments);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest cleanup handle for dialog close reset
   useEffect(() => {
-    clearUploadsRef.current = uploads.clearImages;
-  }, [uploads.clearImages]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases unsaved uploaded images when dialog closes
+    clearUploadsRef.current = uploads.clearAttachments;
+  }, [uploads.clearAttachments]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases unsaved uploaded attachments when dialog closes
   useEffect(() => {
     if (!open) {
       clearUploadsRef.current();
@@ -119,7 +121,7 @@ export function BoardCreateTaskDialog({
   }, [open]);
 
   const handlePaste = (event: ClipboardEvent<HTMLElement>) => {
-    const extracted = extractClipboardImageFiles(event.clipboardData);
+    const extracted = extractClipboardAttachmentFiles(event.clipboardData);
     if (extracted.files.length === 0) return;
     if (extracted.preventDefault) {
       event.preventDefault();
@@ -138,13 +140,13 @@ export function BoardCreateTaskDialog({
     const trimmedTitle = title.trim();
     if (!trimmedTitle || masterEnvironmentId === null || submitting) return;
     if (uploads.hasUploading) {
-      toastManager.add({ type: "info", title: t("Wait for images to finish uploading") });
+      toastManager.add({ type: "info", title: t("Wait for attachments to finish uploading") });
       return;
     }
     if (uploads.hasFailed) {
       toastManager.add({
         type: "warning",
-        title: t("Some images failed to upload. Retry or remove them before saving."),
+        title: t("Some attachments failed to upload. Retry or remove them before saving."),
       });
       return;
     }
@@ -185,7 +187,7 @@ export function BoardCreateTaskDialog({
     setSubmitting(false);
 
     if (result._tag === "Success") {
-      uploads.clearImages({ keepUploadedOnServer: true });
+      uploads.clearAttachments({ keepUploadedOnServer: true });
       toastManager.add({ type: "success", title: t("Task created") });
       onOpenChange(false);
       if (startChatAfter && onCreatedAndStartChat) {
@@ -249,15 +251,9 @@ export function BoardCreateTaskDialog({
             }}
             onDrop={handleDrop}
           >
-            <input
+            <ComposerAttachInput
               ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,.heic,.heif"
-              multiple
-              className="hidden"
-              onChange={(event) => {
-                const picked = Array.from(event.target.files ?? []);
-                event.target.value = "";
+              onPickFiles={(picked) => {
                 if (picked.length > 0) {
                   void uploads.addFiles(picked);
                 }
@@ -285,7 +281,7 @@ export function BoardCreateTaskDialog({
                 rows={4}
                 value={description}
                 placeholder={t(
-                  "Write your task in detail… Supports multiple lines and pasting images (⌘/Ctrl + Enter to save)",
+                  "Write your task in detail… Supports multiple lines, images, and files (⌘/Ctrl + Enter to save)",
                 )}
                 onChange={(event) => setDescription(event.target.value)}
                 onKeyDown={(event) => {
@@ -300,7 +296,7 @@ export function BoardCreateTaskDialog({
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
-                  {t("Image attachments")}
+                  {t("Attachments")}
                 </span>
                 <Button
                   type="button"
@@ -309,19 +305,20 @@ export function BoardCreateTaskDialog({
                   disabled={submitting}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <ImagePlusIcon className="size-3" />
-                  {t("Add image")}
+                  <PaperclipIcon className="size-3" />
+                  {t("Add attachment")}
                 </Button>
               </div>
-              {uploads.draftImages.length > 0 ? (
-                <BoardDraftImageStrip
-                  images={uploads.draftImages}
-                  onRemove={uploads.removeImage}
-                  onRetry={uploads.retryImage}
+              {uploads.draftAttachments.length > 0 ? (
+                <BoardDraftAttachments
+                  environmentId={masterEnvironmentId}
+                  attachments={uploads.draftAttachments}
+                  onRemove={uploads.removeAttachment}
+                  onRetry={uploads.retryAttachment}
                 />
               ) : (
                 <p className="text-2xs text-muted-foreground/75">
-                  {t("Paste or drop images here")}
+                  {t("Paste or drop images or files here")}
                 </p>
               )}
             </div>

@@ -29,6 +29,7 @@ import { create } from "zustand";
 
 import {
   useComposerDraftStore,
+  type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftId,
 } from "../../composerDraftStore";
@@ -192,7 +193,7 @@ export async function linkAttachedBoardTaskOnSend(input: {
   }
 }
 
-async function hydrateBoardTaskImagesIntoDraft(input: {
+async function hydrateBoardTaskAttachmentsIntoDraft(input: {
   readonly draftId: DraftId;
   readonly targetEnvironmentId: EnvironmentId;
   readonly masterEnvironmentId: EnvironmentId;
@@ -201,7 +202,8 @@ async function hydrateBoardTaskImagesIntoDraft(input: {
   if (input.attachments.length === 0) return;
   const connection = readPreparedConnection(input.masterEnvironmentId);
   if (connection === null) return;
-  const loaded: Array<ComposerImageAttachment> = [];
+  const loadedImages: Array<ComposerImageAttachment> = [];
+  const loadedFiles: Array<ComposerFileAttachment> = [];
   for (const attachment of input.attachments) {
     const minted = await Effect.runPromise(
       awaitAtomResult(
@@ -225,33 +227,61 @@ async function hydrateBoardTaskImagesIntoDraft(input: {
     const response = await fetch(absoluteUrl).catch(() => null);
     if (!response || !response.ok) continue;
     const blob = await response.blob().catch(() => null);
-    if (!blob) continue;
-    const mimeType = attachment.mimeType || blob.type || "image/png";
-    const file = new File([blob], attachment.name, { type: mimeType });
-    await readComposerImageBytes(file);
-    loaded.push({
-      type: "image",
-      id: `board-draft-${attachment.id}`,
-      name: attachment.name,
-      mimeType,
-      sizeBytes: file.size,
-      previewUrl: URL.createObjectURL(file),
-      file,
-    });
-  }
-  if (loaded.length === 0) return;
-  const addedIds = useComposerDraftStore.getState().addImages(input.draftId, loaded);
-  const addedSet = new Set(addedIds);
-  for (const image of loaded) {
-    if (!addedSet.has(image.id)) {
-      URL.revokeObjectURL(image.previewUrl);
-      continue;
+    if (!blob || blob.size === 0) continue;
+
+    if (attachment.type === "image") {
+      const mimeType = attachment.mimeType || blob.type || "image/png";
+      const file = new File([blob], attachment.name, { type: mimeType });
+      await readComposerImageBytes(file);
+      loadedImages.push({
+        type: "image",
+        id: `board-draft-${attachment.id}`,
+        name: attachment.name,
+        mimeType,
+        sizeBytes: file.size,
+        previewUrl: URL.createObjectURL(file),
+        file,
+      });
+    } else {
+      const mimeType = attachment.mimeType || blob.type || "application/octet-stream";
+      const file = new File([blob], attachment.name, { type: mimeType });
+      loadedFiles.push({
+        type: "file",
+        id: `board-draft-${attachment.id}`,
+        name: attachment.name,
+        mimeType,
+        sizeBytes: file.size,
+        file,
+      });
     }
-    startAttachmentUpload({
-      environmentId: input.targetEnvironmentId,
-      image,
-      draftTarget: input.draftId,
-    });
+  }
+  const store = useComposerDraftStore.getState();
+  if (loadedImages.length > 0) {
+    const addedImageIds = store.addImages(input.draftId, loadedImages);
+    const addedImageSet = new Set(addedImageIds);
+    for (const image of loadedImages) {
+      if (!addedImageSet.has(image.id)) {
+        URL.revokeObjectURL(image.previewUrl);
+        continue;
+      }
+      startAttachmentUpload({
+        environmentId: input.targetEnvironmentId,
+        image,
+        draftTarget: input.draftId,
+      });
+    }
+  }
+  if (loadedFiles.length > 0) {
+    const { committedIds } = store.addFiles(input.draftId, loadedFiles);
+    const committedSet = new Set(committedIds);
+    for (const fileAttachment of loadedFiles) {
+      if (!committedSet.has(fileAttachment.id)) continue;
+      startAttachmentUpload({
+        environmentId: input.targetEnvironmentId,
+        image: fileAttachment,
+        draftTarget: input.draftId,
+      });
+    }
   }
 }
 
@@ -340,7 +370,7 @@ export function useOpenBoardTaskChat() {
       projectLabel: input.task.projectLabel,
     });
     if (attachments.length > 0) {
-      void hydrateBoardTaskImagesIntoDraft({
+      void hydrateBoardTaskAttachmentsIntoDraft({
         draftId: opened.draftId,
         targetEnvironmentId: projectRef.environmentId,
         masterEnvironmentId: input.masterEnvironmentId,

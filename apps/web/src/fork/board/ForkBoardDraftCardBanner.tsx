@@ -2,8 +2,8 @@
 import {
   ChevronDownIcon,
   ChevronUpIcon,
-  ImageIcon,
   LayoutDashboardIcon,
+  PaperclipIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -44,7 +44,7 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
           <span className="truncate font-medium text-foreground">{attached.title}</span>
           {attached.attachments.length > 0 ? (
             <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-2xs text-muted-foreground">
-              <ImageIcon className="size-3" aria-hidden />
+              <PaperclipIcon className="size-3" aria-hidden />
               {attached.attachments.length}
             </span>
           ) : null}

@@ -428,7 +428,7 @@ const make = Effect.gen(function* () {
     if (!rawText && attachments.length === 0) {
       return yield* new ForkBoardError({
         reason: "invalid_input",
-        message: "Quick capture requires text or at least one image.",
+        message: "Quick capture requires text or at least one attachment.",
       });
     }
     const knownProjects = input.knownProjects ?? [];
