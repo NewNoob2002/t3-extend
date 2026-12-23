@@ -6,6 +6,7 @@ import {
   type ForkBoardExtractFromThreadResult,
   type ForkBoardKnownProjectOption,
   type ForkBoardQuickCaptureInput,
+  type ForkBoardRetryEnrichmentInput,
   type ForkBoardTask,
   type OrchestrationV2ConversationMessage,
   type Project,
@@ -20,6 +21,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -33,6 +36,7 @@ import {
   buildThreadExtractPrompt,
   deriveImmediateCaptureTitle,
   isCandidateDuplicateOfTask,
+  matchKnownProjectFromText,
   parseExtractedCandidatesJson,
   parseQuickCaptureJson,
   type ForkBoardExistingTaskContext,
@@ -41,12 +45,31 @@ import {
 const MANUAL_EXTRACT_MAX_CHARS = 10_000;
 const MANUAL_TODOS_MAX_ITEMS = 6;
 const MANUAL_SPLIT_MAX_ITEMS = 6;
+const MAX_ENRICHMENT_ERROR_CHARS = 300;
 
 interface QuickCaptureEnrichJob {
   readonly taskId: string;
   readonly rawText: string;
+  readonly initialTitle: string;
   readonly explicitProjectKey: string | null;
   readonly knownProjects: ReadonlyArray<ForkBoardKnownProjectOption>;
+}
+
+const isForkBoardError = Schema.is(ForkBoardError);
+
+function formatEnrichmentError(error: unknown): string {
+  const raw = isForkBoardError(error)
+    ? error.message
+    : error instanceof Error
+      ? error.message
+      : String(error);
+  const stripped = raw
+    .replace(/^Board helper model failed:\s*/iu, "")
+    .replace(/^Text generation failed in [a-zA-Z0-9_]+:\s*/iu, "");
+  const singleLine = stripped.replace(/\s+/gu, " ").trim();
+  if (!singleLine) return "Background organization failed.";
+  if (singleLine.length <= MAX_ENRICHMENT_ERROR_CHARS) return singleLine;
+  return `${singleLine.slice(0, MAX_ENRICHMENT_ERROR_CHARS - 1)}…`;
 }
 
 function formatBoundedTranscript(
@@ -81,6 +104,9 @@ export class ForkBoardIntakeService extends Context.Service<
   {
     readonly quickCapture: (
       input: ForkBoardQuickCaptureInput,
+    ) => Effect.Effect<ForkBoardTask, ForkBoardError>;
+    readonly retryEnrichment: (
+      input: ForkBoardRetryEnrichmentInput,
     ) => Effect.Effect<ForkBoardTask, ForkBoardError>;
     readonly extractFromThread: (
       input: ForkBoardExtractFromThreadInput,
@@ -141,36 +167,147 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const enrichQuickCapture = Effect.fn("ForkBoardIntakeService.enrichQuickCapture")(function* (
-    job: QuickCaptureEnrichJob,
+  const loadMergedProjects = Effect.fn("ForkBoardIntakeService.loadMergedProjects")(function* (
+    knownProjects: ReadonlyArray<ForkBoardKnownProjectOption>,
   ) {
-    const localProjectsSnapshot = yield* projects.snapshot.pipe(
-      Effect.orElseSucceed(() => ({ projects: [] })),
-    );
+    const [localProjectsSnapshot, environmentId] = yield* Effect.all([
+      projects.snapshot.pipe(Effect.orElseSucceed(() => ({ projects: [] }))),
+      serverEnvironment.getEnvironmentId.pipe(Effect.orElseSucceed(() => null)),
+    ]);
     const mergedProjects = new Map<string, ForkBoardKnownProjectOption>();
-    for (const option of job.knownProjects) {
-      mergedProjects.set(option.projectKey, option);
+    const seenKeys = new Set<string>();
+    for (const option of knownProjects) {
+      const projectKey = option.projectKey.trim();
+      const label = option.label.trim();
+      if (!projectKey || !label || seenKeys.has(projectKey)) continue;
+      mergedProjects.set(projectKey, { projectKey, label });
+      seenKeys.add(projectKey);
     }
     for (const project of localProjectsSnapshot.projects) {
       if (project.deletedAt !== null) continue;
       if (project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) continue;
-      if (!mergedProjects.has(project.id)) {
-        mergedProjects.set(project.id, { projectKey: project.id, label: project.title });
+      const candidateKeys = [
+        project.id,
+        project.repositoryIdentity?.canonicalKey,
+        project.repositoryIdentity?.origin?.canonicalKey,
+        ...(environmentId !== null
+          ? [`${environmentId}:${project.id}`, `${environmentId}:${project.workspaceRoot}`]
+          : []),
+      ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+      if (candidateKeys.some((key) => seenKeys.has(key))) {
+        continue;
+      }
+      const preferredKey =
+        project.repositoryIdentity?.origin?.canonicalKey ??
+        project.repositoryIdentity?.canonicalKey ??
+        project.id;
+      mergedProjects.set(preferredKey, { projectKey: preferredKey, label: project.title });
+      for (const key of candidateKeys) {
+        seenKeys.add(key);
       }
     }
-    const projectList = [...mergedProjects.values()];
+    return [...mergedProjects.values()];
+  });
+
+  const readStillEligibleTask = Effect.fn("ForkBoardIntakeService.readStillEligibleTask")(
+    function* (job: QuickCaptureEnrichJob) {
+      const current = yield* board.getTask(job.taskId).pipe(Effect.option);
+      if (Option.isNone(current)) {
+        yield* board.setEnrichmentStatus(job.taskId, null).pipe(Effect.ignore);
+        return null;
+      }
+      const task = current.value;
+      if (task.stage === "archived" || task.title !== job.initialTitle) {
+        yield* board.setEnrichmentStatus(job.taskId, null).pipe(Effect.ignore);
+        return null;
+      }
+      return task;
+    },
+  );
+
+  const handleEnrichmentFailure = Effect.fn("ForkBoardIntakeService.handleEnrichmentFailure")(
+    function* (
+      job: QuickCaptureEnrichJob,
+      projectList: ReadonlyArray<ForkBoardKnownProjectOption>,
+      errorSummary: string,
+    ) {
+      const currentTask = yield* readStillEligibleTask(job);
+      if (currentTask === null) return;
+      if (job.explicitProjectKey === null && currentTask.projectKey === null) {
+        const matchedProject = matchKnownProjectFromText(job.rawText, projectList);
+        if (matchedProject !== null) {
+          yield* board
+            .updateTask(
+              {
+                taskId: job.taskId,
+                projectKey: matchedProject.projectKey,
+                projectLabel: matchedProject.label,
+              },
+              undefined,
+              { preserveEnrichmentStatus: true },
+            )
+            .pipe(Effect.ignore);
+        }
+      }
+      yield* board
+        .setEnrichmentStatus(job.taskId, { state: "failed", error: errorSummary })
+        .pipe(Effect.ignore);
+      yield* Effect.logWarning("board quick-capture enrichment failed", {
+        taskId: job.taskId,
+        error: errorSummary,
+      });
+    },
+  );
+
+  const enrichQuickCapture = Effect.fn("ForkBoardIntakeService.enrichQuickCapture")(function* (
+    job: QuickCaptureEnrichJob,
+  ) {
+    const beforeRun = yield* readStillEligibleTask(job);
+    if (beforeRun === null) return;
+
+    const projectList = yield* loadMergedProjects(job.knownProjects);
     const prompt = buildQuickCapturePrompt(job.rawText, projectList);
-    const rawResponse = yield* runHelperPrompt(prompt, "t3-board-capture-");
-    const parsed = parseQuickCaptureJson(rawResponse, projectList, `qc-${job.taskId.slice(-6)}`);
-    if (parsed === null) return;
+    const helperOutcome = yield* Effect.result(runHelperPrompt(prompt, "t3-board-capture-"));
+    if (Result.isFailure(helperOutcome)) {
+      yield* handleEnrichmentFailure(
+        job,
+        projectList,
+        formatEnrichmentError(helperOutcome.failure),
+      );
+      return;
+    }
+
+    const parsed = parseQuickCaptureJson(
+      helperOutcome.success,
+      projectList,
+      `qc-${job.taskId.slice(-6)}`,
+    );
+    if (parsed === null) {
+      yield* handleEnrichmentFailure(
+        job,
+        projectList,
+        "Helper model returned an invalid JSON response.",
+      );
+      return;
+    }
+
+    const currentTask = yield* readStillEligibleTask(job);
+    if (currentTask === null) return;
+
+    const fallbackProject =
+      job.explicitProjectKey === null && parsed.projectKey === null
+        ? matchKnownProjectFromText(job.rawText, projectList)
+        : null;
+    const resolvedProjectKey = parsed.projectKey ?? fallbackProject?.projectKey ?? null;
+    const resolvedProjectLabel = parsed.projectLabel ?? fallbackProject?.label ?? null;
 
     yield* board.updateTask({
       taskId: job.taskId,
       title: parsed.title,
       description: parsed.description,
       priority: parsed.priority,
-      ...(job.explicitProjectKey === null && parsed.projectKey !== null
-        ? { projectKey: parsed.projectKey, projectLabel: parsed.projectLabel }
+      ...(job.explicitProjectKey === null && resolvedProjectKey !== null
+        ? { projectKey: resolvedProjectKey, projectLabel: resolvedProjectLabel }
         : {}),
       ...(parsed.confirmedScope ? { confirmedScope: parsed.confirmedScope } : {}),
       ...(parsed.constraints ? { constraints: parsed.constraints } : {}),
@@ -183,9 +320,20 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.void
-          : Effect.logWarning("board quick-capture enrichment skipped", {
-              taskId: job.taskId,
-              cause: Cause.pretty(cause),
+          : Effect.gen(function* () {
+              const summary = formatEnrichmentError(Cause.squash(cause));
+              const current = yield* readStillEligibleTask(job).pipe(
+                Effect.orElseSucceed(() => null),
+              );
+              if (current !== null) {
+                yield* board
+                  .setEnrichmentStatus(job.taskId, { state: "failed", error: summary })
+                  .pipe(Effect.ignore);
+              }
+              yield* Effect.logWarning("board quick-capture enrichment failed unexpectedly", {
+                taskId: job.taskId,
+                cause: Cause.pretty(cause),
+              });
             }),
       ),
     ),
@@ -275,24 +423,67 @@ const make = Effect.gen(function* () {
         message: "Quick capture text cannot be empty.",
       });
     }
+    const knownProjects = input.knownProjects ?? [];
+    const inferredProject =
+      input.projectKey === undefined || input.projectKey === null
+        ? matchKnownProjectFromText(rawText, knownProjects)
+        : null;
+    const projectKey =
+      input.projectKey !== undefined ? input.projectKey : inferredProject?.projectKey;
+    const projectLabel =
+      input.projectLabel !== undefined
+        ? input.projectLabel
+        : input.projectKey === undefined || input.projectKey === null
+          ? inferredProject?.label
+          : undefined;
     const created = yield* board.createTask({
       title: deriveImmediateCaptureTitle(rawText),
       description: "",
       stage: "todo",
-      ...(input.projectKey !== undefined ? { projectKey: input.projectKey } : {}),
-      ...(input.projectLabel !== undefined ? { projectLabel: input.projectLabel } : {}),
+      ...(projectKey !== undefined ? { projectKey } : {}),
+      ...(projectLabel !== undefined ? { projectLabel } : {}),
       ...(input.preferredEnvironmentId !== undefined
         ? { preferredEnvironmentId: input.preferredEnvironmentId }
         : {}),
       rawInput: rawText,
     });
+    yield* board.setEnrichmentStatus(created.id, { state: "pending" }).pipe(Effect.ignore);
     yield* enrichmentWorker.enqueue({
       taskId: created.id,
       rawText,
+      initialTitle: created.title,
       explicitProjectKey: input.projectKey ?? null,
-      knownProjects: input.knownProjects ?? [],
+      knownProjects,
     });
     return created;
+  });
+
+  const retryEnrichment: ForkBoardIntakeService["Service"]["retryEnrichment"] = Effect.fn(
+    "ForkBoardIntakeService.retryEnrichment",
+  )(function* (input) {
+    const task = yield* board.getTask(input.taskId);
+    if (task.stage === "archived") {
+      return yield* new ForkBoardError({
+        reason: "invalid_input",
+        message: "Cannot retry enrichment for an archived task.",
+      });
+    }
+    const rawText = task.rawInput.trim() || task.title.trim();
+    if (!rawText) {
+      return yield* new ForkBoardError({
+        reason: "invalid_input",
+        message: "Task has no text to organize.",
+      });
+    }
+    yield* board.setEnrichmentStatus(task.id, { state: "pending" });
+    yield* enrichmentWorker.enqueue({
+      taskId: task.id,
+      rawText,
+      initialTitle: task.title,
+      explicitProjectKey: task.projectKey,
+      knownProjects: input.knownProjects ?? [],
+    });
+    return task;
   });
 
   const extractFromThread: ForkBoardIntakeService["Service"]["extractFromThread"] = Effect.fn(
@@ -402,6 +593,7 @@ const make = Effect.gen(function* () {
 
   return ForkBoardIntakeService.of({
     quickCapture,
+    retryEnrichment,
     extractFromThread,
     drain: enrichmentWorker.drain,
   });

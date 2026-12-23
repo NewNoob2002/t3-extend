@@ -8,6 +8,7 @@ import {
   EyeIcon,
   MessageSquarePlusIcon,
   PlusIcon,
+  RotateCcwIcon,
 } from "lucide-react";
 import type { DragEvent, MouseEvent } from "react";
 
@@ -28,6 +29,7 @@ interface BoardCardProps {
   readonly onStartChat?: (card: BoardCardModel) => void;
   readonly onConfirmDone?: (card: BoardCardModel) => void;
   readonly onMarkThreadRead?: (card: BoardCardModel) => void;
+  readonly onRetryEnrichment?: ((card: BoardCardModel) => void) | undefined;
   readonly onDragStart?: (card: BoardCardModel, event: DragEvent<HTMLDivElement>) => void;
 }
 
@@ -41,6 +43,7 @@ export function BoardCard({
   onStartChat,
   onConfirmDone,
   onMarkThreadRead,
+  onRetryEnrichment,
   onDragStart,
 }: BoardCardProps) {
   const t = useT();
@@ -101,6 +104,11 @@ export function BoardCard({
     onSelect(card);
   };
 
+  const handleRetryEnrichment = (event: MouseEvent) => {
+    event.stopPropagation();
+    onRetryEnrichment?.(card);
+  };
+
   return (
     <div
       role="button"
@@ -132,6 +140,24 @@ export function BoardCard({
     >
       {/* Hover-only micro icon actions */}
       <div className="pointer-events-none absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-md border border-border/70 bg-popover/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+        {card.kind === "task" &&
+        card.enrichmentStatus?.state === "failed" &&
+        canOperate &&
+        onRetryEnrichment ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                aria-label={t("Retry organize")}
+                size="icon-xs"
+                variant="ghost"
+                onClick={handleRetryEnrichment}
+              />
+            }
+            label={t("Retry organize")}
+          >
+            <RotateCcwIcon className="size-3.5 text-destructive" />
+          </SharedTooltipTrigger>
+        ) : null}
         {card.lane === "review" && card.blockers.length > 0 ? (
           <SharedTooltipTrigger
             render={
@@ -286,6 +312,22 @@ export function BoardCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {card.enrichmentStatus?.state === "pending" ? (
+            <span className="inline-flex max-w-32 items-center gap-1 text-2xs text-muted-foreground">
+              <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
+              <span className="truncate">{t("Organizing…")}</span>
+            </span>
+          ) : card.enrichmentStatus?.state === "failed" ? (
+            <SharedTooltipTrigger
+              render={
+                <span className="inline-flex max-w-36 items-center gap-1 text-2xs text-destructive" />
+              }
+              label={card.enrichmentStatus.error?.trim() || t("Auto-organize failed")}
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-destructive" />
+              <span className="truncate">{t("Auto-organize failed")}</span>
+            </SharedTooltipTrigger>
+          ) : null}
           {statusMeta !== null ? (
             <span
               className={cn("inline-flex max-w-32 items-center gap-1 text-2xs", statusMeta.tone)}

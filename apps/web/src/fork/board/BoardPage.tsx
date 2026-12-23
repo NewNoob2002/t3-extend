@@ -121,6 +121,9 @@ export function BoardPage() {
     reportFailure: false,
   });
   const promoteThread = useAtomCommand(forkBoardCommands.promoteThread, { reportFailure: false });
+  const retryEnrichment = useAtomCommand(forkBoardCommands.retryEnrichment, {
+    reportFailure: false,
+  });
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
 
   // Sort once when entering the board or changing filters; keep card positions stable while
@@ -276,6 +279,28 @@ export function BoardPage() {
     });
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: t("Marked as done") });
+    } else {
+      toastCommandFailure(result);
+    }
+  };
+
+  const handleRetryEnrichment = async (card: BoardCard) => {
+    if (card.kind !== "task" || !card.task || masterEnvironmentId === null || !canOperate) return;
+    const result = await retryEnrichment({
+      environmentId: masterEnvironmentId,
+      input: {
+        taskId: card.task.id,
+        knownProjects: projects.slice(0, 120).map((project) => ({
+          projectKey: project.projectKey,
+          label: project.label,
+        })),
+      },
+    });
+    if (result._tag === "Success") {
+      toastManager.add({
+        type: "success",
+        title: t("Retrying background organization…"),
+      });
     } else {
       toastCommandFailure(result);
     }
@@ -619,6 +644,7 @@ export function BoardPage() {
               onStartChat={handleStartChatForCard}
               onConfirmDone={(card) => void handleConfirmDone(card)}
               onMarkThreadRead={handleMarkThreadRead}
+              onRetryEnrichment={(card) => void handleRetryEnrichment(card)}
               onQuickCreate={(stage) => openCreateDialog(stage)}
               onDropCard={(cardKey, targetLane) => void handleDropCard(cardKey, targetLane)}
             />
@@ -687,6 +713,7 @@ export function BoardPage() {
                       onStartChat={handleStartChatForCard}
                       onConfirmDone={(card) => void handleConfirmDone(card)}
                       onMarkThreadRead={handleMarkThreadRead}
+                      onRetryEnrichment={(card) => void handleRetryEnrichment(card)}
                       onDropCard={(cardKey, targetLane) =>
                         void handleDropCard(cardKey, targetLane, {
                           projectKey: group.projectKey,
@@ -712,6 +739,7 @@ export function BoardPage() {
         onJumpToThread={handleJumpToThread}
         onOpenMasterBot={() => setBotDockOpen(true)}
         onPromoted={handleSelectTaskId}
+        onRetryEnrichment={(card) => void handleRetryEnrichment(card)}
       />
 
       <BoardCreateTaskDialog

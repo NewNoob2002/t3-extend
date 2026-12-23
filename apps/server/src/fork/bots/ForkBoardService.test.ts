@@ -5,9 +5,11 @@ import {
   FORK_PRIMARY_BOT_ID,
   ProjectId,
   ProviderInstanceId,
+  TextGenerationError,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -36,7 +38,11 @@ import { TextGeneration } from "../../textGeneration/TextGeneration.ts";
 import * as ForkBoardIntakeService from "./ForkBoardIntakeService.ts";
 import * as ForkBoardService from "./ForkBoardService.ts";
 import * as ForkBotService from "./ForkBotService.ts";
-import { buildThreadExtractPrompt, isCandidateDuplicateOfTask } from "./forkBoardIntakeLogic.ts";
+import {
+  buildThreadExtractPrompt,
+  isCandidateDuplicateOfTask,
+  matchKnownProjectFromText,
+} from "./forkBoardIntakeLogic.ts";
 import { deriveProjectCodePrefix } from "./schema.ts";
 
 const makeBoardLayer = () =>
@@ -967,6 +973,287 @@ it.effect(
           expect((yield* board.snapshot).intakeSettings?.helperModelSelection).toEqual(
             modelSelection,
           );
+        }),
+      ).pipe(Effect.provide(testLayer));
+    }),
+);
+
+it("matches known projects conservatively by name, repo tail, and folded separators without false positives", () => {
+  const knownProjects = [
+    { projectKey: "github.com/simpleeve/t3-extend", label: "t3-extend" },
+    { projectKey: "github.com/org/anti", label: "anti" },
+    { projectKey: "github.com/org/deploy", label: "deploy" },
+    { projectKey: "github.com/org/deploy-newapi", label: "deploy-newapi" },
+    { projectKey: "github.com/org/alpha", label: "alpha" },
+    { projectKey: "github.com/org/beta-service", label: "beta-service" },
+    { projectKey: "github.com/org/my-backend-api", label: "Backend Portal" },
+    { projectKey: "proj:zh-board", label: "看板助手" },
+    { projectKey: "proj:zh-single", label: "看" },
+    { projectKey: "\0no-project", label: "No project" },
+  ] as const;
+
+  // Folded separator match: t3extend -> t3-extend.
+  expect(matchKnownProjectFromText("t3extend 的 bot 项目加个自动整理重试", knownProjects)).toEqual({
+    projectKey: "github.com/simpleeve/t3-extend",
+    label: "t3-extend",
+  });
+
+  // Word-boundary protection: hyphenated/underscore/substring words must not false-match.
+  expect(matchKnownProjectFromText("Fix anti-aliasing and antibody rendering", knownProjects)).toBe(
+    null,
+  );
+  expect(matchKnownProjectFromText("Update t3-extend-docs README", knownProjects)).toBe(null);
+
+  // Placeholder "No project" and 1-char CJK project names are ignored.
+  expect(matchKnownProjectFromText("No project needed for this note", knownProjects)).toBe(null);
+  expect(matchKnownProjectFromText("看下日志里有没有异常", knownProjects)).toBe(null);
+  expect(matchKnownProjectFromText("修复看板助手的同步状态", knownProjects)).toEqual({
+    projectKey: "proj:zh-board",
+    label: "看板助手",
+  });
+
+  // Repo tail derived from host/owner/repo canonical key.
+  expect(matchKnownProjectFromText("排查 my-backend-api 超时", knownProjects)).toEqual({
+    projectKey: "github.com/org/my-backend-api",
+    label: "Backend Portal",
+  });
+
+  // Ambiguity protection: strictly longer containing match wins; mutually non-containing or tied returns null.
+  expect(matchKnownProjectFromText("修复 deploy-newapi 的 deploy 脚本", knownProjects)).toEqual({
+    projectKey: "github.com/org/deploy-newapi",
+    label: "deploy-newapi",
+  });
+  expect(matchKnownProjectFromText("联调 alpha 和 beta-service", knownProjects)).toBe(null);
+  expect(
+    matchKnownProjectFromText("t3-extend 升级", [
+      { projectKey: "key-a", label: "t3-extend" },
+      { projectKey: "key-b", label: "t3-extend" },
+    ]),
+  ).toBe(null);
+});
+
+it.effect(
+  "deduplicates merged projects, applies local project fallback on model failure, exposes failed status, and supports retry and manual edit/archive cleanup",
+  () =>
+    Effect.gen(function* () {
+      const envId = EnvironmentId.make("env-intake-resilience");
+      const t3xProjId = ProjectId.make("proj-t3-extend-local");
+      const routerProjId = ProjectId.make("proj-model-router-local");
+      const helperPrompts: Array<string> = [];
+      let shouldFail = true;
+      let holdGate: Deferred.Deferred<void> | null = null;
+      let startedGate: Deferred.Deferred<void> | null = null;
+
+      const stubTextGen = {
+        generateTranscriptionPostProcessing: (input: { readonly prompt: string }) =>
+          Effect.gen(function* () {
+            helperPrompts.push(input.prompt);
+            if (startedGate !== null) {
+              yield* Deferred.succeed(startedGate, undefined);
+            }
+            if (holdGate !== null) {
+              yield* Deferred.await(holdGate);
+            }
+            if (shouldFail) {
+              return yield* new TextGenerationError({
+                operation: "generateTranscriptionPostProcessing",
+                detail: "Codex CLI (`codex`) is required but not available on PATH.",
+              });
+            }
+            return {
+              transcription: JSON.stringify({
+                title: "支持看板后台整理失败重试",
+                description: "当默认模型不可用时展示失败原因并允许一键重试。",
+                projectKey: "github.com/simpleeve/t3-extend",
+                priority: "high",
+                confirmedScope: "补齐状态透传与重试按钮",
+                constraints: "",
+                acceptance: ["失败态可见且可重试"],
+              }),
+            };
+          }),
+      } as unknown as TextGeneration["Service"];
+
+      const stubThreads = {
+        getThreadShell: () => Effect.succeed(null),
+        getThreadRecords: () => Effect.succeed({ messages: [] } as never),
+      } as unknown as ThreadManagementService["Service"];
+
+      const stubProjects = {
+        snapshot: Effect.succeed({
+          projects: [
+            {
+              id: t3xProjId,
+              title: "t3-extend",
+              workspaceRoot: "/tmp/t3-extend",
+              repositoryIdentity: {
+                canonicalKey: "github.com/simpleeve/t3-extend",
+              },
+              deletedAt: null,
+            },
+            {
+              id: routerProjId,
+              title: "model-router",
+              workspaceRoot: "/tmp/model-router",
+              repositoryIdentity: {
+                canonicalKey: "github.com/simpleeve/model-router",
+              },
+              deletedAt: null,
+            },
+          ],
+        }),
+        getById: () => Effect.succeedNone,
+      } as unknown as ProjectService["Service"];
+
+      const stubProviders = {
+        getProviders: Effect.succeed([
+          {
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: "codex",
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            models: [{ slug: "gpt-5.4-mini", name: "GPT-5.4 Mini", supportsTextGeneration: true }],
+          },
+        ]),
+      } as unknown as ProviderRegistry["Service"];
+
+      const stubSettings = {
+        getSettings: Effect.succeed({
+          providerInstances: {},
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4-mini",
+          },
+          textGenerationModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4-mini",
+          },
+        }),
+      } as unknown as ServerSettingsService["Service"];
+
+      const stubEnv = {
+        getEnvironmentId: Effect.succeed(envId),
+      } as unknown as ServerEnvironment["Service"];
+
+      const deps = Layer.mergeAll(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-intake-resilience-" }),
+        Layer.succeed(TextGeneration, stubTextGen),
+        Layer.succeed(ThreadManagementService, stubThreads),
+        Layer.succeed(ProjectService, stubProjects),
+        Layer.succeed(ProviderRegistry, stubProviders),
+        Layer.succeed(ServerSettingsService, stubSettings),
+        Layer.succeed(ServerEnvironment, stubEnv),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+
+      const testLayer = ForkBoardIntakeService.layer.pipe(
+        Layer.provideMerge(ForkBoardService.layer),
+        Layer.provideMerge(deps),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const board = yield* ForkBoardService.ForkBoardService;
+          const intake = yield* ForkBoardIntakeService.ForkBoardIntakeService;
+          const clientKnownProjects = [
+            { projectKey: "github.com/simpleeve/t3-extend", label: "t3-extend" },
+          ];
+
+          // 1. Quick capture with client knownProjects immediately matches t3-extend (TE-1) and deduplicates mergedProjects in prompt.
+          const first = yield* intake.quickCapture({
+            rawText: "t3extend 的 bot 项目需要支持失败重试",
+            knownProjects: clientKnownProjects,
+          });
+          expect(first.code).toBe("TE-1");
+          expect(first.projectKey).toBe("github.com/simpleeve/t3-extend");
+          yield* intake.drain;
+
+          // Prompt must include t3-extend only once (client canonicalKey, not duplicated with local proj-t3-extend-local).
+          const firstPrompt = helperPrompts.at(-1) ?? "";
+          expect(firstPrompt.match(/t3-extend/gu)).toHaveLength(2); // once in projectKey, once in label (single line)
+          expect(firstPrompt).not.toContain(t3xProjId);
+          expect(firstPrompt).toContain("github.com/simpleeve/model-router");
+
+          // Snapshot surfaces the failure cleanly instead of swallowing it.
+          const failedSnapshot = yield* board.snapshot;
+          expect(failedSnapshot.enrichmentStatuses).toEqual([
+            expect.objectContaining({
+              taskId: first.id,
+              state: "failed",
+              error: expect.stringContaining("Codex CLI"),
+            }),
+          ]);
+
+          // 2. When captured without client knownProjects and model fails, local fallback matches server-known project.
+          const second = yield* intake.quickCapture({
+            rawText: "modelrouter 需要支持缓存命中统计",
+          });
+          expect(second.projectKey).toBeNull();
+          yield* intake.drain;
+          const secondAfterFail = yield* board.getTask(second.id);
+          expect(secondAfterFail.projectKey).toBe("github.com/simpleeve/model-router");
+          expect(secondAfterFail.projectLabel).toBe("model-router");
+          expect(
+            (yield* board.snapshot).enrichmentStatuses?.find((entry) => entry.taskId === second.id),
+          ).toMatchObject({ state: "failed" });
+
+          // 3. Once the helper model recovers, retryEnrichment succeeds and clears failed status.
+          shouldFail = false;
+          yield* intake.retryEnrichment({
+            taskId: first.id,
+            knownProjects: clientKnownProjects,
+          });
+          yield* intake.drain;
+
+          const retried = yield* board.getTask(first.id);
+          expect(retried.title).toBe("支持看板后台整理失败重试");
+          expect(retried.projectKey).toBe("github.com/simpleeve/t3-extend");
+          expect(retried.priority).toBe("high");
+          expect(retried.acceptance).toHaveLength(1);
+          expect(
+            (yield* board.snapshot).enrichmentStatuses?.some((entry) => entry.taskId === first.id),
+          ).toBe(false);
+
+          // 4. Manual update clears failed status on second task; archive clears status and rejects retry.
+          yield* board.updateTask({ taskId: second.id, title: "手动改写标题" });
+          expect(
+            (yield* board.snapshot).enrichmentStatuses?.some((entry) => entry.taskId === second.id),
+          ).toBe(false);
+
+          shouldFail = true;
+          const third = yield* intake.quickCapture({
+            rawText: "待归档的任务",
+          });
+          yield* intake.drain;
+          expect(
+            (yield* board.snapshot).enrichmentStatuses?.some((entry) => entry.taskId === third.id),
+          ).toBe(true);
+          yield* board.archiveTask(third.id);
+          expect(
+            (yield* board.snapshot).enrichmentStatuses?.some((entry) => entry.taskId === third.id),
+          ).toBe(false);
+          const archivedRetryExit = yield* Effect.exit(
+            intake.retryEnrichment({ taskId: third.id }),
+          );
+          expect(Exit.isFailure(archivedRetryExit)).toBe(true);
+
+          // 5. In-flight enrichment does not overwrite a task whose title was manually edited.
+          shouldFail = false;
+          startedGate = yield* Deferred.make<void>();
+          holdGate = yield* Deferred.make<void>();
+          const fourth = yield* intake.quickCapture({
+            rawText: "初始速记标题",
+            knownProjects: clientKnownProjects,
+          });
+          yield* Deferred.await(startedGate);
+          yield* board.updateTask({ taskId: fourth.id, title: "用户手动修改后的标题" });
+          yield* Deferred.succeed(holdGate, undefined);
+          holdGate = null;
+          startedGate = null;
+          yield* intake.drain;
+          expect((yield* board.getTask(fourth.id)).title).toBe("用户手动修改后的标题");
         }),
       ).pipe(Effect.provide(testLayer));
     }),

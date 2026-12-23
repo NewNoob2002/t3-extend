@@ -819,3 +819,81 @@ it("derives Bot yellow attention dot for unread replies, scheduled runs, approva
   expect(cleared.needsAttentionCount).toBe(0);
   expect(cleared.isWorking).toBe(true);
 });
+
+it("passes enrichmentStatuses onto active task cards while leaving archived and ordinary cards null", () => {
+  const pendingTask = makeTask({
+    id: "task-pending",
+    code: "TE-30",
+    title: "Pending enrichment",
+    stage: "todo",
+  });
+  const failedTask = makeTask({
+    id: "task-failed",
+    code: "TE-31",
+    title: "Failed enrichment",
+    stage: "todo",
+  });
+  const archivedTask = makeTask({
+    id: "task-archived-enrich",
+    code: "TE-32",
+    title: "Archived enrichment",
+    stage: "archived",
+    archivedAt: "2026-12-20T10:30:00.000Z",
+  });
+  const ordinary = makeThread({
+    id: ThreadId.make("t-ordinary-enrich"),
+    environmentId: envMini,
+    title: "Ordinary chat",
+    runtime: { status: "running" } as never,
+  });
+
+  const projected = projectBoard({
+    tasks: [pendingTask, failedTask, archivedTask],
+    enrichmentStatuses: [
+      {
+        taskId: pendingTask.id,
+        state: "pending",
+        error: null,
+        updatedAt: "2026-12-20T11:00:00.000Z",
+      },
+      {
+        taskId: failedTask.id,
+        state: "failed",
+        error: "Codex CLI unavailable",
+        updatedAt: "2026-12-20T11:01:00.000Z",
+      },
+      {
+        taskId: archivedTask.id,
+        state: "failed",
+        error: "Stale error",
+        updatedAt: "2026-12-20T11:02:00.000Z",
+      },
+    ],
+    threads: [ordinary],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+
+  const pendingCard = projected.lanes.todo.find((card) => card.key === pendingTask.id);
+  const failedCard = projected.lanes.todo.find((card) => card.key === failedTask.id);
+  expect(pendingCard?.enrichmentStatus).toEqual({
+    taskId: pendingTask.id,
+    state: "pending",
+    error: null,
+    updatedAt: "2026-12-20T11:00:00.000Z",
+  });
+  expect(failedCard?.enrichmentStatus).toEqual({
+    taskId: failedTask.id,
+    state: "failed",
+    error: "Codex CLI unavailable",
+    updatedAt: "2026-12-20T11:01:00.000Z",
+  });
+  expect(projected.archived[0]?.enrichmentStatus).toBeNull();
+  expect(projected.lanes.doing[0]?.enrichmentStatus).toBeNull();
+});

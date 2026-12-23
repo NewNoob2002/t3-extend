@@ -2,6 +2,7 @@ import {
   FORK_BOT_PROJECT_ID_PREFIX,
   type EnvironmentId,
   type ForkBoardActiveStage,
+  type ForkBoardEnrichmentStatus,
   type ForkBoardStage,
   type ForkBoardTask,
   type ForkBoardTaskLink,
@@ -102,6 +103,7 @@ export interface BoardCard {
   readonly linkedThreads: ReadonlyArray<BoardLinkedThreadView>;
   readonly blockers: ReadonlyArray<BoardBlocker>;
   readonly runStatus: BoardCardRunStatus;
+  readonly enrichmentStatus: ForkBoardEnrichmentStatus | null;
   readonly providerInstanceId: string | null;
   readonly modelLabel: string | null;
   readonly hostShortLabels: ReadonlyArray<string>;
@@ -147,6 +149,7 @@ export interface BoardFilterOptions {
 
 export interface ProjectBoardInput {
   readonly tasks: ReadonlyArray<ForkBoardTask>;
+  readonly enrichmentStatuses?: ReadonlyArray<ForkBoardEnrichmentStatus> | undefined;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly projects: ReadonlyArray<BoardProjectInfo>;
@@ -590,6 +593,11 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     }
   }
 
+  const enrichmentByTaskId = new Map<string, ForkBoardEnrichmentStatus>();
+  for (const status of input.enrichmentStatuses ?? []) {
+    enrichmentByTaskId.set(status.taskId, status);
+  }
+
   const doneCutoffMs =
     input.nowMs !== undefined ? input.nowMs - DONE_WINDOW_MS[input.filters.doneWindow] : null;
 
@@ -667,6 +675,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         linkedThreads,
         blockers: [],
         runStatus: "done",
+        enrichmentStatus: null,
         providerInstanceId: primaryLinked?.providerInstanceId ?? null,
         modelLabel: formatShortModelName(primaryLinked?.model),
         hostShortLabels,
@@ -735,6 +744,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       linkedThreads,
       blockers,
       runStatus,
+      enrichmentStatus: enrichmentByTaskId.get(task.id) ?? null,
       providerInstanceId: primaryLinked?.providerInstanceId ?? null,
       modelLabel: formatShortModelName(primaryLinked?.model),
       hostShortLabels,
@@ -829,6 +839,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         linkedThreads: [linked],
         blockers,
         runStatus,
+        enrichmentStatus: null,
         providerInstanceId: linked.providerInstanceId,
         modelLabel: formatShortModelName(linked.model),
         hostShortLabels: [linked.environmentShortLabel],

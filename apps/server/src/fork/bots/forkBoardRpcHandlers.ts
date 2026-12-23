@@ -8,6 +8,7 @@ import {
   type ForkBoardPromoteThreadInput,
   type ForkBoardQuickCaptureInput,
   type ForkBoardRestoreTaskInput,
+  type ForkBoardRetryEnrichmentInput,
   type ForkBoardSetManualNeedsYouInput,
   type ForkBoardTaskIdInput,
   type ForkBoardUnlinkThreadInput,
@@ -50,6 +51,8 @@ export const makeForkBoardRpcHandlers = Effect.fn("makeForkBoardRpcHandlers")(fu
     [M.boardBatchCreateTasks]: (input: ForkBoardBatchCreateTasksInput) =>
       board.batchCreateTasks(input.tasks).pipe(Effect.map((tasks) => ({ tasks: [...tasks] }))),
     [M.boardQuickCapture]: (input: ForkBoardQuickCaptureInput) => intake.quickCapture(input),
+    [M.boardRetryEnrichment]: (input: ForkBoardRetryEnrichmentInput) =>
+      intake.retryEnrichment(input),
     [M.boardExtractFromThread]: (input: ForkBoardExtractFromThreadInput) =>
       intake.extractFromThread(input),
     [M.boardUpdateIntakeSettings]: (input: ForkBoardUpdateIntakeSettingsInput) =>

@@ -25,6 +25,7 @@ interface BoardLaneProps {
   readonly onStartChat: (card: BoardCardModel) => void;
   readonly onConfirmDone: (card: BoardCardModel) => void;
   readonly onMarkThreadRead: (card: BoardCardModel) => void;
+  readonly onRetryEnrichment?: ((card: BoardCardModel) => void) | undefined;
   readonly onQuickCreate?: (stage: ForkBoardActiveStage) => void;
   readonly onDropCard: (cardKey: string, targetLane: BoardLaneId) => void;
 }
@@ -41,6 +42,7 @@ export function BoardLane({
   onStartChat,
   onConfirmDone,
   onMarkThreadRead,
+  onRetryEnrichment,
   onQuickCreate,
   onDropCard,
 }: BoardLaneProps) {
@@ -146,6 +148,7 @@ export function BoardLane({
               onStartChat={onStartChat}
               onConfirmDone={onConfirmDone}
               onMarkThreadRead={onMarkThreadRead}
+              onRetryEnrichment={onRetryEnrichment}
             />
           ))
         )}

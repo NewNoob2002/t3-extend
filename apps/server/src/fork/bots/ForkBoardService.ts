@@ -7,6 +7,7 @@ import {
   ProjectId,
   ThreadId,
   type ForkBoardCreateTaskInput,
+  type ForkBoardEnrichmentStatus,
   type ForkBoardIntakeSettings,
   type ForkBoardLinkRole,
   type ForkBoardLinkThreadInput,
@@ -250,9 +251,18 @@ export class ForkBoardService extends Context.Service<
     readonly updateIntakeSettings: (
       input: ForkBoardUpdateIntakeSettingsInput,
     ) => Effect.Effect<ForkBoardIntakeSettings, ForkBoardError>;
+    readonly setEnrichmentStatus: (
+      taskId: string,
+      status: {
+        readonly state: ForkBoardEnrichmentStatus["state"];
+        readonly error?: string | null | undefined;
+        readonly updatedAt?: string | undefined;
+      } | null,
+    ) => Effect.Effect<void, ForkBoardError>;
     readonly updateTask: (
       input: ForkBoardUpdateTaskInput,
       actorBotId?: string,
+      options?: { readonly preserveEnrichmentStatus?: boolean | undefined },
     ) => Effect.Effect<ForkBoardTask, ForkBoardError>;
     readonly moveStage: (
       input: ForkBoardMoveStageInput,
@@ -364,6 +374,7 @@ export const layer = Layer.effect(
     yield* ensurePrimaryBotSeeded();
 
     let revision = 1;
+    const enrichmentStatuses = new Map<string, ForkBoardEnrichmentStatus>();
 
     const readAllTasks = Effect.fn("ForkBoardService.readAllTasks")(function* () {
       const [taskRows, linkRows] = yield* Effect.all([
@@ -422,6 +433,7 @@ export const layer = Layer.effect(
         tasks,
         bots,
         intakeSettings,
+        enrichmentStatuses: [...enrichmentStatuses.values()],
       } satisfies ForkBoardSnapshot;
     });
 
@@ -670,7 +682,27 @@ export const layer = Layer.effect(
           }),
         );
       }),
-      updateTask: Effect.fn("ForkBoardService.updateTask")(function* (input, actorBotId) {
+      setEnrichmentStatus: Effect.fn("ForkBoardService.setEnrichmentStatus")(
+        function* (taskId, status) {
+          return yield* writeLock.withPermits(1)(
+            Effect.gen(function* () {
+              if (status === null) {
+                if (!enrichmentStatuses.delete(taskId)) return;
+              } else {
+                const updatedAt = status.updatedAt ?? (yield* nowIso());
+                enrichmentStatuses.set(taskId, {
+                  taskId,
+                  state: status.state,
+                  error: status.error ?? null,
+                  updatedAt,
+                });
+              }
+              yield* publishSnapshot();
+            }),
+          );
+        },
+      ),
+      updateTask: Effect.fn("ForkBoardService.updateTask")(function* (input, actorBotId, options) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
             const task = yield* inTransaction(
@@ -734,6 +766,9 @@ export const layer = Layer.effect(
                 return yield* readTaskById(input.taskId);
               }),
             );
+            if (options?.preserveEnrichmentStatus !== true) {
+              enrichmentStatuses.delete(input.taskId);
+            }
             yield* publishSnapshot();
             return task;
           }),
@@ -805,6 +840,7 @@ export const layer = Layer.effect(
                 return yield* readTaskById(taskId);
               }),
             );
+            enrichmentStatuses.delete(taskId);
             yield* publishSnapshot();
             return task;
           }),
@@ -861,6 +897,7 @@ export const layer = Layer.effect(
                 yield* recordEvent(taskId, "task.deleted", {}, actorBotId);
               }),
             );
+            enrichmentStatuses.delete(taskId);
             yield* publishSnapshot();
           }),
         );

@@ -96,6 +96,11 @@ export const forkBoardCommands = {
     tag: FORK_BOARD_WS_METHODS.boardQuickCapture,
     concurrency: serial,
   }),
+  retryEnrichment: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:retry-enrichment",
+    tag: FORK_BOARD_WS_METHODS.boardRetryEnrichment,
+    concurrency: serial,
+  }),
   extractFromThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:fork-board:extract-from-thread",
     tag: FORK_BOARD_WS_METHODS.boardExtractFromThread,
@@ -515,6 +520,7 @@ export function useProjectedBoard(): ProjectedBoardContext {
   const parsedNowMs = Date.parse(`${nowMinute}:00Z`);
   const projection = projectBoard({
     tasks: snapshot?.tasks ?? [],
+    enrichmentStatuses: snapshot?.enrichmentStatuses,
     threads,
     environments,
     projects,

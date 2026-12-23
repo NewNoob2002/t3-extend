@@ -119,6 +119,7 @@ interface BoardDetailDrawerProps {
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
   readonly onOpenMasterBot: () => void;
   readonly onPromoted: (taskId: string) => void;
+  readonly onRetryEnrichment?: ((card: BoardCard) => void) | undefined;
 }
 
 export function BoardDetailDrawer({
@@ -131,6 +132,7 @@ export function BoardDetailDrawer({
   onJumpToThread,
   onOpenMasterBot,
   onPromoted,
+  onRetryEnrichment,
 }: BoardDetailDrawerProps) {
   const t = useT();
   const rawProjects = useProjects();
@@ -899,6 +901,43 @@ export function BoardDetailDrawer({
                     ) : null}
 
                     {/* Inline project/host picker when Start chat needs a project */}
+                    {task !== null && card.enrichmentStatus?.state === "pending" ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                        <span
+                          className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60"
+                          aria-hidden
+                        />
+                        <span>{t("Organizing this task in the background…")}</span>
+                      </div>
+                    ) : null}
+
+                    {task !== null && card.enrichmentStatus?.state === "failed" ? (
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-xs">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="font-medium text-destructive">
+                            {t("Auto-organize failed")}
+                          </span>
+                          {card.enrichmentStatus.error ? (
+                            <span className="break-words text-muted-foreground">
+                              {card.enrichmentStatus.error}
+                            </span>
+                          ) : null}
+                        </div>
+                        {canOperate && onRetryEnrichment ? (
+                          <div className="flex shrink-0 items-center">
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              onClick={() => onRetryEnrichment(card)}
+                            >
+                              <RotateCcwIcon className="size-3" />
+                              {t("Retry organize")}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     {task !== null && chatPickerOpen ? (
                       <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card/80 p-3">
                         <span className="text-xs font-medium text-foreground">

@@ -33,6 +33,7 @@ export const FORK_BOARD_WS_METHODS = {
   boardSetManualNeedsYou: "forkBoard.setManualNeedsYou",
   boardBatchCreateTasks: "forkBoard.batchCreateTasks",
   boardQuickCapture: "forkBoard.quickCapture",
+  boardRetryEnrichment: "forkBoard.retryEnrichment",
   boardExtractFromThread: "forkBoard.extractFromThread",
   boardUpdateIntakeSettings: "forkBoard.updateIntakeSettings",
 } as const;
@@ -126,11 +127,20 @@ export const ForkBoardIntakeSettings = Schema.Struct({
 });
 export type ForkBoardIntakeSettings = typeof ForkBoardIntakeSettings.Type;
 
+export const ForkBoardEnrichmentStatus = Schema.Struct({
+  taskId: Schema.String,
+  state: Schema.Literals(["pending", "failed"]),
+  error: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  updatedAt: Schema.String,
+});
+export type ForkBoardEnrichmentStatus = typeof ForkBoardEnrichmentStatus.Type;
+
 export const ForkBoardSnapshot = Schema.Struct({
   revision: Schema.Number,
   tasks: Schema.Array(ForkBoardTask),
   bots: Schema.Array(ForkBotRecord),
   intakeSettings: Schema.optionalKey(ForkBoardIntakeSettings),
+  enrichmentStatuses: Schema.optionalKey(Schema.Array(ForkBoardEnrichmentStatus)),
 });
 export type ForkBoardSnapshot = typeof ForkBoardSnapshot.Type;
 
@@ -286,6 +296,14 @@ export const ForkBoardQuickCaptureInput = Schema.Struct({
 });
 export type ForkBoardQuickCaptureInput = typeof ForkBoardQuickCaptureInput.Type;
 
+export const ForkBoardRetryEnrichmentInput = Schema.Struct({
+  taskId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  knownProjects: Schema.optionalKey(
+    Schema.Array(ForkBoardKnownProjectOption).check(Schema.isMaxLength(200)),
+  ),
+});
+export type ForkBoardRetryEnrichmentInput = typeof ForkBoardRetryEnrichmentInput.Type;
+
 export const ForkBoardExtractFromThreadMode = Schema.Literals(["todos", "split"]);
 export type ForkBoardExtractFromThreadMode = typeof ForkBoardExtractFromThreadMode.Type;
 
@@ -414,6 +432,11 @@ const WsForkBoardQuickCaptureRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardQuickCapt
   success: ForkBoardTask,
   error: ForkBoardRpcError,
 });
+const WsForkBoardRetryEnrichmentRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardRetryEnrichment, {
+  payload: ForkBoardRetryEnrichmentInput,
+  success: ForkBoardTask,
+  error: ForkBoardRpcError,
+});
 const WsForkBoardExtractFromThreadRpc = Rpc.make(FORK_BOARD_WS_METHODS.boardExtractFromThread, {
   payload: ForkBoardExtractFromThreadInput,
   success: ForkBoardExtractFromThreadResult,
@@ -446,6 +469,7 @@ export const FORK_BOARD_RPCS = [
   WsForkBoardSetManualNeedsYouRpc,
   WsForkBoardBatchCreateTasksRpc,
   WsForkBoardQuickCaptureRpc,
+  WsForkBoardRetryEnrichmentRpc,
   WsForkBoardExtractFromThreadRpc,
   WsForkBoardUpdateIntakeSettingsRpc,
 ] as const;
@@ -465,6 +489,7 @@ export const FORK_BOARD_GUARDED_RPC_SCOPES = {
   [FORK_BOARD_WS_METHODS.boardSetManualNeedsYou]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardBatchCreateTasks]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardQuickCapture]: AuthOrchestrationOperateScope,
+  [FORK_BOARD_WS_METHODS.boardRetryEnrichment]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardExtractFromThread]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardUpdateIntakeSettings]: AuthOrchestrationOperateScope,
 } as const;

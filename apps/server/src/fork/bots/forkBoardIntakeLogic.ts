@@ -9,7 +9,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-export function normalizeTaskTitleKey(title: string): string {
+function normalizeTaskTitleKey(title: string): string {
   return title
     .toLowerCase()
     .replace(/[\s\p{P}\p{S}]+/gu, "")
@@ -24,6 +24,131 @@ export function deriveImmediateCaptureTitle(rawText: string): string {
       .find((line) => line.length > 0) ?? rawText.trim();
   if (firstLine.length <= 80) return firstLine;
   return `${firstLine.slice(0, 79)}…`;
+}
+
+const PLACEHOLDER_PROJECT_LABELS = new Set(["no project"]);
+const REPO_CANONICAL_KEY_PATTERN = /^[a-z0-9.-]+\/[^/\s]+(?:\/[^/\s]+)+$/iu;
+const ASCII_ALNUM_START = /^[a-z0-9]/iu;
+const ASCII_ALNUM_END = /[a-z0-9]$/iu;
+const HAS_HAN = /\p{Script=Han}/u;
+const HAS_ASCII_ALNUM = /[a-z0-9]/iu;
+const PROJECT_SEPARATOR_PATTERN = /[-_\s]+/gu;
+
+function isPlaceholderProject(option: ForkBoardKnownProjectOption): boolean {
+  const key = option.projectKey.trim();
+  const label = option.label.trim();
+  if (!key || key.startsWith("\0") || !label) return true;
+  return PLACEHOLDER_PROJECT_LABELS.has(label.toLowerCase());
+}
+
+function deriveRepoTailName(projectKey: string): string | null {
+  const trimmed = projectKey.trim();
+  if (!trimmed || trimmed.includes(":") || !REPO_CANONICAL_KEY_PATTERN.test(trimmed)) {
+    return null;
+  }
+  const tail =
+    trimmed
+      .split("/")
+      .at(-1)
+      ?.replace(/\.git$/iu, "")
+      .trim() ?? "";
+  if (!tail || PLACEHOLDER_PROJECT_LABELS.has(tail.toLowerCase())) return null;
+  return tail;
+}
+
+function collectProjectAliases(option: ForkBoardKnownProjectOption): ReadonlyArray<string> {
+  const baseAliases = new Set<string>();
+  const label = option.label.trim();
+  if (label) baseAliases.add(label);
+  const repoTail = deriveRepoTailName(option.projectKey);
+  if (repoTail) baseAliases.add(repoTail);
+
+  const aliases = new Set<string>();
+  for (const alias of baseAliases) {
+    aliases.add(alias);
+    if (/[-_\s]/u.test(alias)) {
+      const folded = alias.replace(PROJECT_SEPARATOR_PATTERN, "");
+      if (folded.length >= 4 && folded.toLowerCase() !== alias.toLowerCase()) {
+        aliases.add(folded);
+      }
+    }
+  }
+  return [...aliases];
+}
+
+function buildProjectAliasMatcher(alias: string): RegExp | null {
+  const trimmed = alias.trim();
+  if (!trimmed) return null;
+  const hasAscii = HAS_ASCII_ALNUM.test(trimmed);
+  const hasHan = HAS_HAN.test(trimmed);
+  if (hasHan && !hasAscii) {
+    if ([...trimmed].length < 2) return null;
+  } else if (trimmed.length < 2) {
+    return null;
+  }
+  const leftBoundary = ASCII_ALNUM_START.test(trimmed) ? "(?<![a-z0-9])(?<![a-z0-9][-_])" : "";
+  const rightBoundary = ASCII_ALNUM_END.test(trimmed) ? "(?![a-z0-9])(?![-_][a-z0-9])" : "";
+  return new RegExp(`${leftBoundary}${escapeRegExp(trimmed)}${rightBoundary}`, "iu");
+}
+
+export function matchKnownProjectFromText(
+  rawText: string,
+  knownProjects: ReadonlyArray<ForkBoardKnownProjectOption>,
+): ForkBoardKnownProjectOption | null {
+  const text = rawText.trim();
+  if (!text || knownProjects.length === 0) return null;
+
+  const uniqueByKey = new Map<string, ForkBoardKnownProjectOption>();
+  for (const option of knownProjects) {
+    if (isPlaceholderProject(option)) continue;
+    const key = option.projectKey.trim();
+    if (!uniqueByKey.has(key)) {
+      uniqueByKey.set(key, { projectKey: key, label: option.label.trim() });
+    }
+  }
+  if (uniqueByKey.size === 0) return null;
+
+  const matches: Array<{
+    readonly option: ForkBoardKnownProjectOption;
+    readonly matchedTerm: string;
+    readonly foldedTerm: string;
+  }> = [];
+
+  for (const option of uniqueByKey.values()) {
+    let bestTerm = "";
+    for (const alias of collectProjectAliases(option)) {
+      const matcher = buildProjectAliasMatcher(alias);
+      if (matcher === null || !matcher.test(text)) continue;
+      const lower = alias.toLowerCase();
+      if (lower.length > bestTerm.length) {
+        bestTerm = lower;
+      }
+    }
+    if (bestTerm.length > 0) {
+      matches.push({
+        option,
+        matchedTerm: bestTerm,
+        foldedTerm: bestTerm.replace(PROJECT_SEPARATOR_PATTERN, ""),
+      });
+    }
+  }
+
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0]!.option;
+
+  matches.sort((left, right) => right.matchedTerm.length - left.matchedTerm.length);
+  const candidate = matches[0]!;
+  for (let index = 1; index < matches.length; index += 1) {
+    const other = matches[index]!;
+    const strictlyLonger = candidate.matchedTerm.length > other.matchedTerm.length;
+    const containsOther =
+      candidate.matchedTerm.includes(other.matchedTerm) ||
+      candidate.foldedTerm.includes(other.foldedTerm);
+    if (!strictlyLonger || !containsOther) {
+      return null;
+    }
+  }
+  return candidate.option;
 }
 
 export function buildQuickCapturePrompt(
