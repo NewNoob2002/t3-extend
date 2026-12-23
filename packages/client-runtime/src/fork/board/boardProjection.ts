@@ -5,6 +5,7 @@ import {
   type ForkBoardEnrichmentStatus,
   type ForkBoardStage,
   type ForkBoardTask,
+  type ForkBoardTaskKind,
   type ForkBoardTaskLink,
   type ProjectId,
   type ThreadId,
@@ -98,6 +99,8 @@ export interface BoardCard {
   readonly description: string;
   readonly projectKey: string | null;
   readonly projectLabel: string | null;
+  readonly taskKind: ForkBoardTaskKind | null;
+  readonly attachmentCount: number;
   readonly task: ForkBoardTask | null;
   readonly ordinaryThread: EnvironmentThreadShell | null;
   readonly linkedThreads: ReadonlyArray<BoardLinkedThreadView>;
@@ -439,6 +442,14 @@ function doingRank(status: BoardCardRunStatus): number {
   return 2;
 }
 
+const TASK_KIND_SEARCH_ALIASES: Readonly<Record<ForkBoardTaskKind, string>> = {
+  feature: "feature feat 功能 新功能",
+  bug: "bug fix defect 缺陷 修复 报错",
+  improvement: "improvement improve refactor optimize 优化 改进 重构",
+  chore: "chore docs release 杂项 文档 运维",
+  research: "research spike 调研 研究",
+};
+
 function matchesFilters(card: BoardCard, filters: BoardFilterOptions): boolean {
   if (filters.projectKey !== null && card.projectKey !== filters.projectKey) {
     return false;
@@ -456,6 +467,7 @@ function matchesFilters(card: BoardCard, filters: BoardFilterOptions): boolean {
       card.title,
       card.description,
       card.projectLabel ?? "",
+      card.taskKind !== null ? TASK_KIND_SEARCH_ALIASES[card.taskKind] : "",
       ...card.hostShortLabels,
       card.modelLabel ?? "",
     ]
@@ -670,6 +682,8 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         description: task.description,
         projectKey,
         projectLabel,
+        taskKind: task.taskKind ?? null,
+        attachmentCount: task.attachments?.length ?? 0,
         task,
         ordinaryThread: null,
         linkedThreads,
@@ -739,6 +753,8 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       description: task.description,
       projectKey,
       projectLabel,
+      taskKind: task.taskKind ?? null,
+      attachmentCount: task.attachments?.length ?? 0,
       task,
       ordinaryThread: null,
       linkedThreads,
@@ -834,6 +850,8 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         description: thread.branch ?? "",
         projectKey: matchedProject?.projectKey ?? null,
         projectLabel: matchedProject?.label ?? null,
+        taskKind: null,
+        attachmentCount: 0,
         task: null,
         ordinaryThread: thread,
         linkedThreads: [linked],

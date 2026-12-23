@@ -1,8 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   EnvironmentId,
   FORK_PRIMARY_BOT_ID,
+  inferForkBoardTaskKind,
   ProjectId,
   ProviderInstanceId,
   TextGenerationError,
@@ -20,6 +22,11 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import {
+  createPendingAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  resolveAttachmentPathById,
+} from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
@@ -1254,6 +1261,321 @@ it.effect(
           startedGate = null;
           yield* intake.drain;
           expect((yield* board.getTask(fourth.id)).title).toBe("用户手动修改后的标题");
+        }),
+      ).pipe(Effect.provide(testLayer));
+    }),
+);
+
+it("infers board task kinds across Chinese and English notes", () => {
+  expect(inferForkBoardTaskKind("修复看板粘贴图片后报错白屏")).toBe("bug");
+  expect(inferForkBoardTaskKind("fix(board): crash when opening archived card")).toBe("bug");
+  expect(inferForkBoardTaskKind("t3extend 看板录入做几点优化：\n1、多行输入\n2、贴图")).toBe(
+    "improvement",
+  );
+  expect(inferForkBoardTaskKind("重构 websocket 重连队列")).toBe("improvement");
+  expect(inferForkBoardTaskKind("新增导出看板为 CSV 功能")).toBe("feature");
+  expect(inferForkBoardTaskKind("调研 SQLite FTS5 在跨主机搜索中的延迟")).toBe("research");
+  expect(inferForkBoardTaskKind("升级 Electron 依赖并更新发版 workflow")).toBe("chore");
+  expect(inferForkBoardTaskKind("给首页放一个入口")).toBe("feature");
+});
+
+it.effect(
+  "backfills task_kind once when migrating legacy board tables without overwriting later nulls",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE fork_board_tasks (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      stage TEXT NOT NULL DEFAULT 'todo',
+      project_key TEXT,
+      project_label TEXT,
+      primary_bot_id TEXT NOT NULL DEFAULT 'bot:primary',
+      preferred_environment_id TEXT,
+      priority TEXT NOT NULL DEFAULT 'medium',
+      raw_input TEXT NOT NULL DEFAULT '',
+      confirmed_scope TEXT NOT NULL DEFAULT '',
+      constraints TEXT NOT NULL DEFAULT '',
+      acceptance_json TEXT NOT NULL DEFAULT '[]',
+      manual_needs_you INTEGER NOT NULL DEFAULT 0,
+      manual_needs_you_reason TEXT,
+      sort_order REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      archived_at TEXT
+    )`;
+      yield* sql`INSERT INTO fork_board_tasks (
+      id, code, title, description, stage, priority, raw_input, created_at, updated_at
+    ) VALUES (
+      'task:legacy-1', 'TE-99', '修复旧版本崩溃报错', '', 'todo', 'high', '', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'
+    )`;
+
+      const { ensureForkBoardTables } = yield* Effect.promise(() => import("./schema.ts"));
+      yield* ensureForkBoardTables();
+
+      const firstPass = yield* sql<{ readonly task_kind: string | null }>`
+      SELECT task_kind FROM fork_board_tasks WHERE id = 'task:legacy-1'
+    `;
+      expect(firstPass[0]?.task_kind).toBe("bug");
+
+      // Clearing task_kind explicitly to NULL must survive subsequent server restarts.
+      yield* sql`UPDATE fork_board_tasks SET task_kind = NULL WHERE id = 'task:legacy-1'`;
+      yield* ensureForkBoardTables();
+
+      const secondPass = yield* sql<{ readonly task_kind: string | null }>`
+      SELECT task_kind FROM fork_board_tasks WHERE id = 'task:legacy-1'
+    `;
+      expect(secondPass[0]?.task_kind).toBeNull();
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "claims pending image attachments on board tasks, cleans removed or deleted files, and rejects invalid ids",
+  () =>
+    Effect.gen(function* () {
+      const board = yield* ForkBoardService.ForkBoardService;
+      const config = yield* ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+
+      const writePendingPng = (payload: Uint8Array) =>
+        Effect.gen(function* () {
+          const pendingId = ChatAttachmentId.make(createPendingAttachmentId());
+          yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+          yield* fs.writeFile(path.join(config.attachmentsDir, `${pendingId}.png`), payload);
+          return pendingId;
+        });
+
+      const firstBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+      const secondBytes = new Uint8Array([137, 80, 78, 71, 5, 6, 7, 8, 9]);
+      const pendingFirst = yield* writePendingPng(firstBytes);
+      const pendingSecond = yield* writePendingPng(secondBytes);
+
+      const created = yield* board.createTask({
+        title: "修复登录页截图错位",
+        rawInput: "第一行描述\n第二行复现步骤",
+        attachments: [
+          {
+            type: "image",
+            id: pendingFirst,
+            name: "screen-1.png",
+            mimeType: "image/png",
+            sizeBytes: firstBytes.byteLength,
+          },
+        ],
+      });
+
+      expect(created.taskKind).toBe("bug");
+      expect(created.attachments).toHaveLength(1);
+      const claimedFirst = created.attachments![0]!;
+      expect(claimedFirst.id).not.toBe(pendingFirst);
+      expect(parseThreadSegmentFromAttachmentId(claimedFirst.id)).toContain("board-task-");
+      const firstDiskPath = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: claimedFirst.id,
+      });
+      expect(firstDiskPath).not.toBeNull();
+
+      // Updating with a second image keeps the first claimed file and claims the second.
+      const withTwo = yield* board.updateTask({
+        taskId: created.id,
+        taskKind: "improvement",
+        attachments: [
+          claimedFirst,
+          {
+            type: "image",
+            id: pendingSecond,
+            name: "screen-2.png",
+            mimeType: "image/png",
+            sizeBytes: secondBytes.byteLength,
+          },
+        ],
+      });
+      expect(withTwo.taskKind).toBe("improvement");
+      expect(withTwo.attachments).toHaveLength(2);
+      const claimedSecond = withTwo.attachments![1]!;
+      const secondDiskPath = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: claimedSecond.id,
+      });
+      expect(secondDiskPath).not.toBeNull();
+
+      // Rejecting a foreign non-pending attachment id leaves the task untouched.
+      const foreignExit = yield* Effect.exit(
+        board.updateTask({
+          taskId: created.id,
+          attachments: [
+            {
+              type: "image",
+              id: ChatAttachmentId.make("other-thread-00000000-0000-4000-8000-000000000001"),
+              name: "stolen.png",
+              mimeType: "image/png",
+              sizeBytes: 4,
+            },
+          ],
+        }),
+      );
+      expect(Exit.isFailure(foreignExit)).toBe(true);
+
+      // Removing the first image cleans up its claimed file on disk while keeping the second.
+      const withOne = yield* board.updateTask({
+        taskId: created.id,
+        attachments: [claimedSecond],
+      });
+      expect(withOne.attachments).toHaveLength(1);
+      expect(
+        resolveAttachmentPathById({
+          attachmentsDir: config.attachmentsDir,
+          attachmentId: claimedFirst.id,
+        }),
+      ).toBeNull();
+      expect(
+        resolveAttachmentPathById({
+          attachmentsDir: config.attachmentsDir,
+          attachmentId: claimedSecond.id,
+        }),
+      ).not.toBeNull();
+
+      // Deleting the task removes the remaining claimed file.
+      yield* board.deleteTask(created.id);
+      expect(
+        resolveAttachmentPathById({
+          attachmentsDir: config.attachmentsDir,
+          attachmentId: claimedSecond.id,
+        }),
+      ).toBeNull();
+    }).pipe(
+      Effect.provide(
+        ForkBoardService.layer.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              NodeSqliteClient.layer({ filename: ":memory:" }),
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-board-att-test-" }),
+            ).pipe(Layer.provideMerge(NodeServices.layer)),
+          ),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "quickCapture supports multi-line notes, pasted images, auto taskKind refinement, and explicit kind override",
+  () =>
+    Effect.gen(function* () {
+      const envId = EnvironmentId.make("env-capture-kind");
+      const helperPrompts: Array<string> = [];
+
+      const deps = Layer.mergeAll(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-board-kind-test-" }),
+        Layer.succeed(ServerEnvironment, {
+          getEnvironmentId: Effect.succeed(envId),
+        } as unknown as ServerEnvironment["Service"]),
+        Layer.succeed(ProjectService, {
+          snapshot: Effect.succeed({ projects: [] }),
+          getById: () => Effect.succeedNone,
+        } as unknown as ProjectService["Service"]),
+        Layer.succeed(ThreadManagementService, {} as unknown as ThreadManagementService["Service"]),
+        Layer.succeed(ProviderRegistry, {
+          getProviders: Effect.succeed([]),
+        } as unknown as ProviderRegistry["Service"]),
+        Layer.succeed(ServerSettingsService, {
+          getSettings: Effect.succeed({}),
+        } as unknown as ServerSettingsService["Service"]),
+        Layer.succeed(TextGeneration, {
+          generateTranscriptionPostProcessing: ({ prompt }: { readonly prompt: string }) =>
+            Effect.sync(() => {
+              helperPrompts.push(prompt);
+              return {
+                transcription: JSON.stringify({
+                  title: "修复看板贴图预览错位",
+                  description: "多行录入后查看图片时出现偏移，需要修正容器样式。",
+                  projectKey: null,
+                  priority: "high",
+                  taskKind: "bug",
+                  confirmedScope: "修复详情抽屉与缩略图对齐",
+                  constraints: "",
+                  acceptance: ["贴图预览对齐无溢出"],
+                }),
+              };
+            }),
+        } as unknown as TextGeneration["Service"]),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+
+      const testLayer = ForkBoardIntakeService.layer.pipe(
+        Layer.provideMerge(ForkBoardService.layer),
+        Layer.provideMerge(deps),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const board = yield* ForkBoardService.ForkBoardService;
+          const intake = yield* ForkBoardIntakeService.ForkBoardIntakeService;
+          const config = yield* ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+
+          const pngBytes = new Uint8Array([137, 80, 78, 71, 10, 20, 30, 40]);
+          const pendingOne = ChatAttachmentId.make(createPendingAttachmentId());
+          const pendingTwo = ChatAttachmentId.make(createPendingAttachmentId());
+          yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+          yield* fs.writeFile(path.join(config.attachmentsDir, `${pendingOne}.png`), pngBytes);
+          yield* fs.writeFile(path.join(config.attachmentsDir, `${pendingTwo}.png`), pngBytes);
+
+          // 1. Multi-line note with pasted image auto-infers immediately and refines taskKind via helper model.
+          const autoTask = yield* intake.quickCapture({
+            rawText: "详情页里的缩略图有点奇怪\n点开以后位置偏了",
+            attachments: [
+              {
+                type: "image",
+                id: pendingOne,
+                name: "offset.png",
+                mimeType: "image/png",
+                sizeBytes: pngBytes.byteLength,
+              },
+            ],
+          });
+          expect(autoTask.taskKind).toBe("feature");
+          expect(autoTask.rawInput).toBe("详情页里的缩略图有点奇怪\n点开以后位置偏了");
+          expect(autoTask.attachments).toHaveLength(1);
+          yield* intake.drain;
+
+          expect(helperPrompts.at(-1)).toContain("Attached Images (1):");
+          const enrichedAuto = yield* board.getTask(autoTask.id);
+          expect(enrichedAuto.taskKind).toBe("bug");
+          expect(enrichedAuto.rawInput).toBe("详情页里的缩略图有点奇怪\n点开以后位置偏了");
+          expect(enrichedAuto.attachments).toHaveLength(1);
+
+          // 2. Explicit taskKind from user is preserved even when helper model suggests another kind.
+          const explicitTask = yield* intake.quickCapture({
+            rawText: "整理一下需求背景\n列出两套视觉方案",
+            taskKind: "research",
+          });
+          expect(explicitTask.taskKind).toBe("research");
+          yield* intake.drain;
+          expect((yield* board.getTask(explicitTask.id)).taskKind).toBe("research");
+
+          // 3. Image-only quick capture succeeds without running text-only enrichment.
+          const promptsBeforeImageOnly = helperPrompts.length;
+          const imageOnly = yield* intake.quickCapture({
+            rawText: "   ",
+            attachments: [
+              {
+                type: "image",
+                id: pendingTwo,
+                name: "design-mock.png",
+                mimeType: "image/png",
+                sizeBytes: pngBytes.byteLength,
+              },
+            ],
+          });
+          yield* intake.drain;
+          expect(imageOnly.title).toBe("design-mock.png");
+          expect(imageOnly.taskKind).toBe("feature");
+          expect(imageOnly.attachments).toHaveLength(1);
+          expect(helperPrompts.length).toBe(promptsBeforeImageOnly);
         }),
       ).pipe(Effect.provide(testLayer));
     }),

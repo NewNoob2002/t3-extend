@@ -1,3 +1,4 @@
+import { inferForkBoardTaskKind } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -47,10 +48,12 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
     primary_bot_id TEXT NOT NULL DEFAULT 'bot:primary',
     preferred_environment_id TEXT,
     priority TEXT NOT NULL DEFAULT 'medium',
+    task_kind TEXT,
     raw_input TEXT NOT NULL DEFAULT '',
     confirmed_scope TEXT NOT NULL DEFAULT '',
     constraints TEXT NOT NULL DEFAULT '',
     acceptance_json TEXT NOT NULL DEFAULT '[]',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
     manual_needs_you INTEGER NOT NULL DEFAULT 0,
     manual_needs_you_reason TEXT,
     sort_order REAL NOT NULL DEFAULT 0,
@@ -73,6 +76,25 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
   }
   if (!columnNames.has("source_thread_id")) {
     yield* sql`ALTER TABLE fork_board_tasks ADD COLUMN source_thread_id TEXT`;
+  }
+  if (!columnNames.has("task_kind")) {
+    yield* sql`ALTER TABLE fork_board_tasks ADD COLUMN task_kind TEXT`;
+    // One-time backfill for pre-existing tasks; later restarts leave explicit null ("No type") alone.
+    const existingRows = yield* sql<{
+      readonly id: string;
+      readonly title: string;
+      readonly description: string;
+      readonly raw_input: string;
+    }>`SELECT id, title, description, raw_input FROM fork_board_tasks WHERE task_kind IS NULL`;
+    for (const row of existingRows) {
+      const inferred = inferForkBoardTaskKind(
+        [row.title, row.description, row.raw_input].join("\n"),
+      );
+      yield* sql`UPDATE fork_board_tasks SET task_kind = ${inferred} WHERE id = ${row.id}`;
+    }
+  }
+  if (!columnNames.has("attachments_json")) {
+    yield* sql`ALTER TABLE fork_board_tasks ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'`;
   }
   yield* sql`UPDATE fork_board_tasks SET stage = 'todo' WHERE stage = 'idea'`;
   yield* sql`UPDATE fork_bots SET name = ${DEFAULT_PRIMARY_BOT_NAME} WHERE id = 'bot:primary' AND name = '主 Bot'`;

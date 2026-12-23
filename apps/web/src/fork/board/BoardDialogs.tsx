@@ -8,14 +8,17 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  ForkBoardActiveStage,
-  ForkBoardPriority,
-  ForkBoardTask,
+import {
+  FORK_BOARD_TASK_KINDS,
+  inferForkBoardTaskKind,
+  type EnvironmentId,
+  type ForkBoardActiveStage,
+  type ForkBoardPriority,
+  type ForkBoardTask,
+  type ForkBoardTaskKind,
 } from "@t3tools/contracts";
-import { MessageSquarePlusIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { ImagePlusIcon, MessageSquarePlusIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -45,9 +48,17 @@ import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  BoardDraftImageStrip,
+  extractClipboardImageFiles,
+  useBoardImageUploads,
+} from "./BoardImageAttachments";
+import { BoardProjectBadge, type BoardProjectVisual } from "./BoardProjectBadge";
+import { BoardTaskKindBadge, boardTaskKindLabel } from "./BoardTaskKindBadge";
 import { forkBoardCommands } from "./boardStore";
 
 const NONE_OPTION = "__none__";
+const AUTO_OPTION = "__auto__";
 
 export function BoardCreateTaskDialog({
   open,
@@ -70,10 +81,13 @@ export function BoardCreateTaskDialog({
 }) {
   const t = useT();
   const createTask = useAtomCommand(forkBoardCommands.createTask, { reportFailure: false });
+  const uploads = useBoardImageUploads(masterEnvironmentId);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [stage, setStage] = useState<ForkBoardActiveStage>(defaultStage);
   const [priority, setPriority] = useState<ForkBoardPriority>("medium");
+  const [taskKind, setTaskKind] = useState<string>(AUTO_OPTION);
   const [projectKey, setProjectKey] = useState<string>(NONE_OPTION);
   const [preferredEnvId, setPreferredEnvId] = useState<string>(NONE_OPTION);
   const [submitting, setSubmitting] = useState(false);
@@ -86,14 +100,54 @@ export function BoardCreateTaskDialog({
       setTitle("");
       setDescription("");
       setPriority("medium");
+      setTaskKind(AUTO_OPTION);
       setProjectKey(NONE_OPTION);
       setPreferredEnvId(NONE_OPTION);
     }
   }
 
+  const clearUploadsRef = useRef(uploads.clearImages);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest cleanup handle for dialog close reset
+  useEffect(() => {
+    clearUploadsRef.current = uploads.clearImages;
+  }, [uploads.clearImages]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases unsaved uploaded images when dialog closes
+  useEffect(() => {
+    if (!open) {
+      clearUploadsRef.current();
+    }
+  }, [open]);
+
+  const handlePaste = (event: ClipboardEvent<HTMLElement>) => {
+    const extracted = extractClipboardImageFiles(event.clipboardData);
+    if (extracted.files.length === 0) return;
+    if (extracted.preventDefault) {
+      event.preventDefault();
+    }
+    void uploads.addFiles(extracted.files);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void uploads.addFiles(files);
+  };
+
   const handleSubmit = async (startChatAfter: boolean) => {
     const trimmedTitle = title.trim();
     if (!trimmedTitle || masterEnvironmentId === null || submitting) return;
+    if (uploads.hasUploading) {
+      toastManager.add({ type: "info", title: t("Wait for images to finish uploading") });
+      return;
+    }
+    if (uploads.hasFailed) {
+      toastManager.add({
+        type: "warning",
+        title: t("Some images failed to upload. Retry or remove them before saving."),
+      });
+      return;
+    }
     if (startChatAfter && projectKey === NONE_OPTION) {
       toastManager.add({
         type: "warning",
@@ -107,6 +161,11 @@ export function BoardCreateTaskDialog({
         ? null
         : (projects.find((entry) => entry.projectKey === projectKey) ?? null);
     const chosenEnv = preferredEnvId === NONE_OPTION ? null : (preferredEnvId as EnvironmentId);
+    const explicitTaskKind: ForkBoardTaskKind | undefined =
+      taskKind !== AUTO_OPTION && FORK_BOARD_TASK_KINDS.includes(taskKind as ForkBoardTaskKind)
+        ? (taskKind as ForkBoardTaskKind)
+        : undefined;
+    const readyAttachments = uploads.toReadyAttachments();
 
     const result = await createTask({
       environmentId: masterEnvironmentId,
@@ -115,6 +174,8 @@ export function BoardCreateTaskDialog({
         description: description.trim(),
         stage,
         priority,
+        ...(explicitTaskKind !== undefined ? { taskKind: explicitTaskKind } : {}),
+        ...(readyAttachments.length > 0 ? { attachments: [...readyAttachments] } : {}),
         projectKey: chosenProject?.projectKey ?? null,
         projectLabel: chosenProject?.label ?? null,
         preferredEnvironmentId: chosenEnv,
@@ -124,6 +185,7 @@ export function BoardCreateTaskDialog({
     setSubmitting(false);
 
     if (result._tag === "Success") {
+      uploads.clearImages({ keepUploadedOnServer: true });
       toastManager.add({ type: "success", title: t("Task created") });
       onOpenChange(false);
       if (startChatAfter && onCreatedAndStartChat) {
@@ -150,6 +212,14 @@ export function BoardCreateTaskDialog({
         : t("Done", undefined, "board");
   const priorityLabel =
     priority === "high" ? t("High") : priority === "low" ? t("Low") : t("Medium");
+  const combinedText = `${title}\n${description}`.trim();
+  const previewInferredKind = combinedText.length > 0 ? inferForkBoardTaskKind(combinedText) : null;
+  const taskKindLabel =
+    taskKind !== AUTO_OPTION && FORK_BOARD_TASK_KINDS.includes(taskKind as ForkBoardTaskKind)
+      ? boardTaskKindLabel(taskKind as ForkBoardTaskKind, t)
+      : previewInferredKind !== null
+        ? t("Auto · {type}", { type: boardTaskKindLabel(previewInferredKind, t) })
+        : t("Auto type");
   const projectLabelText =
     projectKey === NONE_OPTION
       ? t("Unassigned")
@@ -159,7 +229,8 @@ export function BoardCreateTaskDialog({
       ? t("All hosts")
       : (environments.find((env) => env.environmentId === preferredEnvId)?.label ?? t("All hosts"));
 
-  const canSave = title.trim().length > 0 && masterEnvironmentId !== null && !submitting;
+  const canSave =
+    title.trim().length > 0 && masterEnvironmentId !== null && !submitting && !uploads.hasUploading;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -168,7 +239,30 @@ export function BoardCreateTaskDialog({
           <DialogTitle>{t("New task")}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <div className="flex flex-col gap-3.5">
+          <div
+            className="flex flex-col gap-3.5"
+            onPaste={handlePaste}
+            onDragOver={(event) => {
+              if (Array.from(event.dataTransfer.types).includes("Files")) {
+                event.preventDefault();
+              }
+            }}
+            onDrop={handleDrop}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,.heic,.heif"
+              multiple
+              className="hidden"
+              onChange={(event) => {
+                const picked = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                if (picked.length > 0) {
+                  void uploads.addFiles(picked);
+                }
+              }}
+            />
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-medium text-muted-foreground">{t("Title")}</label>
               <Input
@@ -190,12 +284,71 @@ export function BoardCreateTaskDialog({
               <Textarea
                 rows={4}
                 value={description}
-                placeholder={t("Describe what you want to do…")}
+                placeholder={t(
+                  "Write your task in detail… Supports multiple lines and pasting images (⌘/Ctrl + Enter to save)",
+                )}
                 onChange={(event) => setDescription(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                    event.preventDefault();
+                    void handleSubmit(false);
+                  }
+                }}
               />
             </div>
 
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("Image attachments")}
+                </span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <ImagePlusIcon className="size-3" />
+                  {t("Add image")}
+                </Button>
+              </div>
+              {uploads.draftImages.length > 0 ? (
+                <BoardDraftImageStrip
+                  images={uploads.draftImages}
+                  onRemove={uploads.removeImage}
+                  onRetry={uploads.retryImage}
+                />
+              ) : (
+                <p className="text-2xs text-muted-foreground/75">
+                  {t("Paste or drop images here")}
+                </p>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-muted-foreground">
+                  {t("Task type")}
+                </label>
+                <Select
+                  value={taskKind}
+                  onValueChange={(value) => setTaskKind(value ?? AUTO_OPTION)}
+                >
+                  <SelectTrigger size="sm">
+                    <SelectValue>{taskKindLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value={AUTO_OPTION}>{t("Auto type")}</SelectItem>
+                    {FORK_BOARD_TASK_KINDS.map((kind) => (
+                      <SelectItem key={kind} value={kind}>
+                        {boardTaskKindLabel(kind, t)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-medium text-muted-foreground">{t("Project")}</label>
                 <Select
@@ -312,6 +465,7 @@ export function BoardArchiveSheet({
   open,
   archivedCards,
   olderDoneCards,
+  projectVisualsByKey,
   masterEnvironmentId,
   canOperate,
   onOpenChange,
@@ -320,6 +474,7 @@ export function BoardArchiveSheet({
   readonly open: boolean;
   readonly archivedCards: ReadonlyArray<BoardCard>;
   readonly olderDoneCards: ReadonlyArray<BoardCard>;
+  readonly projectVisualsByKey: ReadonlyMap<string, BoardProjectVisual>;
   readonly masterEnvironmentId: EnvironmentId | null;
   readonly canOperate: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -425,13 +580,20 @@ export function BoardArchiveSheet({
                           }}
                           className="flex min-w-0 flex-1 flex-col gap-1 text-left"
                         >
-                          <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                             <span className="font-mono">{card.code}</span>
                             {card.projectLabel ? (
-                              <>
-                                <span aria-hidden>·</span>
-                                <span className="truncate">{card.projectLabel}</span>
-                              </>
+                              <BoardProjectBadge
+                                projectLabel={card.projectLabel}
+                                visual={
+                                  card.projectKey !== null
+                                    ? projectVisualsByKey.get(card.projectKey)
+                                    : null
+                                }
+                              />
+                            ) : null}
+                            {card.taskKind !== null ? (
+                              <BoardTaskKindBadge kind={card.taskKind} />
                             ) : null}
                           </div>
                           <p className="text-xs font-medium text-foreground">{card.title}</p>
@@ -478,13 +640,20 @@ export function BoardArchiveSheet({
                         className="flex items-start justify-between gap-3 rounded-lg border border-border/65 bg-card/60 px-3 py-2.5"
                       >
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                             <span className="font-mono">{card.code}</span>
                             {card.projectLabel ? (
-                              <>
-                                <span aria-hidden>·</span>
-                                <span className="truncate">{card.projectLabel}</span>
-                              </>
+                              <BoardProjectBadge
+                                projectLabel={card.projectLabel}
+                                visual={
+                                  card.projectKey !== null
+                                    ? projectVisualsByKey.get(card.projectKey)
+                                    : null
+                                }
+                              />
+                            ) : null}
+                            {card.taskKind !== null ? (
+                              <BoardTaskKindBadge kind={card.taskKind} />
                             ) : null}
                           </div>
                           <p className="text-xs font-medium text-foreground">{card.title}</p>

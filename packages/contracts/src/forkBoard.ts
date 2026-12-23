@@ -6,7 +6,14 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ChatAttachmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "./chatAttachment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 // fork: master bot and four-swimlane project board contracts.
@@ -14,6 +21,7 @@ import { ModelSelection } from "./modelSelection.ts";
 export const FORK_PRIMARY_BOT_ID = "bot:primary" as const;
 export const FORK_BOT_PROJECT_ID_PREFIX = "project:fork-bot:" as const;
 export const FORK_BOARD_MAX_ACCEPTANCE_ITEMS = 100 as const;
+export const FORK_BOARD_MAX_ATTACHMENTS = 12 as const;
 
 export const FORK_BOARD_WS_METHODS = {
   botGetState: "forkBot.getState",
@@ -53,6 +61,76 @@ const ForkBoardActiveStageInput = Schema.Literals(["idea", "todo", "doing", "don
 export const ForkBoardPriority = Schema.Literals(["low", "medium", "high"]);
 export type ForkBoardPriority = typeof ForkBoardPriority.Type;
 
+export const FORK_BOARD_TASK_KINDS = [
+  "feature",
+  "bug",
+  "improvement",
+  "chore",
+  "research",
+] as const;
+
+export const ForkBoardTaskKind = Schema.Literals(FORK_BOARD_TASK_KINDS);
+export type ForkBoardTaskKind = typeof ForkBoardTaskKind.Type;
+
+const TASK_KIND_PREFIX_PATTERNS: ReadonlyArray<readonly [ForkBoardTaskKind, RegExp]> = [
+  ["bug", /^\s*(?:\[)?(?:bug|fix|hotfix|缺陷|报错|修复)(?:\]|\(|:|：|\s|$)/iu],
+  ["feature", /^\s*(?:\[)?(?:feat|feature|新功能|功能)(?:\]|\(|:|：|\s|$)/iu],
+  [
+    "improvement",
+    /^\s*(?:\[)?(?:improve|improvement|perf|refactor|opt|优化|改进|重构)(?:\]|\(|:|：|\s|$)/iu,
+  ],
+  ["chore", /^\s*(?:\[)?(?:chore|ci|build|release|docs?|杂项|文档|发版|运维)(?:\]|\(|:|：|\s|$)/iu],
+  [
+    "research",
+    /^\s*(?:\[)?(?:research|spike|rfc|investigate|调研|研究|预研|排查)(?:\]|\(|:|：|\s|$)/iu,
+  ],
+];
+
+const BUG_SIGNAL_PATTERN =
+  /(?:\bbugs?\b|\bfix(?:es|ed|ing)?\b|\bhotfix\b|\bcrash(?:es|ed|ing)?\b|\berrors?\b|\bexceptions?\b|\bregressions?\b|\bbroken\b|\bfail(?:s|ed|ing|ure)?\b|\bnot\s+working\b|\bdoesn['’]t\s+work\b|修\s*bug|报错|异常|崩溃|闪退|白屏|卡死|故障|错位|不生效|失效|打不开|没反应|不显示|行为不对|缺陷|回归|坏了|修一下|修复)/iu;
+const RESEARCH_SIGNAL_PATTERN =
+  /(?:\bresearch\b|\bspike\b|\binvestigate\b|\bbenchmark\b|\bpoc\b|\brfc\b|调研|预研|技术评估|方案评估|对比分析|可行性分析|研究一下|排查一下)/iu;
+const CHORE_SIGNAL_PATTERN =
+  /(?:\bchore\b|\bdocs?\b|\breadme\b|\bchangelog\b|\brelease\b|\bdeploy\b|\bci\/cd\b|\bworkflow\b|\blint\b|\bbump\b|\bdependencies?\b|发版|发布流程|打包签名|升级依赖|依赖升级|构建脚本|文档补充|更新文档|补充文档)/iu;
+const FEATURE_SIGNAL_PATTERN =
+  /(?:\bfeature\b|\bfeat\b|\bimplement\b|\bintroduce\b|\bnew\s+\w+\b|新功能|新增|增加一个|加一个|加个|添加一个|支持.+功能)/iu;
+const IMPROVEMENT_SIGNAL_PATTERN =
+  /(?:\bimprove(?:ment)?\b|\boptimi[sz]e\b|\bpolish\b|\brefactor\b|\benhance(?:ment)?\b|\bcleanup\b|优化|改进|重构|精简|性能优化|体验优化|美化|更明显|突出显示)/iu;
+
+export function inferForkBoardTaskKind(text: string): ForkBoardTaskKind {
+  const trimmed = text.trim();
+  if (!trimmed) return "feature";
+
+  for (const [kind, pattern] of TASK_KIND_PREFIX_PATTERNS) {
+    if (pattern.test(trimmed)) return kind;
+  }
+  if (BUG_SIGNAL_PATTERN.test(trimmed)) return "bug";
+  if (RESEARCH_SIGNAL_PATTERN.test(trimmed)) return "research";
+  if (CHORE_SIGNAL_PATTERN.test(trimmed)) return "chore";
+
+  const hasImprovement = IMPROVEMENT_SIGNAL_PATTERN.test(trimmed);
+  const hasFeature = FEATURE_SIGNAL_PATTERN.test(trimmed);
+  if (hasImprovement && !hasFeature) return "improvement";
+  if (hasFeature && !hasImprovement) return "feature";
+  if (hasImprovement && hasFeature) {
+    const firstLine = trimmed.split(/\r?\n/u)[0] ?? trimmed;
+    if (IMPROVEMENT_SIGNAL_PATTERN.test(firstLine) && !FEATURE_SIGNAL_PATTERN.test(firstLine)) {
+      return "improvement";
+    }
+    return "feature";
+  }
+  return "feature";
+}
+
+export const ForkBoardAttachment = Schema.Struct({
+  type: Schema.Literal("image"),
+  id: ChatAttachmentId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^image\//i)),
+  sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)),
+});
+export type ForkBoardAttachment = typeof ForkBoardAttachment.Type;
+
 export const ForkBoardLinkRole = Schema.Literals(["primary", "subtask", "review"]);
 export type ForkBoardLinkRole = typeof ForkBoardLinkRole.Type;
 
@@ -83,10 +161,12 @@ export const ForkBoardTask = Schema.Struct({
   primaryBotId: Schema.String,
   preferredEnvironmentId: Schema.NullOr(EnvironmentId),
   priority: ForkBoardPriority,
+  taskKind: Schema.optionalKey(Schema.NullOr(ForkBoardTaskKind)),
   rawInput: Schema.String,
   confirmedScope: Schema.String,
   constraints: Schema.String,
   acceptance: Schema.Array(ForkBoardAcceptanceItem),
+  attachments: Schema.optionalKey(Schema.Array(ForkBoardAttachment)),
   manualNeedsYou: Schema.Boolean,
   manualNeedsYouReason: Schema.NullOr(Schema.String),
   sortOrder: Schema.Number,
@@ -175,6 +255,7 @@ export const ForkBoardCreateTaskInput = Schema.Struct({
   primaryBotId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   preferredEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   priority: Schema.optionalKey(ForkBoardPriority),
+  taskKind: Schema.optionalKey(Schema.NullOr(ForkBoardTaskKind)),
   rawInput: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   confirmedScope: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   constraints: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
@@ -182,6 +263,9 @@ export const ForkBoardCreateTaskInput = Schema.Struct({
     Schema.Array(ForkBoardAcceptanceItem).check(
       Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS),
     ),
+  ),
+  attachments: Schema.optionalKey(
+    Schema.Array(ForkBoardAttachment).check(Schema.isMaxLength(FORK_BOARD_MAX_ATTACHMENTS)),
   ),
   manualNeedsYou: Schema.optionalKey(Schema.Boolean),
   manualNeedsYouReason: Schema.optionalKey(
@@ -200,6 +284,7 @@ export const ForkBoardUpdateTaskInput = Schema.Struct({
   projectLabel: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
   preferredEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   priority: Schema.optionalKey(ForkBoardPriority),
+  taskKind: Schema.optionalKey(Schema.NullOr(ForkBoardTaskKind)),
   rawInput: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   confirmedScope: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
   constraints: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(12_000))),
@@ -207,6 +292,9 @@ export const ForkBoardUpdateTaskInput = Schema.Struct({
     Schema.Array(ForkBoardAcceptanceItem).check(
       Schema.isMaxLength(FORK_BOARD_MAX_ACCEPTANCE_ITEMS),
     ),
+  ),
+  attachments: Schema.optionalKey(
+    Schema.Array(ForkBoardAttachment).check(Schema.isMaxLength(FORK_BOARD_MAX_ATTACHMENTS)),
   ),
   manualNeedsYou: Schema.optionalKey(Schema.Boolean),
   manualNeedsYouReason: Schema.optionalKey(
@@ -286,10 +374,14 @@ export const ForkBoardKnownProjectOption = Schema.Struct({
 export type ForkBoardKnownProjectOption = typeof ForkBoardKnownProjectOption.Type;
 
 export const ForkBoardQuickCaptureInput = Schema.Struct({
-  rawText: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
+  rawText: Schema.String.check(Schema.isMaxLength(12_000)),
   projectKey: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(240)))),
   projectLabel: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
   preferredEnvironmentId: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
+  taskKind: Schema.optionalKey(Schema.NullOr(ForkBoardTaskKind)),
+  attachments: Schema.optionalKey(
+    Schema.Array(ForkBoardAttachment).check(Schema.isMaxLength(FORK_BOARD_MAX_ATTACHMENTS)),
+  ),
   knownProjects: Schema.optionalKey(
     Schema.Array(ForkBoardKnownProjectOption).check(Schema.isMaxLength(200)),
   ),
@@ -317,6 +409,7 @@ export const ForkBoardExtractedCandidate = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   priority: ForkBoardPriority,
+  taskKind: Schema.optionalKey(Schema.NullOr(ForkBoardTaskKind)),
   rawInput: Schema.String,
   confirmedScope: Schema.String,
   constraints: Schema.String,

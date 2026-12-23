@@ -9,12 +9,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  FORK_BOARD_TASK_KINDS,
   FORK_BOT_PROJECT_ID_PREFIX,
   type EnvironmentId,
   type ForkBoardAcceptanceItem,
   type ForkBoardActiveStage,
+  type ForkBoardAttachment,
   type ForkBoardPriority,
   type ForkBoardTask,
+  type ForkBoardTaskKind,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -25,6 +28,7 @@ import {
   CheckCheckIcon,
   FileTextIcon,
   FlagIcon,
+  ImagePlusIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   PencilIcon,
@@ -35,7 +39,7 @@ import {
   UnlinkIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
@@ -59,6 +63,14 @@ import { useProjects } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BoardInlinePendingActions } from "./BoardInlinePendingActions";
+import {
+  BoardDraftImageStrip,
+  BoardSavedImageGallery,
+  extractClipboardImageFiles,
+  useBoardImageUploads,
+} from "./BoardImageAttachments";
+import { BoardProjectBadge, type BoardProjectVisual } from "./BoardProjectBadge";
+import { BoardTaskKindBadge, boardTaskKindLabel } from "./BoardTaskKindBadge";
 import { ForkBoardMiniChat } from "./ForkBoardMiniChat";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, refreshForkBotState, useBoardUiStore } from "./boardStore";
@@ -114,6 +126,7 @@ interface BoardDetailDrawerProps {
   readonly masterEnvironmentId: EnvironmentId | null;
   readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly projects: ReadonlyArray<BoardProjectInfo>;
+  readonly projectVisualsByKey: ReadonlyMap<string, BoardProjectVisual>;
   readonly canOperate: boolean;
   readonly onClose: () => void;
   readonly onJumpToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
@@ -127,6 +140,7 @@ export function BoardDetailDrawer({
   masterEnvironmentId,
   environments,
   projects,
+  projectVisualsByKey,
   canOperate,
   onClose,
   onJumpToThread,
@@ -138,6 +152,8 @@ export function BoardDetailDrawer({
   const rawProjects = useProjects();
   const providersByEnv = useEnvironmentProviders();
   const { openTaskChat } = useOpenBoardTaskChat();
+  const editUploads = useBoardImageUploads(masterEnvironmentId);
+  const editFileInputRef = useRef<HTMLInputElement>(null);
 
   const updateTask = useAtomCommand(forkBoardCommands.updateTask, { reportFailure: false });
   const moveStage = useAtomCommand(forkBoardCommands.moveStage, { reportFailure: false });
@@ -167,6 +183,7 @@ export function BoardDetailDrawer({
   const [description, setDescription] = useState(task?.description ?? card?.description ?? "");
   const [stage, setStage] = useState<ForkBoardActiveStage>(normalizeEditableStage(task?.stage));
   const [priority, setPriority] = useState<ForkBoardPriority>(task?.priority ?? "medium");
+  const [taskKind, setTaskKind] = useState<string>(task?.taskKind ?? NONE_OPTION);
   const [projectKey, setProjectKey] = useState<string>(task?.projectKey ?? NONE_OPTION);
   const [preferredEnvId, setPreferredEnvId] = useState<string>(
     task?.preferredEnvironmentId ?? NONE_OPTION,
@@ -176,6 +193,9 @@ export function BoardDetailDrawer({
   const [constraints, setConstraints] = useState(task?.constraints ?? "");
   const [acceptance, setAcceptance] = useState<ReadonlyArray<ForkBoardAcceptanceItem>>(
     task?.acceptance ?? [],
+  );
+  const [savedAttachments, setSavedAttachments] = useState<ReadonlyArray<ForkBoardAttachment>>(
+    task?.attachments ?? [],
   );
   const [newAcceptanceText, setNewAcceptanceText] = useState("");
   const [manualReasonDraft, setManualReasonDraft] = useState(task?.manualNeedsYouReason ?? "");
@@ -203,12 +223,14 @@ export function BoardDetailDrawer({
     setDescription(task?.description ?? card?.description ?? "");
     setStage(normalizeEditableStage(task?.stage));
     setPriority(task?.priority ?? "medium");
+    setTaskKind(task?.taskKind ?? NONE_OPTION);
     setProjectKey(task?.projectKey ?? NONE_OPTION);
     setPreferredEnvId(task?.preferredEnvironmentId ?? NONE_OPTION);
     setRawInput(task?.rawInput ?? "");
     setConfirmedScope(task?.confirmedScope ?? "");
     setConstraints(task?.constraints ?? "");
     setAcceptance(task?.acceptance ?? []);
+    setSavedAttachments(task?.attachments ?? []);
     setNewAcceptanceText("");
     setManualReasonDraft(task?.manualNeedsYouReason ?? "");
     setManualFlagOpen(false);
@@ -228,17 +250,33 @@ export function BoardDetailDrawer({
       setDescription(task.description);
       setStage(normalizeEditableStage(task.stage));
       setPriority(task.priority);
+      setTaskKind(task.taskKind ?? NONE_OPTION);
       setProjectKey(task.projectKey ?? NONE_OPTION);
       setPreferredEnvId(task.preferredEnvironmentId ?? NONE_OPTION);
       setRawInput(task.rawInput);
       setConfirmedScope(task.confirmedScope);
       setConstraints(task.constraints);
       setAcceptance(task.acceptance);
+      setSavedAttachments(task.attachments ?? []);
       if (manualReasonDraft.length === 0) {
         setManualReasonDraft(task.manualNeedsYouReason ?? "");
       }
     }
   }
+
+  const clearEditUploadsRef = useRef(editUploads.clearImages);
+  const previousCardKeyRef = useRef(loadedCardKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest cleanup handle for card switch reset
+  useEffect(() => {
+    clearEditUploadsRef.current = editUploads.clearImages;
+  }, [editUploads.clearImages]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- revokes and deletes unsaved pending uploads when switching cards
+  useEffect(() => {
+    if (previousCardKeyRef.current !== loadedCardKey) {
+      previousCardKeyRef.current = loadedCardKey;
+      clearEditUploadsRef.current();
+    }
+  }, [loadedCardKey]);
 
   const pendingActionThreads = (card?.linkedThreads ?? []).filter(
     (entry) =>
@@ -258,6 +296,17 @@ export function BoardDetailDrawer({
     if (!task || masterEnvironmentId === null || !canOperate || saving) return;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) return;
+    if (overrideAcceptance === undefined && editUploads.hasUploading) {
+      toastManager.add({ type: "info", title: t("Wait for images to finish uploading") });
+      return;
+    }
+    if (overrideAcceptance === undefined && editUploads.hasFailed) {
+      toastManager.add({
+        type: "warning",
+        title: t("Some images failed to upload. Retry or remove them before saving."),
+      });
+      return;
+    }
     setSaving(true);
     let nextProjectKey: string | null = null;
     let nextProjectLabel: string | null = null;
@@ -273,6 +322,14 @@ export function BoardDetailDrawer({
       }
     }
     const chosenEnv = preferredEnvId === NONE_OPTION ? null : (preferredEnvId as EnvironmentId);
+    const nextTaskKind: ForkBoardTaskKind | null =
+      taskKind !== NONE_OPTION && FORK_BOARD_TASK_KINDS.includes(taskKind as ForkBoardTaskKind)
+        ? (taskKind as ForkBoardTaskKind)
+        : null;
+    const nextAttachments =
+      overrideAcceptance === undefined
+        ? [...savedAttachments, ...editUploads.toReadyAttachments()]
+        : undefined;
 
     const updateResult = await updateTask({
       environmentId: masterEnvironmentId,
@@ -281,6 +338,7 @@ export function BoardDetailDrawer({
         title: trimmedTitle,
         description: description.trim(),
         priority,
+        taskKind: nextTaskKind,
         projectKey: nextProjectKey,
         projectLabel: nextProjectLabel,
         preferredEnvironmentId: chosenEnv,
@@ -288,6 +346,7 @@ export function BoardDetailDrawer({
         confirmedScope,
         constraints,
         acceptance: overrideAcceptance ?? acceptance,
+        ...(nextAttachments !== undefined ? { attachments: nextAttachments } : {}),
       },
     });
     if (updateResult._tag !== "Success") {
@@ -308,6 +367,7 @@ export function BoardDetailDrawer({
     }
     setFormDirty(false);
     if (overrideAcceptance === undefined) {
+      editUploads.clearImages({ keepUploadedOnServer: true });
       setEditing(false);
       toastManager.add({ type: "success", title: t("Saved") });
     }
@@ -320,15 +380,38 @@ export function BoardDetailDrawer({
       setDescription(task.description);
       setStage(normalizeEditableStage(task.stage));
       setPriority(task.priority);
+      setTaskKind(task.taskKind ?? NONE_OPTION);
       setProjectKey(task.projectKey ?? NONE_OPTION);
       setPreferredEnvId(task.preferredEnvironmentId ?? NONE_OPTION);
       setRawInput(task.rawInput);
       setConfirmedScope(task.confirmedScope);
       setConstraints(task.constraints);
       setAcceptance(task.acceptance);
+      setSavedAttachments(task.attachments ?? []);
     }
+    editUploads.clearImages();
     setFormDirty(false);
     setEditing(false);
+  };
+
+  const handleEditPaste = (event: ClipboardEvent<HTMLElement>) => {
+    if (!editing || !canOperate) return;
+    const extracted = extractClipboardImageFiles(event.clipboardData);
+    if (extracted.files.length === 0) return;
+    if (extracted.preventDefault) {
+      event.preventDefault();
+    }
+    setFormDirty(true);
+    void editUploads.addFiles(extracted.files, savedAttachments.length);
+  };
+
+  const handleEditDrop = (event: DragEvent<HTMLElement>) => {
+    if (!editing || !canOperate) return;
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    setFormDirty(true);
+    void editUploads.addFiles(files, savedAttachments.length);
   };
 
   const handleToggleAcceptance = (itemId: string, done: boolean) => {
@@ -553,6 +636,14 @@ export function BoardDetailDrawer({
         : t("Done", undefined, "board");
   const priorityLabel =
     priority === "high" ? t("High") : priority === "low" ? t("Low") : t("Medium");
+  const taskKindLabel =
+    taskKind !== NONE_OPTION && FORK_BOARD_TASK_KINDS.includes(taskKind as ForkBoardTaskKind)
+      ? boardTaskKindLabel(taskKind as ForkBoardTaskKind, t)
+      : t("No type");
+  const cardProjectVisual =
+    card?.projectKey !== null && card?.projectKey !== undefined
+      ? (projectVisualsByKey.get(card.projectKey) ?? null)
+      : null;
   const knownProject =
     projectKey === NONE_OPTION
       ? null
@@ -589,6 +680,7 @@ export function BoardDetailDrawer({
     !task.manualNeedsYou &&
     pendingActionThreads.length === 0;
 
+  const taskAttachments = task?.attachments ?? [];
   const hasReadableDetails =
     task !== null &&
     (task.description.trim().length > 0 ||
@@ -596,7 +688,8 @@ export function BoardDetailDrawer({
       (task.rawInput.trim().length > 0 &&
         task.rawInput.trim() !== task.title.trim() &&
         task.rawInput.trim() !== task.description.trim()) ||
-      task.constraints.trim().length > 0);
+      task.constraints.trim().length > 0 ||
+      taskAttachments.length > 0);
 
   const linkedThreads = card?.linkedThreads ?? [];
   const activeLinkedThread =
@@ -672,13 +765,23 @@ export function BoardDetailDrawer({
                 <h2 className="min-w-0 truncate text-sm font-medium text-foreground">
                   {card.title}
                 </h2>
-                {card.projectLabel || card.hostShortLabels.length > 0 ? (
-                  <div className="hidden shrink-0 items-center gap-1 text-2xs text-muted-foreground md:inline-flex">
-                    {card.projectLabel ? <span>· {card.projectLabel}</span> : null}
-                    {card.hostShortLabels.length > 0 ? (
-                      <span className="font-mono">· {card.hostShortLabels.join(", ")}</span>
+                {effectiveViewMode === "chat" || task === null ? (
+                  <>
+                    {card.taskKind !== null ? <BoardTaskKindBadge kind={card.taskKind} /> : null}
+                    {card.projectLabel ? (
+                      <div className="hidden max-w-44 shrink-0 md:inline-flex">
+                        <BoardProjectBadge
+                          projectLabel={card.projectLabel}
+                          visual={cardProjectVisual}
+                        />
+                      </div>
                     ) : null}
-                  </div>
+                  </>
+                ) : null}
+                {card.hostShortLabels.length > 0 ? (
+                  <span className="hidden shrink-0 font-mono text-2xs text-muted-foreground lg:inline">
+                    {card.hostShortLabels.join(", ")}
+                  </span>
                 ) : null}
               </div>
 
@@ -840,16 +943,20 @@ export function BoardDetailDrawer({
                     {/* Task details metadata & primary actions bar */}
                     {task !== null ? (
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-3">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          {card.taskKind !== null ? (
+                            <BoardTaskKindBadge kind={card.taskKind} size="sm" />
+                          ) : null}
+                          {card.projectLabel ? (
+                            <BoardProjectBadge
+                              projectLabel={card.projectLabel}
+                              visual={cardProjectVisual}
+                              size="sm"
+                            />
+                          ) : null}
                           <span>{stageLabel}</span>
                           <span aria-hidden>·</span>
                           <span>{priorityLabel}</span>
-                          {card.projectLabel ? (
-                            <>
-                              <span aria-hidden>·</span>
-                              <span>{card.projectLabel}</span>
-                            </>
-                          ) : null}
                         </div>
 
                         {canOperate ? (
@@ -1101,7 +1208,31 @@ export function BoardDetailDrawer({
                         ) : null}
 
                         {editing ? (
-                          <div className="flex flex-col gap-3.5">
+                          <div
+                            className="flex flex-col gap-3.5"
+                            onPaste={handleEditPaste}
+                            onDragOver={(event) => {
+                              if (Array.from(event.dataTransfer.types).includes("Files")) {
+                                event.preventDefault();
+                              }
+                            }}
+                            onDrop={handleEditDrop}
+                          >
+                            <input
+                              ref={editFileInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif,.heic,.heif"
+                              multiple
+                              className="hidden"
+                              onChange={(event) => {
+                                const picked = Array.from(event.target.files ?? []);
+                                event.target.value = "";
+                                if (picked.length > 0) {
+                                  setFormDirty(true);
+                                  void editUploads.addFiles(picked, savedAttachments.length);
+                                }
+                              }}
+                            />
                             <div className="flex flex-col gap-1">
                               <label className="text-2xs font-medium text-muted-foreground">
                                 {t("Title")}
@@ -1117,6 +1248,32 @@ export function BoardDetailDrawer({
                             </div>
 
                             <div className="grid grid-cols-2 gap-2.5">
+                              <div className="flex flex-col gap-1">
+                                <span className="text-2xs text-muted-foreground">
+                                  {t("Task type")}
+                                </span>
+                                <Select
+                                  value={taskKind}
+                                  disabled={!canOperate}
+                                  onValueChange={(value) => {
+                                    setTaskKind(value ?? NONE_OPTION);
+                                    setFormDirty(true);
+                                  }}
+                                >
+                                  <SelectTrigger size="compact">
+                                    <SelectValue>{taskKindLabel}</SelectValue>
+                                  </SelectTrigger>
+                                  <SelectPopup>
+                                    <SelectItem value={NONE_OPTION}>{t("No type")}</SelectItem>
+                                    {FORK_BOARD_TASK_KINDS.map((kind) => (
+                                      <SelectItem key={kind} value={kind}>
+                                        {boardTaskKindLabel(kind, t)}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectPopup>
+                                </Select>
+                              </div>
+
                               <div className="flex flex-col gap-1">
                                 <span className="text-2xs text-muted-foreground">{t("Stage")}</span>
                                 <Select
@@ -1292,13 +1449,56 @@ export function BoardDetailDrawer({
                               />
                             </div>
 
+                            <div className="flex flex-col gap-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  {t("Image attachments")}
+                                </span>
+                                {canOperate ? (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() => editFileInputRef.current?.click()}
+                                  >
+                                    <ImagePlusIcon className="size-3" />
+                                    {t("Add image")}
+                                  </Button>
+                                ) : null}
+                              </div>
+                              <BoardSavedImageGallery
+                                environmentId={masterEnvironmentId}
+                                attachments={savedAttachments}
+                                editable={canOperate}
+                                onRemove={(attachmentId) => {
+                                  setSavedAttachments((prev) =>
+                                    prev.filter((item) => item.id !== attachmentId),
+                                  );
+                                  setFormDirty(true);
+                                }}
+                              />
+                              <BoardDraftImageStrip
+                                images={editUploads.draftImages}
+                                onRemove={editUploads.removeImage}
+                                onRetry={editUploads.retryImage}
+                              />
+                              {savedAttachments.length === 0 &&
+                              editUploads.draftImages.length === 0 ? (
+                                <p className="text-2xs text-muted-foreground/75">
+                                  {t("Paste or drop images here")}
+                                </p>
+                              ) : null}
+                            </div>
+
                             <div className="flex justify-end gap-2">
                               <Button size="xs" variant="ghost" onClick={handleCancelEdit}>
                                 {t("Cancel")}
                               </Button>
                               <Button
                                 size="xs"
-                                disabled={saving || title.trim().length === 0}
+                                disabled={
+                                  saving || title.trim().length === 0 || editUploads.hasUploading
+                                }
                                 onClick={() => void handleSaveTask()}
                               >
                                 {t("Save changes")}
@@ -1315,7 +1515,11 @@ export function BoardDetailDrawer({
                                       {t("Summary")}
                                     </span>
                                     <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
-                                      <ChatMarkdown text={task.description} cwd={undefined} />
+                                      <ChatMarkdown
+                                        text={task.description}
+                                        cwd={undefined}
+                                        lineBreaks
+                                      />
                                     </div>
                                   </div>
                                 ) : null}
@@ -1326,7 +1530,11 @@ export function BoardDetailDrawer({
                                       {t("Confirmed scope")}
                                     </span>
                                     <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
-                                      <ChatMarkdown text={task.confirmedScope} cwd={undefined} />
+                                      <ChatMarkdown
+                                        text={task.confirmedScope}
+                                        cwd={undefined}
+                                        lineBreaks
+                                      />
                                     </div>
                                   </div>
                                 ) : null}
@@ -1339,7 +1547,11 @@ export function BoardDetailDrawer({
                                       {t("Original words")}
                                     </span>
                                     <div className="rounded-lg border border-border/50 bg-muted/25 px-3.5 py-2.5 text-sm leading-relaxed">
-                                      <ChatMarkdown text={task.rawInput} cwd={undefined} />
+                                      <ChatMarkdown
+                                        text={task.rawInput}
+                                        cwd={undefined}
+                                        lineBreaks
+                                      />
                                     </div>
                                   </div>
                                 ) : null}
@@ -1350,8 +1562,24 @@ export function BoardDetailDrawer({
                                       {t("Constraints and open questions")}
                                     </span>
                                     <div className="rounded-lg border border-border/50 bg-card/40 px-3.5 py-2.5 text-sm leading-relaxed">
-                                      <ChatMarkdown text={task.constraints} cwd={undefined} />
+                                      <ChatMarkdown
+                                        text={task.constraints}
+                                        cwd={undefined}
+                                        lineBreaks
+                                      />
                                     </div>
+                                  </div>
+                                ) : null}
+
+                                {taskAttachments.length > 0 ? (
+                                  <div className="flex flex-col gap-1.5">
+                                    <span className="text-2xs font-medium text-muted-foreground">
+                                      {t("Image attachments")} ({taskAttachments.length})
+                                    </span>
+                                    <BoardSavedImageGallery
+                                      environmentId={masterEnvironmentId}
+                                      attachments={taskAttachments}
+                                    />
                                   </div>
                                 ) : null}
                               </>

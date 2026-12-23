@@ -79,6 +79,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { preferredEnvironmentId: input.preferredEnvironmentId }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
+          ...(input.taskKind === undefined ? {} : { taskKind: input.taskKind }),
           ...(input.rawInput === undefined ? {} : { rawInput: input.rawInput }),
           ...(input.confirmedScope === undefined ? {} : { confirmedScope: input.confirmedScope }),
           ...(input.constraints === undefined ? {} : { constraints: input.constraints }),
@@ -109,6 +110,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { preferredEnvironmentId: input.preferredEnvironmentId }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
+          ...(input.taskKind === undefined ? {} : { taskKind: input.taskKind }),
           ...(input.rawInput === undefined ? {} : { rawInput: input.rawInput }),
           ...(input.confirmedScope === undefined ? {} : { confirmedScope: input.confirmedScope }),
           ...(input.constraints === undefined ? {} : { constraints: input.constraints }),

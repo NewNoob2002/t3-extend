@@ -12,10 +12,12 @@ import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/utils";
 import { BoardCard } from "./BoardCard";
+import type { BoardProjectVisual } from "./BoardProjectBadge";
 
 interface BoardLaneProps {
   readonly laneId: BoardLaneId;
   readonly cards: ReadonlyArray<BoardCardModel>;
+  readonly projectVisualsByKey: ReadonlyMap<string, BoardProjectVisual>;
   readonly selectedCardKey: string | null;
   readonly canOperate: boolean;
   readonly compactHeader?: boolean;
@@ -33,6 +35,7 @@ interface BoardLaneProps {
 export function BoardLane({
   laneId,
   cards,
+  projectVisualsByKey,
   selectedCardKey,
   canOperate,
   compactHeader = false,
@@ -140,6 +143,9 @@ export function BoardLane({
             <BoardCard
               key={card.key}
               card={card}
+              projectVisual={
+                card.projectKey !== null ? projectVisualsByKey.get(card.projectKey) : null
+              }
               selected={selectedCardKey === card.key}
               canOperate={canOperate}
               onSelect={onSelectCard}

@@ -33,6 +33,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useT } from "../../hooks/useT";
 import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { BoardTaskKindBadge } from "./BoardTaskKindBadge";
 import { forkBoardCommands, useMasterBoardEnvironmentId } from "./boardStore";
 
 interface EditableCandidate {
@@ -125,6 +126,7 @@ export function ForkBoardExtractDialog({
           projectLabel: project.projectLabel,
           preferredEnvironmentId: result.sourceEnvironmentId,
           priority: entry.item.priority,
+          ...(entry.item.taskKind !== undefined ? { taskKind: entry.item.taskKind } : {}),
           rawInput: entry.item.rawInput || entry.item.description,
           confirmedScope: entry.item.confirmedScope,
           constraints: entry.item.constraints,
@@ -216,6 +218,9 @@ export function ForkBoardExtractDialog({
                           }
                         />
                       </div>
+                      {entry.item.taskKind !== undefined && entry.item.taskKind !== null ? (
+                        <BoardTaskKindBadge kind={entry.item.taskKind} />
+                      ) : null}
                       <Button
                         size="icon-xs"
                         variant="ghost"

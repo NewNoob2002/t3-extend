@@ -6,6 +6,7 @@ import {
   CheckCheckIcon,
   CheckIcon,
   EyeIcon,
+  ImageIcon,
   MessageSquarePlusIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -18,9 +19,12 @@ import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/utils";
 import { useEnvironmentProviders } from "../../state/environments";
+import { BoardProjectBadge, type BoardProjectVisual } from "./BoardProjectBadge";
+import { BoardTaskKindBadge } from "./BoardTaskKindBadge";
 
 interface BoardCardProps {
   readonly card: BoardCardModel;
+  readonly projectVisual?: BoardProjectVisual | null | undefined;
   readonly selected: boolean;
   readonly canOperate: boolean;
   readonly onSelect: (card: BoardCardModel) => void;
@@ -35,6 +39,7 @@ interface BoardCardProps {
 
 export function BoardCard({
   card,
+  projectVisual,
   selected,
   canOperate,
   onSelect,
@@ -250,7 +255,7 @@ export function BoardCard({
         ) : null}
       </div>
 
-      {/* Top metadata line */}
+      {/* Top metadata line: code + project icon & colored name + host */}
       <div className="flex min-w-0 items-center gap-1.5 pr-6 text-2xs leading-none text-muted-foreground">
         {card.kind === "task" ? (
           <span className="shrink-0 font-mono text-3xs tracking-tight text-muted-foreground/90">
@@ -261,18 +266,18 @@ export function BoardCard({
         )}
         {card.projectLabel ? (
           <>
-            <span aria-hidden className="text-border">
+            <span aria-hidden className="shrink-0 text-border">
               ·
             </span>
-            <span className="min-w-0 truncate">{card.projectLabel}</span>
+            <BoardProjectBadge projectLabel={card.projectLabel} visual={projectVisual} />
           </>
         ) : null}
         {hostSummary ? (
           <>
-            <span aria-hidden className="text-border">
+            <span aria-hidden className="shrink-0 text-border">
               ·
             </span>
-            <span className="shrink-0 font-mono text-3xs text-muted-foreground/85">
+            <span className="shrink-0 font-mono text-3xs text-muted-foreground/80">
               {hostSummary}
             </span>
           </>
@@ -291,9 +296,20 @@ export function BoardCard({
         ) : null}
       </div>
 
-      {/* Footer: provider + model on left, subtle status & thread jump chip on right */}
+      {/* Footer: task kind tag, image badge, provider + model on left; status & thread jump chip on right */}
       <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5 text-2xs text-muted-foreground">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {card.taskKind !== null ? <BoardTaskKindBadge kind={card.taskKind} /> : null}
+          {card.attachmentCount > 0 ? (
+            <span
+              data-board-card-attachments={card.attachmentCount}
+              aria-label={t("{count} images", { count: card.attachmentCount })}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border/65 bg-muted/45 px-1.5 py-0.5 font-mono text-3xs leading-none text-muted-foreground"
+            >
+              <ImageIcon className="size-2.5" aria-hidden />
+              <span>{card.attachmentCount}</span>
+            </span>
+          ) : null}
           {providerRecord !== null ? (
             <ProviderInstanceIcon
               driverKind={providerRecord.driver}

@@ -1,10 +1,12 @@
 // fork: attaches a project board task card to a native draft chat (never auto-sends; links & moves to Doing on send).
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
+  awaitAtomResult,
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
@@ -13,20 +15,32 @@ import {
   FORK_BOT_PROJECT_ID_PREFIX,
   type EnvironmentId,
   type ForkBoardAcceptanceItem,
+  type ForkBoardAttachment,
   type ForkBoardStage,
   type ForkBoardTask,
+  type ForkBoardTaskKind,
   type ProjectId,
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { create } from "zustand";
 
-import type { DraftId } from "../../composerDraftStore";
+import {
+  useComposerDraftStore,
+  type ComposerImageAttachment,
+  type DraftId,
+} from "../../composerDraftStore";
+import { readComposerImageBytes } from "../../components/chat/composerAttachmentFiles";
 import { toastManager } from "../../components/ui/toast";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useClientSettings } from "../../hooks/useSettings";
+import { startAttachmentUpload } from "../../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { assetEnvironment } from "../../state/assets";
 import { useProjects } from "../../state/entities";
+import { readPreparedConnection } from "../../state/session";
 import { openNewThreadAsPicked } from "../chatTabsNewThread";
 import { forkBoardCommands, useBoardEnvironments } from "./boardStore";
 
@@ -37,10 +51,12 @@ export interface AttachedBoardTaskDraft {
   readonly code: string;
   readonly title: string;
   readonly description: string;
+  readonly taskKind: ForkBoardTaskKind | null;
   readonly rawInput: string;
   readonly confirmedScope: string;
   readonly constraints: string;
   readonly acceptance: ReadonlyArray<ForkBoardAcceptanceItem>;
+  readonly attachments: ReadonlyArray<ForkBoardAttachment>;
   readonly stage: ForkBoardStage;
   readonly existingLinksCount: number;
   readonly projectLabel: string | null;
@@ -78,10 +94,18 @@ export function getAttachedBoardTask(draftId: DraftId | null): AttachedBoardTask
 export function buildBoardTaskBriefMarkdown(
   task: Pick<
     AttachedBoardTaskDraft,
-    "code" | "title" | "description" | "rawInput" | "confirmedScope" | "constraints" | "acceptance"
+    | "code"
+    | "title"
+    | "description"
+    | "taskKind"
+    | "rawInput"
+    | "confirmedScope"
+    | "constraints"
+    | "acceptance"
   >,
 ): string {
-  const sections: Array<string> = [`### ${task.code} · ${task.title}`];
+  const kindPrefix = task.taskKind ? `[${task.taskKind}] ` : "";
+  const sections: Array<string> = [`### ${task.code} · ${kindPrefix}${task.title}`];
   const summary = task.description.trim();
   if (summary.length > 0) {
     sections.push(summary);
@@ -168,6 +192,69 @@ export async function linkAttachedBoardTaskOnSend(input: {
   }
 }
 
+async function hydrateBoardTaskImagesIntoDraft(input: {
+  readonly draftId: DraftId;
+  readonly targetEnvironmentId: EnvironmentId;
+  readonly masterEnvironmentId: EnvironmentId;
+  readonly attachments: ReadonlyArray<ForkBoardAttachment>;
+}): Promise<void> {
+  if (input.attachments.length === 0) return;
+  const connection = readPreparedConnection(input.masterEnvironmentId);
+  if (connection === null) return;
+  const loaded: Array<ComposerImageAttachment> = [];
+  for (const attachment of input.attachments) {
+    const minted = await Effect.runPromise(
+      awaitAtomResult(
+        appAtomRegistry,
+        assetEnvironment.createUrl({
+          environmentId: input.masterEnvironmentId,
+          input: {
+            resource: {
+              _tag: "attachment",
+              attachmentId: attachment.id,
+              fileName: attachment.name,
+              mimeType: attachment.mimeType,
+            },
+          },
+        }),
+      ).pipe(Effect.option),
+    );
+    if (Option.isNone(minted)) continue;
+    const absoluteUrl = resolveAssetUrl(connection.httpBaseUrl, minted.value.relativeUrl);
+    if (absoluteUrl === null) continue;
+    const response = await fetch(absoluteUrl).catch(() => null);
+    if (!response || !response.ok) continue;
+    const blob = await response.blob().catch(() => null);
+    if (!blob) continue;
+    const mimeType = attachment.mimeType || blob.type || "image/png";
+    const file = new File([blob], attachment.name, { type: mimeType });
+    await readComposerImageBytes(file);
+    loaded.push({
+      type: "image",
+      id: `board-draft-${attachment.id}`,
+      name: attachment.name,
+      mimeType,
+      sizeBytes: file.size,
+      previewUrl: URL.createObjectURL(file),
+      file,
+    });
+  }
+  if (loaded.length === 0) return;
+  const addedIds = useComposerDraftStore.getState().addImages(input.draftId, loaded);
+  const addedSet = new Set(addedIds);
+  for (const image of loaded) {
+    if (!addedSet.has(image.id)) {
+      URL.revokeObjectURL(image.previewUrl);
+      continue;
+    }
+    startAttachmentUpload({
+      environmentId: input.targetEnvironmentId,
+      image,
+      draftTarget: input.draftId,
+    });
+  }
+}
+
 export type OpenBoardTaskChatOutcome =
   | { readonly opened: true; readonly draftId: DraftId }
   | { readonly opened: false; readonly reason: "missing_project" | "failed" };
@@ -234,6 +321,7 @@ export function useOpenBoardTaskChat() {
     if (opened === null) {
       return { opened: false, reason: "failed" };
     }
+    const attachments = input.task.attachments ?? [];
     useBoardDraftLinkStore.getState().attachTask({
       draftId: opened.draftId,
       masterEnvironmentId: input.masterEnvironmentId,
@@ -241,14 +329,24 @@ export function useOpenBoardTaskChat() {
       code: input.task.code,
       title: input.task.title,
       description: input.task.description,
+      taskKind: input.task.taskKind ?? null,
       rawInput: input.task.rawInput,
       confirmedScope: input.task.confirmedScope,
       constraints: input.task.constraints,
       acceptance: input.task.acceptance,
+      attachments,
       stage: input.task.stage,
       existingLinksCount: input.task.links.length,
       projectLabel: input.task.projectLabel,
     });
+    if (attachments.length > 0) {
+      void hydrateBoardTaskImagesIntoDraft({
+        draftId: opened.draftId,
+        targetEnvironmentId: projectRef.environmentId,
+        masterEnvironmentId: input.masterEnvironmentId,
+        attachments,
+      });
+    }
     return { opened: true, draftId: opened.draftId };
   };
 

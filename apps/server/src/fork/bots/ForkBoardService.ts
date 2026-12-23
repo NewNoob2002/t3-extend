@@ -1,8 +1,14 @@
 import {
+  ChatAttachmentId,
   EnvironmentId,
+  FORK_BOARD_MAX_ATTACHMENTS,
+  FORK_BOARD_TASK_KINDS,
   FORK_PRIMARY_BOT_ID,
   ForkBoardAcceptanceItem,
+  ForkBoardAttachment,
   ForkBoardError,
+  inferForkBoardTaskKind,
+  isProviderSendTurnSupportedImageMimeType,
   ModelSelection,
   ProjectId,
   ThreadId,
@@ -19,6 +25,7 @@ import {
   type ForkBoardSnapshot,
   type ForkBoardStage,
   type ForkBoardTask,
+  type ForkBoardTaskKind,
   type ForkBoardTaskLink,
   type ForkBoardUnlinkThreadInput,
   type ForkBoardUpdateIntakeSettingsInput,
@@ -30,6 +37,7 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -38,6 +46,15 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
+  planAttachmentClaim,
+  removeAttachmentFiles,
+  resolveAttachmentPath,
+  resolveAttachmentPathById,
+  toSafeThreadAttachmentSegment,
+} from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import {
   DEFAULT_PRIMARY_BOT_DESCRIPTION,
@@ -74,10 +91,12 @@ interface TaskRow {
   readonly primary_bot_id: string;
   readonly preferred_environment_id: string | null;
   readonly priority: string;
+  readonly task_kind: string | null;
   readonly raw_input: string;
   readonly confirmed_scope: string;
   readonly constraints: string;
   readonly acceptance_json: string;
+  readonly attachments_json: string;
   readonly manual_needs_you: number;
   readonly manual_needs_you_reason: string | null;
   readonly sort_order: number;
@@ -115,18 +134,40 @@ export interface BotRowPatch {
 }
 
 const AcceptanceListJson = Schema.fromJsonString(Schema.Array(ForkBoardAcceptanceItem));
+const AttachmentsListJson = Schema.fromJsonString(Schema.Array(ForkBoardAttachment));
 const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
 const EventPayloadJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
 
 const decodeAcceptanceListJson = Schema.decodeUnknownOption(AcceptanceListJson);
 const encodeAcceptanceListJson = Schema.encodeUnknownEffect(AcceptanceListJson);
+const decodeAttachmentsListJson = Schema.decodeUnknownOption(AttachmentsListJson);
+const encodeAttachmentsListJson = Schema.encodeUnknownEffect(AttachmentsListJson);
 const decodeModelSelectionJson = Schema.decodeUnknownOption(ModelSelectionJson);
 const encodeModelSelectionJson = Schema.encodeUnknownEffect(ModelSelectionJson);
 const encodeEventPayloadJson = Schema.encodeUnknownEffect(EventPayloadJson);
 
+const VALID_TASK_KINDS = new Set<string>(FORK_BOARD_TASK_KINDS);
+
 function parseAcceptance(raw: string): ReadonlyArray<ForkBoardAcceptanceItem> {
   const decoded = decodeAcceptanceListJson(raw);
   return decoded._tag === "Some" ? decoded.value : [];
+}
+
+function parseAttachments(raw: string | null | undefined): ReadonlyArray<ForkBoardAttachment> {
+  if (!raw) return [];
+  const decoded = decodeAttachmentsListJson(raw);
+  return decoded._tag === "Some" ? decoded.value : [];
+}
+
+function normalizeTaskKind(value: string | null | undefined): ForkBoardTaskKind | null {
+  if (typeof value === "string" && VALID_TASK_KINDS.has(value)) {
+    return value as ForkBoardTaskKind;
+  }
+  return null;
+}
+
+function boardAttachmentOwnerKey(taskId: string): string {
+  return `board-${taskId}`;
 }
 
 function parseModelSelection(raw: string | null): ModelSelection | null {
@@ -203,10 +244,12 @@ function mapTaskRow(row: TaskRow, links: ReadonlyArray<ForkBoardTaskLink>): Fork
       ? EnvironmentId.make(row.preferred_environment_id)
       : null,
     priority: normalizePriority(row.priority),
+    taskKind: normalizeTaskKind(row.task_kind),
     rawInput: row.raw_input,
     confirmedScope: row.confirmed_scope,
     constraints: row.constraints,
     acceptance: parseAcceptance(row.acceptance_json),
+    attachments: parseAttachments(row.attachments_json),
     manualNeedsYou: row.manual_needs_you !== 0,
     manualNeedsYouReason: row.manual_needs_you_reason,
     sortOrder: Number(row.sort_order),
@@ -309,6 +352,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const config = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const writeLock = Semaphore.makeUnsafe(1);
 
@@ -506,9 +550,151 @@ export const layer = Layer.effect(
       return mapTaskRow(rows[0]!, linkRows.map(mapLinkRow));
     });
 
+    const releaseClaimedPaths = Effect.fn("ForkBoardService.releaseClaimedPaths")(function* (
+      claimedPaths: ReadonlyArray<string>,
+    ) {
+      if (claimedPaths.length === 0) return;
+      yield* Effect.forEach(
+        claimedPaths,
+        (filePath) => removeAttachmentFiles(fileSystem, filePath).pipe(Effect.ignore),
+        { concurrency: 1, discard: true },
+      ).pipe(Effect.uninterruptible);
+    });
+
+    const cleanupOwnedAttachments = Effect.fn("ForkBoardService.cleanupOwnedAttachments")(
+      function* (taskId: string, attachments: ReadonlyArray<ForkBoardAttachment>) {
+        if (attachments.length === 0) return;
+        const ownerSegment = toSafeThreadAttachmentSegment(boardAttachmentOwnerKey(taskId));
+        if (!ownerSegment) return;
+        yield* Effect.forEach(
+          attachments,
+          (attachment) => {
+            if (parseThreadSegmentFromAttachmentId(attachment.id) !== ownerSegment) {
+              return Effect.void;
+            }
+            const storedPath = resolveAttachmentPathById({
+              attachmentsDir: config.attachmentsDir,
+              attachmentId: attachment.id,
+            });
+            return storedPath === null
+              ? Effect.void
+              : removeAttachmentFiles(fileSystem, storedPath).pipe(Effect.ignore);
+          },
+          { concurrency: 1, discard: true },
+        );
+      },
+    );
+
+    const claimTaskAttachments = Effect.fn("ForkBoardService.claimTaskAttachments")(function* (
+      taskId: string,
+      requested: ReadonlyArray<ForkBoardAttachment>,
+      existingAttachments: ReadonlyArray<ForkBoardAttachment>,
+    ) {
+      if (requested.length > FORK_BOARD_MAX_ATTACHMENTS) {
+        return yield* new ForkBoardError({
+          reason: "invalid_input",
+          message: `Board tasks support at most ${FORK_BOARD_MAX_ATTACHMENTS} images.`,
+        });
+      }
+      if (new Set(requested.map((item) => item.id)).size !== requested.length) {
+        return yield* new ForkBoardError({
+          reason: "invalid_input",
+          message: "Duplicate attachment ids are not allowed.",
+        });
+      }
+      const existingById = new Map(existingAttachments.map((item) => [item.id, item]));
+      const ownerKey = boardAttachmentOwnerKey(taskId);
+      const claimedPaths: Array<string> = [];
+
+      const attachments = yield* Effect.forEach(
+        requested,
+        (attachment) =>
+          Effect.gen(function* () {
+            const existing = existingById.get(attachment.id);
+            if (existing !== undefined) {
+              return existing;
+            }
+            if (
+              parseThreadSegmentFromAttachmentId(attachment.id) !==
+              PENDING_ATTACHMENT_THREAD_SEGMENT
+            ) {
+              return yield* new ForkBoardError({
+                reason: "invalid_input",
+                message: `Attachment '${attachment.name}' must be a pending upload.`,
+              });
+            }
+            if (!isProviderSendTurnSupportedImageMimeType(attachment.mimeType)) {
+              return yield* new ForkBoardError({
+                reason: "invalid_input",
+                message: `Attachment '${attachment.name}' uses an unsupported image type.`,
+              });
+            }
+            const claim = planAttachmentClaim({
+              attachmentsDir: config.attachmentsDir,
+              threadId: ownerKey,
+              attachmentId: attachment.id,
+            });
+            if (!claim.ok) {
+              return yield* new ForkBoardError({
+                reason: "invalid_input",
+                message: `Attachment '${attachment.name}' cannot be saved: ${claim.reason}.`,
+              });
+            }
+            const info = yield* fileSystem.stat(claim.currentPath).pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("board attachment missing on disk", {
+                  attachmentId: attachment.id,
+                  cause,
+                }),
+              ),
+              Effect.mapError(
+                () =>
+                  new ForkBoardError({
+                    reason: "invalid_input",
+                    message: `Attachment '${attachment.name}' was not found on disk.`,
+                  }),
+              ),
+            );
+            if (Number(info.size) !== attachment.sizeBytes) {
+              return yield* new ForkBoardError({
+                reason: "invalid_input",
+                message: `Attachment '${attachment.name}' size does not match uploaded bytes.`,
+              });
+            }
+            const normalized: ForkBoardAttachment = {
+              type: "image",
+              id: ChatAttachmentId.make(claim.finalId),
+              name: attachment.name,
+              mimeType: attachment.mimeType.toLowerCase(),
+              sizeBytes: attachment.sizeBytes,
+            };
+            const expectedPath = resolveAttachmentPath({
+              attachmentsDir: config.attachmentsDir,
+              attachment: normalized,
+            });
+            if (expectedPath !== claim.finalPath) {
+              return yield* new ForkBoardError({
+                reason: "invalid_input",
+                message: `Attachment '${attachment.name}' type does not match the uploaded file.`,
+              });
+            }
+            yield* fileSystem.copyFile(claim.currentPath, claim.finalPath).pipe(
+              Effect.mapError((cause) => storageError("claim attachment", cause)),
+              Effect.andThen(Effect.sync(() => claimedPaths.push(claim.finalPath))),
+              Effect.uninterruptible,
+            );
+            return normalized;
+          }),
+        { concurrency: 1 },
+      ).pipe(Effect.onError(() => releaseClaimedPaths(claimedPaths)));
+
+      return { attachments, claimedPaths } as const;
+    });
+
     const createTaskSql = Effect.fn("ForkBoardService.createTaskSql")(function* (
       input: ForkBoardCreateTaskInput,
       actorBotId?: string,
+      claimedPathsSink?: Array<string>,
     ) {
       const now = yield* nowIso();
       const stage = normalizeActiveStage(input.stage ?? "todo");
@@ -520,6 +706,22 @@ export const layer = Layer.effect(
       const acceptanceJson = yield* encodeAcceptanceListJson(input.acceptance ?? []).pipe(
         Effect.mapError((error) => storageError("encode acceptance", error)),
       );
+      const claimed =
+        input.attachments && input.attachments.length > 0
+          ? yield* claimTaskAttachments(id, input.attachments, [])
+          : { attachments: [] as ReadonlyArray<ForkBoardAttachment>, claimedPaths: [] as string[] };
+      if (claimedPathsSink && claimed.claimedPaths.length > 0) {
+        claimedPathsSink.push(...claimed.claimedPaths);
+      }
+      const attachmentsJson = yield* encodeAttachmentsListJson(claimed.attachments).pipe(
+        Effect.mapError((error) => storageError("encode attachments", error)),
+      );
+      const taskKind =
+        input.taskKind !== undefined
+          ? input.taskKind
+          : inferForkBoardTaskKind(
+              [input.title, input.description ?? "", input.rawInput ?? ""].join("\n"),
+            );
 
       const manualNeedsYou = stage === "done" ? false : input.manualNeedsYou === true;
       const manualNeedsYouReason = manualNeedsYou ? (input.manualNeedsYouReason ?? null) : null;
@@ -528,8 +730,8 @@ export const layer = Layer.effect(
       yield* sql`
         INSERT INTO fork_board_tasks (
           id, code, title, description, stage, project_key, project_label,
-          primary_bot_id, preferred_environment_id, priority,
-          raw_input, confirmed_scope, constraints, acceptance_json,
+          primary_bot_id, preferred_environment_id, priority, task_kind,
+          raw_input, confirmed_scope, constraints, acceptance_json, attachments_json,
           manual_needs_you, manual_needs_you_reason, sort_order,
           created_at, updated_at, completed_at, archived_at,
           source_environment_id, source_thread_id
@@ -544,10 +746,12 @@ export const layer = Layer.effect(
           ${input.primaryBotId ?? FORK_PRIMARY_BOT_ID},
           ${input.preferredEnvironmentId ?? null},
           ${input.priority ?? "medium"},
+          ${taskKind},
           ${input.rawInput ?? ""},
           ${input.confirmedScope ?? ""},
           ${input.constraints ?? ""},
           ${acceptanceJson},
+          ${attachmentsJson},
           ${manualNeedsYou ? 1 : 0},
           ${manualNeedsYouReason},
           ${sortOrder},
@@ -622,7 +826,11 @@ export const layer = Layer.effect(
       createTask: Effect.fn("ForkBoardService.createTask")(function* (input, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const task = yield* inTransaction("create task", createTaskSql(input, actorBotId));
+            const claimedPaths: Array<string> = [];
+            const task = yield* inTransaction(
+              "create task",
+              createTaskSql(input, actorBotId, claimedPaths),
+            ).pipe(Effect.onError(() => releaseClaimedPaths(claimedPaths)));
             yield* publishSnapshot();
             return task;
           }),
@@ -632,10 +840,11 @@ export const layer = Layer.effect(
         function* (inputs, actorBotId) {
           return yield* writeLock.withPermits(1)(
             Effect.gen(function* () {
+              const claimedPaths: Array<string> = [];
               const tasks = yield* inTransaction(
                 "batch create tasks",
-                Effect.forEach(inputs, (item) => createTaskSql(item, actorBotId)),
-              );
+                Effect.forEach(inputs, (item) => createTaskSql(item, actorBotId, claimedPaths)),
+              ).pipe(Effect.onError(() => releaseClaimedPaths(claimedPaths)));
               yield* publishSnapshot();
               return tasks;
             }),
@@ -705,7 +914,8 @@ export const layer = Layer.effect(
       updateTask: Effect.fn("ForkBoardService.updateTask")(function* (input, actorBotId, options) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            const task = yield* inTransaction(
+            const claimedPaths: Array<string> = [];
+            const outcome = yield* inTransaction(
               "update task",
               Effect.gen(function* () {
                 const existing = yield* readTaskById(input.taskId);
@@ -727,12 +937,35 @@ export const layer = Layer.effect(
                     ? existing.preferredEnvironmentId
                     : input.preferredEnvironmentId;
                 const priority = input.priority ?? existing.priority;
+                const taskKind =
+                  input.taskKind === undefined ? (existing.taskKind ?? null) : input.taskKind;
                 const rawInput = input.rawInput ?? existing.rawInput;
                 const confirmedScope = input.confirmedScope ?? existing.confirmedScope;
                 const constraints = input.constraints ?? existing.constraints;
                 const acceptance = input.acceptance ?? existing.acceptance;
                 const acceptanceJson = yield* encodeAcceptanceListJson(acceptance).pipe(
                   Effect.mapError((error) => storageError("encode acceptance", error)),
+                );
+                const previousAttachments = existing.attachments ?? [];
+                const nextAttachments =
+                  input.attachments === undefined
+                    ? previousAttachments
+                    : yield* claimTaskAttachments(
+                        existing.id,
+                        input.attachments,
+                        previousAttachments,
+                      ).pipe(
+                        Effect.map((claimed) => {
+                          claimedPaths.push(...claimed.claimedPaths);
+                          return claimed.attachments;
+                        }),
+                      );
+                const attachmentsJson = yield* encodeAttachmentsListJson(nextAttachments).pipe(
+                  Effect.mapError((error) => storageError("encode attachments", error)),
+                );
+                const keptIds = new Set(nextAttachments.map((item) => item.id));
+                const removedAttachments = previousAttachments.filter(
+                  (item) => !keptIds.has(item.id),
                 );
                 const manualNeedsYou =
                   existing.stage === "archived"
@@ -752,10 +985,12 @@ export const layer = Layer.effect(
                       project_label = ${projectLabel},
                       preferred_environment_id = ${preferredEnvironmentId},
                       priority = ${priority},
+                      task_kind = ${taskKind},
                       raw_input = ${rawInput},
                       confirmed_scope = ${confirmedScope},
                       constraints = ${constraints},
                       acceptance_json = ${acceptanceJson},
+                      attachments_json = ${attachmentsJson},
                       manual_needs_you = ${manualNeedsYou ? 1 : 0},
                       manual_needs_you_reason = ${manualNeedsYouReason},
                       updated_at = ${now}
@@ -763,14 +998,18 @@ export const layer = Layer.effect(
                 `.pipe(Effect.mapError((error) => storageError("update task", error)));
 
                 yield* recordEvent(input.taskId, "task.updated", { title }, actorBotId);
-                return yield* readTaskById(input.taskId);
+                return {
+                  task: yield* readTaskById(input.taskId),
+                  removedAttachments,
+                } as const;
               }),
-            );
+            ).pipe(Effect.onError(() => releaseClaimedPaths(claimedPaths)));
+            yield* cleanupOwnedAttachments(outcome.task.id, outcome.removedAttachments);
             if (options?.preserveEnrichmentStatus !== true) {
               enrichmentStatuses.delete(input.taskId);
             }
             yield* publishSnapshot();
-            return task;
+            return outcome.task;
           }),
         );
       }),
@@ -884,10 +1123,10 @@ export const layer = Layer.effect(
       deleteTask: Effect.fn("ForkBoardService.deleteTask")(function* (taskId, actorBotId) {
         return yield* writeLock.withPermits(1)(
           Effect.gen(function* () {
-            yield* inTransaction(
+            const removed = yield* inTransaction(
               "delete task",
               Effect.gen(function* () {
-                yield* readTaskById(taskId);
+                const existing = yield* readTaskById(taskId);
                 yield* sql`DELETE FROM fork_board_task_threads WHERE task_id = ${taskId}`.pipe(
                   Effect.mapError((error) => storageError("delete task links", error)),
                 );
@@ -895,8 +1134,10 @@ export const layer = Layer.effect(
                   Effect.mapError((error) => storageError("delete task", error)),
                 );
                 yield* recordEvent(taskId, "task.deleted", {}, actorBotId);
+                return existing;
               }),
             );
+            yield* cleanupOwnedAttachments(removed.id, removed.attachments ?? []);
             enrichmentStatuses.delete(taskId);
             yield* publishSnapshot();
           }),

@@ -50,6 +50,7 @@ import { useUiStateStore } from "../../uiStateStore";
 import { BoardDetailDrawer } from "./BoardDetailDrawer";
 import { BoardArchiveSheet, BoardCreateTaskDialog } from "./BoardDialogs";
 import { BoardLane } from "./BoardLane";
+import { BoardProjectBadge } from "./BoardProjectBadge";
 import { ForkBoardIntakeSettingsDialog } from "./ForkBoardIntakeSettingsDialog";
 import { ForkBoardQuickCaptureBar } from "./ForkBoardQuickCaptureBar";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
@@ -85,6 +86,7 @@ export function BoardPage() {
     loading,
     environments,
     projects,
+    projectVisualsByKey,
     projection,
     intakeSettings,
     canOperate,
@@ -625,6 +627,7 @@ export function BoardPage() {
         activeProjectKey={projectKey}
         activeEnvironmentId={filterEnvironmentId}
         projects={projects}
+        projectVisualsByKey={projectVisualsByKey}
         canOperate={canOperate}
       />
 
@@ -636,6 +639,7 @@ export function BoardPage() {
               key={laneId}
               laneId={laneId}
               cards={stableLanes[laneId]}
+              projectVisualsByKey={projectVisualsByKey}
               selectedCardKey={selectedCardKey}
               canOperate={canOperate}
               onSelectCard={handleSelectCard}
@@ -693,9 +697,15 @@ export function BoardPage() {
                 className="flex min-w-[54rem] flex-col gap-2"
               >
                 <div className="flex items-center gap-2 border-b border-border/50 pb-1.5">
-                  <h3 className="text-xs font-medium text-foreground">
-                    {group.projectKey === null ? t("Unassigned") : group.label}
-                  </h3>
+                  {group.projectKey === null ? (
+                    <h3 className="text-xs font-medium text-foreground">{t("Unassigned")}</h3>
+                  ) : (
+                    <BoardProjectBadge
+                      size="sm"
+                      projectLabel={group.label}
+                      visual={projectVisualsByKey.get(group.projectKey)}
+                    />
+                  )}
                   <span className="font-mono text-2xs text-muted-foreground/75">{group.count}</span>
                 </div>
                 <div className="grid grid-cols-4 gap-4">
@@ -704,6 +714,7 @@ export function BoardPage() {
                       key={laneId}
                       laneId={laneId}
                       cards={group.lanes[laneId]}
+                      projectVisualsByKey={projectVisualsByKey}
                       selectedCardKey={selectedCardKey}
                       canOperate={canOperate}
                       compactHeader
@@ -734,6 +745,7 @@ export function BoardPage() {
         masterEnvironmentId={masterEnvironmentId}
         environments={environments}
         projects={projects}
+        projectVisualsByKey={projectVisualsByKey}
         canOperate={canOperate}
         onClose={handleCloseDrawer}
         onJumpToThread={handleJumpToThread}
@@ -757,6 +769,7 @@ export function BoardPage() {
         open={archiveSheetOpen}
         archivedCards={projection.archived}
         olderDoneCards={projection.olderDone}
+        projectVisualsByKey={projectVisualsByKey}
         masterEnvironmentId={masterEnvironmentId}
         canOperate={canOperate}
         onOpenChange={setArchiveSheetOpen}

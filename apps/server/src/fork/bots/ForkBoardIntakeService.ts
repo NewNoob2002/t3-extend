@@ -2,12 +2,14 @@
 import {
   FORK_BOT_PROJECT_ID_PREFIX,
   ForkBoardError,
+  inferForkBoardTaskKind,
   type ForkBoardExtractFromThreadInput,
   type ForkBoardExtractFromThreadResult,
   type ForkBoardKnownProjectOption,
   type ForkBoardQuickCaptureInput,
   type ForkBoardRetryEnrichmentInput,
   type ForkBoardTask,
+  type ForkBoardTaskKind,
   type OrchestrationV2ConversationMessage,
   type Project,
   type ProjectId,
@@ -52,6 +54,8 @@ interface QuickCaptureEnrichJob {
   readonly rawText: string;
   readonly initialTitle: string;
   readonly explicitProjectKey: string | null;
+  readonly explicitTaskKind: ForkBoardTaskKind | null;
+  readonly attachmentNames: ReadonlyArray<string>;
   readonly knownProjects: ReadonlyArray<ForkBoardKnownProjectOption>;
 }
 
@@ -266,7 +270,7 @@ const make = Effect.gen(function* () {
     if (beforeRun === null) return;
 
     const projectList = yield* loadMergedProjects(job.knownProjects);
-    const prompt = buildQuickCapturePrompt(job.rawText, projectList);
+    const prompt = buildQuickCapturePrompt(job.rawText, projectList, job.attachmentNames);
     const helperOutcome = yield* Effect.result(runHelperPrompt(prompt, "t3-board-capture-"));
     if (Result.isFailure(helperOutcome)) {
       yield* handleEnrichmentFailure(
@@ -306,6 +310,9 @@ const make = Effect.gen(function* () {
       title: parsed.title,
       description: parsed.description,
       priority: parsed.priority,
+      ...(job.explicitTaskKind === null && parsed.taskKind !== null
+        ? { taskKind: parsed.taskKind }
+        : {}),
       ...(job.explicitProjectKey === null && resolvedProjectKey !== null
         ? { projectKey: resolvedProjectKey, projectLabel: resolvedProjectLabel }
         : {}),
@@ -417,15 +424,16 @@ const make = Effect.gen(function* () {
     "ForkBoardIntakeService.quickCapture",
   )(function* (input) {
     const rawText = input.rawText.trim();
-    if (!rawText) {
+    const attachments = input.attachments ?? [];
+    if (!rawText && attachments.length === 0) {
       return yield* new ForkBoardError({
         reason: "invalid_input",
-        message: "Quick capture text cannot be empty.",
+        message: "Quick capture requires text or at least one image.",
       });
     }
     const knownProjects = input.knownProjects ?? [];
     const inferredProject =
-      input.projectKey === undefined || input.projectKey === null
+      (input.projectKey === undefined || input.projectKey === null) && rawText.length > 0
         ? matchKnownProjectFromText(rawText, knownProjects)
         : null;
     const projectKey =
@@ -436,10 +444,17 @@ const make = Effect.gen(function* () {
         : input.projectKey === undefined || input.projectKey === null
           ? inferredProject?.label
           : undefined;
+    const initialTaskKind =
+      input.taskKind !== undefined
+        ? input.taskKind
+        : inferForkBoardTaskKind(rawText || attachments.map((item) => item.name).join(" "));
+    const attachmentNames = attachments.map((item) => item.name);
     const created = yield* board.createTask({
-      title: deriveImmediateCaptureTitle(rawText),
+      title: deriveImmediateCaptureTitle(rawText, attachmentNames),
       description: "",
       stage: "todo",
+      taskKind: initialTaskKind,
+      ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
       ...(projectKey !== undefined ? { projectKey } : {}),
       ...(projectLabel !== undefined ? { projectLabel } : {}),
       ...(input.preferredEnvironmentId !== undefined
@@ -447,14 +462,18 @@ const make = Effect.gen(function* () {
         : {}),
       rawInput: rawText,
     });
-    yield* board.setEnrichmentStatus(created.id, { state: "pending" }).pipe(Effect.ignore);
-    yield* enrichmentWorker.enqueue({
-      taskId: created.id,
-      rawText,
-      initialTitle: created.title,
-      explicitProjectKey: input.projectKey ?? null,
-      knownProjects,
-    });
+    if (rawText.length > 0) {
+      yield* board.setEnrichmentStatus(created.id, { state: "pending" }).pipe(Effect.ignore);
+      yield* enrichmentWorker.enqueue({
+        taskId: created.id,
+        rawText,
+        initialTitle: created.title,
+        explicitProjectKey: input.projectKey ?? null,
+        explicitTaskKind: input.taskKind ?? null,
+        attachmentNames,
+        knownProjects,
+      });
+    }
     return created;
   });
 
@@ -481,6 +500,8 @@ const make = Effect.gen(function* () {
       rawText,
       initialTitle: task.title,
       explicitProjectKey: task.projectKey,
+      explicitTaskKind: null,
+      attachmentNames: (task.attachments ?? []).map((item) => item.name),
       knownProjects: input.knownProjects ?? [],
     });
     return task;

@@ -1,13 +1,18 @@
 // fork: JSON prompt/response and deduplication helpers for board quick-capture and manual thread extract/split.
-import type {
-  EnvironmentId,
-  ForkBoardAcceptanceItem,
-  ForkBoardExtractedCandidate,
-  ForkBoardExtractFromThreadMode,
-  ForkBoardKnownProjectOption,
-  ForkBoardPriority,
-  ThreadId,
+import {
+  FORK_BOARD_TASK_KINDS,
+  inferForkBoardTaskKind,
+  type EnvironmentId,
+  type ForkBoardAcceptanceItem,
+  type ForkBoardExtractedCandidate,
+  type ForkBoardExtractFromThreadMode,
+  type ForkBoardKnownProjectOption,
+  type ForkBoardPriority,
+  type ForkBoardTaskKind,
+  type ThreadId,
 } from "@t3tools/contracts";
+
+const VALID_TASK_KINDS = new Set<string>(FORK_BOARD_TASK_KINDS);
 
 function normalizeTaskTitleKey(title: string): string {
   return title
@@ -16,14 +21,24 @@ function normalizeTaskTitleKey(title: string): string {
     .slice(0, 80);
 }
 
-export function deriveImmediateCaptureTitle(rawText: string): string {
+export function deriveImmediateCaptureTitle(
+  rawText: string,
+  attachmentNames?: ReadonlyArray<string>,
+): string {
   const firstLine =
     rawText
       .split(/\r?\n/u)
       .map((line) => line.trim())
       .find((line) => line.length > 0) ?? rawText.trim();
-  if (firstLine.length <= 80) return firstLine;
-  return `${firstLine.slice(0, 79)}…`;
+  if (firstLine.length > 0) {
+    if (firstLine.length <= 80) return firstLine;
+    return `${firstLine.slice(0, 79)}…`;
+  }
+  const firstAttachment = attachmentNames?.find((name) => name.trim().length > 0)?.trim();
+  if (firstAttachment) {
+    return firstAttachment.length <= 80 ? firstAttachment : `${firstAttachment.slice(0, 79)}…`;
+  }
+  return "Image note";
 }
 
 const PLACEHOLDER_PROJECT_LABELS = new Set(["no project"]);
@@ -154,6 +169,7 @@ export function matchKnownProjectFromText(
 export function buildQuickCapturePrompt(
   rawText: string,
   knownProjects: ReadonlyArray<ForkBoardKnownProjectOption>,
+  attachmentNames?: ReadonlyArray<string>,
 ): string {
   const projectsBlock =
     knownProjects.length === 0
@@ -165,15 +181,23 @@ export function buildQuickCapturePrompt(
               `- projectKey: ${JSON.stringify(project.projectKey)}, label: ${JSON.stringify(project.label)}`,
           )
           .join("\n");
+  const attachmentsBlock =
+    attachmentNames && attachmentNames.length > 0
+      ? `\n\nAttached Images (${attachmentNames.length}):\n${attachmentNames
+          .slice(0, 12)
+          .map((name) => `- ${name}`)
+          .join("\n")}`
+      : "";
 
   return [
     "You organize a user's quick-captured task note into a structured Kanban task card.",
     "Preserve the user's language (Chinese if input is Chinese, English if English).",
     "Return ONLY valid JSON with no extra prose:",
-    '{"title":"short clear title <= 60 chars","description":"concise 1-2 sentence summary","projectKey":null,"priority":"low|medium|high","confirmedScope":"","constraints":"","acceptance":["optional checkable item"]}',
+    '{"title":"short clear title <= 60 chars","description":"concise 1-2 sentence summary","projectKey":null,"priority":"low|medium|high","taskKind":"feature|bug|improvement|chore|research","confirmedScope":"","constraints":"","acceptance":["optional checkable item"]}',
     "",
     "Rules:",
     "- Pick a projectKey ONLY from the Known Projects list below if the note clearly refers to that project; otherwise set projectKey to null.",
+    "- Classify taskKind accurately: feature (new capability), bug (defect/fix/error/broken behavior), improvement (UX/performance enhancement or refactor of existing feature), chore (build/release/deps/docs/tooling), research (investigation/spike/evaluation).",
     "- Keep title short, actionable, and natural.",
     "- Keep acceptance concise (0 to 3 items); do not invent fake technical details.",
     "",
@@ -181,7 +205,7 @@ export function buildQuickCapturePrompt(
     projectsBlock,
     "",
     "User Quick Note:",
-    rawText.slice(0, 3_000),
+    `${rawText.slice(0, 4_000)}${attachmentsBlock}`,
   ].join("\n");
 }
 
@@ -404,7 +428,7 @@ export function buildThreadExtractPrompt(input: {
     input.projectLabel ? `Project: ${input.projectLabel}` : "",
     "Preserve the user's primary language (Chinese if the chat is in Chinese, English if English).",
     "Return ONLY valid JSON with no extra prose:",
-    '{"items":[{"title":"short actionable title","description":"clear Markdown summary with key context from the chat","priority":"low|medium|high","rawInput":"brief quote or origin context","confirmedScope":"agreed scope or details discussed","constraints":"constraints, risks, or open questions","acceptance":["checkable acceptance item"]}]}',
+    '{"items":[{"title":"short actionable title","description":"clear Markdown summary with key context from the chat","priority":"low|medium|high","taskKind":"feature|bug|improvement|chore|research","rawInput":"brief quote or origin context","confirmedScope":"agreed scope or details discussed","constraints":"constraints, risks, or open questions","acceptance":["checkable acceptance item"]}]}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -483,6 +507,24 @@ function readPriority(value: unknown): ForkBoardPriority {
   return "medium";
 }
 
+function readTaskKind(value: unknown): ForkBoardTaskKind | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  if (VALID_TASK_KINDS.has(normalized)) {
+    return normalized as ForkBoardTaskKind;
+  }
+  if (normalized === "feat") return "feature";
+  if (normalized === "fix" || normalized === "defect") return "bug";
+  if (normalized === "refactor" || normalized === "perf" || normalized === "enhancement") {
+    return "improvement";
+  }
+  if (normalized === "docs" || normalized === "doc" || normalized === "maintenance") {
+    return "chore";
+  }
+  if (normalized === "spike" || normalized === "investigation") return "research";
+  return null;
+}
+
 function readAcceptanceItems(
   value: unknown,
   idPrefix: string,
@@ -513,6 +555,7 @@ export interface ParsedQuickCaptureEnrichment {
   readonly projectKey: string | null;
   readonly projectLabel: string | null;
   readonly priority: ForkBoardPriority;
+  readonly taskKind: ForkBoardTaskKind | null;
   readonly confirmedScope: string;
   readonly constraints: string;
   readonly acceptance: ReadonlyArray<ForkBoardAcceptanceItem>;
@@ -544,6 +587,7 @@ export function parseQuickCaptureJson(
     projectKey: matchedProject?.projectKey ?? null,
     projectLabel: matchedProject?.label ?? null,
     priority: readPriority(obj.priority),
+    taskKind: readTaskKind(obj.taskKind),
     confirmedScope: readTrimmedString(obj.confirmedScope, 12_000),
     constraints: readTrimmedString(obj.constraints, 12_000),
     acceptance: readAcceptanceItems(obj.acceptance, idPrefix),
@@ -570,11 +614,16 @@ export function parseExtractedCandidatesJson(
     if (dedupKey && seenKeys.has(dedupKey)) continue;
     if (dedupKey) seenKeys.add(dedupKey);
 
+    const description = readTrimmedString(record.description, 2_000);
+    const rawInput = readTrimmedString(record.rawInput, 12_000);
     results.push({
       title,
-      description: readTrimmedString(record.description, 2_000),
+      description,
       priority: readPriority(record.priority),
-      rawInput: readTrimmedString(record.rawInput, 12_000),
+      taskKind:
+        readTaskKind(record.taskKind) ??
+        inferForkBoardTaskKind([title, description, rawInput].join("\n")),
+      rawInput,
       confirmedScope: readTrimmedString(record.confirmedScope, 12_000),
       constraints: readTrimmedString(record.constraints, 12_000),
       acceptance: readAcceptanceItems(record.acceptance, `${idPrefix}-${index + 1}`),

@@ -8,6 +8,7 @@ import {
   ForkBoardPriority,
   ForkBoardStage,
   ForkBoardTask,
+  ForkBoardTaskKind,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ThreadId,
@@ -88,6 +89,12 @@ export const ForkBoardToolkit = Toolkit.make(
         Schema.NullOr(EnvironmentId).annotate({ description: "Preferred execution host ID." }),
       ),
       priority: Schema.optional(ForkBoardPriority),
+      taskKind: Schema.optional(
+        Schema.NullOr(ForkBoardTaskKind).annotate({
+          description:
+            "Task category: feature, bug, improvement, chore, or research. Auto-inferred when omitted.",
+        }),
+      ),
       rawInput: Schema.optional(
         Schema.String.check(Schema.isMaxLength(12_000)).annotate({
           description: "The user's original intent / words.",
@@ -150,6 +157,11 @@ export const ForkBoardToolkit = Toolkit.make(
       projectLabel: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
       preferredEnvironmentId: Schema.optional(Schema.NullOr(EnvironmentId)),
       priority: Schema.optional(ForkBoardPriority),
+      taskKind: Schema.optional(
+        Schema.NullOr(ForkBoardTaskKind).annotate({
+          description: "Task category: feature, bug, improvement, chore, or research.",
+        }),
+      ),
       rawInput: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
       confirmedScope: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),
       constraints: Schema.optional(Schema.String.check(Schema.isMaxLength(12_000))),

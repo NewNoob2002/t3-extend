@@ -1,11 +1,18 @@
 // fork: compact draft-composer banner displaying the attached board task card (expandable preview + one-click detach).
-import { ChevronDownIcon, ChevronUpIcon, LayoutDashboardIcon, XIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  ImageIcon,
+  LayoutDashboardIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
 import { Button } from "../../components/ui/button";
 import { useT } from "../../hooks/useT";
 import type { DraftId } from "../../composerDraftStore";
+import { BoardTaskKindBadge } from "./BoardTaskKindBadge";
 import { buildBoardTaskBriefMarkdown, useBoardDraftLinkStore } from "./boardDraftLinkStore";
 
 interface ForkBoardDraftCardBannerProps {
@@ -33,7 +40,14 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <LayoutDashboardIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0 font-mono text-2xs text-muted-foreground">{attached.code}</span>
+          {attached.taskKind !== null ? <BoardTaskKindBadge kind={attached.taskKind} /> : null}
           <span className="truncate font-medium text-foreground">{attached.title}</span>
+          {attached.attachments.length > 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-2xs text-muted-foreground">
+              <ImageIcon className="size-3" aria-hidden />
+              {attached.attachments.length}
+            </span>
+          ) : null}
           <span className="hidden shrink-0 text-2xs text-muted-foreground/80 sm:inline">
             · {t("Links to this task when sent")}
           </span>
@@ -71,7 +85,7 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
 
       {expanded ? (
         <div className="mt-2 max-h-56 overflow-y-auto border-t border-border/60 pt-2 text-xs text-muted-foreground">
-          <ChatMarkdown text={briefMarkdown} cwd={undefined} />
+          <ChatMarkdown text={briefMarkdown} cwd={undefined} lineBreaks />
         </div>
       ) : null}
     </div>

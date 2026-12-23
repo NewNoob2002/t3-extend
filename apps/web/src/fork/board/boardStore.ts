@@ -51,6 +51,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useUiStateStore } from "../../uiStateStore";
+import type { BoardProjectVisual } from "./BoardProjectBadge";
 
 const forkBoardSnapshotAtom = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "environment-data:fork-board:subscribe",
@@ -456,6 +457,7 @@ export interface ProjectedBoardContext {
   readonly intakeSettings: ForkBoardIntakeSettings;
   readonly environments: ReadonlyArray<BoardEnvironmentInfo>;
   readonly projects: ReadonlyArray<BoardProjectInfo>;
+  readonly projectVisualsByKey: ReadonlyMap<string, BoardProjectVisual>;
   readonly projection: BoardProjectionResult;
   readonly canOperate: boolean;
 }
@@ -491,7 +493,12 @@ export function useProjectedBoard(): ProjectedBoardContext {
 
   const projectsByKey = new Map<
     string,
-    { label: string; memberKeys: Set<string>; projectIds: Set<string> }
+    {
+      label: string;
+      memberKeys: Set<string>;
+      projectIds: Set<string>;
+      samples: Array<(typeof rawProjects)[number]>;
+    }
   >();
   for (const project of rawProjects) {
     if (excludedBotProjects.has(boardProjectMemberKey(project.environmentId, project.id))) {
@@ -502,20 +509,35 @@ export function useProjectedBoard(): ProjectedBoardContext {
     if (existing) {
       existing.memberKeys.add(boardProjectMemberKey(project.environmentId, project.id));
       existing.projectIds.add(project.id);
+      existing.samples.push(project);
     } else {
       projectsByKey.set(key, {
         label: project.title,
         memberKeys: new Set([boardProjectMemberKey(project.environmentId, project.id)]),
         projectIds: new Set([project.id]),
+        samples: [project],
       });
     }
   }
-  const projects: Array<BoardProjectInfo> = [...projectsByKey.entries()].map(([key, value]) => ({
-    projectKey: key,
-    label: value.label,
-    memberKeys: value.memberKeys,
-    projectIds: value.projectIds,
-  }));
+  const projects: Array<BoardProjectInfo> = [];
+  const projectVisualsByKey = new Map<string, BoardProjectVisual>();
+  for (const [key, value] of projectsByKey.entries()) {
+    projects.push({
+      projectKey: key,
+      label: value.label,
+      memberKeys: value.memberKeys,
+      projectIds: value.projectIds,
+    });
+    const sortedSamples = value.samples.toSorted((left, right) => {
+      const leftPreferred = left.environmentId === masterEnvironmentId ? 1 : 0;
+      const rightPreferred = right.environmentId === masterEnvironmentId ? 1 : 0;
+      return rightPreferred - leftPreferred;
+    });
+    const [primary, ...fallbacks] = sortedSamples;
+    if (primary) {
+      projectVisualsByKey.set(key, { primary, fallbacks });
+    }
+  }
 
   const parsedNowMs = Date.parse(`${nowMinute}:00Z`);
   const projection = projectBoard({
@@ -544,6 +566,7 @@ export function useProjectedBoard(): ProjectedBoardContext {
     intakeSettings,
     environments,
     projects,
+    projectVisualsByKey,
     projection,
     canOperate,
   };

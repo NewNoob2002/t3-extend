@@ -897,3 +897,85 @@ it("passes enrichmentStatuses onto active task cards while leaving archived and 
   expect(projected.archived[0]?.enrichmentStatus).toBeNull();
   expect(projected.lanes.doing[0]?.enrichmentStatus).toBeNull();
 });
+
+it("projects taskKind and attachmentCount and matches Chinese/English kind keywords in search", () => {
+  const bugTask = makeTask({
+    id: "task-bug",
+    code: "TE-40",
+    title: "登录白屏问题",
+    stage: "todo",
+    taskKind: "bug",
+    attachments: [
+      {
+        type: "image",
+        id: "board-task-1-00000000-0000-4000-8000-000000000001" as never,
+        name: "crash.png",
+        mimeType: "image/png",
+        sizeBytes: 128,
+      },
+      {
+        type: "image",
+        id: "board-task-1-00000000-0000-4000-8000-000000000002" as never,
+        name: "logs.png",
+        mimeType: "image/png",
+        sizeBytes: 256,
+      },
+    ],
+  });
+  const featureTask = makeTask({
+    id: "task-feat",
+    code: "TE-41",
+    title: "看板支持导出",
+    stage: "todo",
+    taskKind: "feature",
+  });
+
+  const all = projectBoard({
+    tasks: [bugTask, featureTask],
+    threads: [],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: false,
+      doneWindow: "24h",
+    },
+  });
+  const bugCard = all.lanes.todo.find((card) => card.key === bugTask.id);
+  const featCard = all.lanes.todo.find((card) => card.key === featureTask.id);
+  expect(bugCard?.taskKind).toBe("bug");
+  expect(bugCard?.attachmentCount).toBe(2);
+  expect(featCard?.taskKind).toBe("feature");
+  expect(featCard?.attachmentCount).toBe(0);
+
+  const byZhBug = projectBoard({
+    tasks: [bugTask, featureTask],
+    threads: [],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: false,
+      doneWindow: "24h",
+      query: "缺陷",
+    },
+  });
+  expect(byZhBug.lanes.todo.map((card) => card.key)).toEqual([bugTask.id]);
+
+  const byEnFeature = projectBoard({
+    tasks: [bugTask, featureTask],
+    threads: [],
+    environments,
+    projects,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: false,
+      doneWindow: "24h",
+      query: "feature",
+    },
+  });
+  expect(byEnFeature.lanes.todo.map((card) => card.key)).toEqual([featureTask.id]);
+});
