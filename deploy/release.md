@@ -55,7 +55,7 @@ Push the one tag by name, never `git push --tags`. The tag must point at the com
 
 ## 5. What the workflow does
 
-The `plan` job reads the tag, applies the rules in section 1 and checks the changelog, before any long build. Then it builds in parallel: the JS bundle and the three `t3x` archives, the signed macOS DMG and update zip, the Windows installer, the Android APK, and the signed iOS IPA (on `xcode-27`). The `release` job downloads the GitHub Release assets, checks that `latest-mac.yml` and `latest.yml` name files that exist with the digest and size they claim, writes the release body, creates the release as a draft with every asset attached, and only then publishes it as the latest release. A half-built release is never visible. Once a published tag is live, `ios-testflight` uploads the signed IPA to TestFlight, so a failed desktop or Android build never burns an App Store Connect build number. Only one release run goes at a time; the next waits.
+The `plan` job reads the tag, applies the rules in section 1 and checks the changelog, before any long build. Then it builds in parallel: the JS bundle and the three `t3x` archives, the signed macOS DMG and update zip, the Windows installer, the Android APK, and the signed iOS IPA (on `xcode-27`). The `release` job downloads the GitHub Release assets, checks that `latest-mac.yml` and `latest.yml` name files that exist with the digest and size they claim, writes the release body, creates the release as a draft with every asset attached, and only then publishes it as the latest release. A half-built release is never visible. Once a published tag is live, `ios-testflight` uploads the signed IPA to TestFlight (and, when App Store Connect API key secrets are configured, waits for processing, fills the TestFlight release notes, and submits the build to external beta groups for Beta App Review), so a failed desktop or Android build never burns an App Store Connect build number. Only one release run goes at a time; the next waits.
 
 Watch it:
 
@@ -75,7 +75,7 @@ gh run watch <run-id> -R SimpleEve/t3-extend --exit-status
 3. Check that it is marked **Latest**: the desktop updater reads GitHub's latest release.
 4. On a machine with the previous version installed (that version must already carry the updater), open the app and choose **Check for Updates…**. It must offer the new version, with the notes in the app language. Install it and check that the app starts on the new version. The first release that can update itself is 0.1.11-1.7, so the first real check is 0.1.11-1.7 to the next release.
 5. Smoke-test one fresh install from the DMG or the installer.
-6. Confirm the `Upload iOS to TestFlight` job succeeded and `3.<A>.<B> (<A×1000+B>)` appears in App Store Connect → TestFlight. If only the TestFlight upload hit a transient Apple error, `gh run rerun <run-id> -R SimpleEve/t3-extend --failed` retries just that job without touching the published GitHub Release.
+6. Confirm the `Upload iOS to TestFlight` job succeeded and `3.<A>.<B> (<A×1000+B>)` appears in App Store Connect → TestFlight. When App Store Connect API key secrets are set, the same job also submits the build to external TestFlight testing; otherwise submit it to the external group manually in App Store Connect. If only the TestFlight upload hit a transient Apple error, `gh run rerun <run-id> -R SimpleEve/t3-extend --failed` retries just that job without touching the published GitHub Release.
 
 How the desktop update works, so you know what to look at when it does not:
 

@@ -55,7 +55,7 @@ git push origin v<版本>
 
 ## 5. workflow 做什么
 
-`plan` 任务读 tag，按第 1 节检查规则，并在任何长构建之前检查更新说明。然后并行构建：JS bundle 和三个 `t3x` 归档、签名的 macOS DMG 和更新 zip、Windows 安装包、Android APK，以及签名的 iOS IPA（在 `xcode-27` 上）。`release` 任务下载全部 GitHub Release 产物，检查 `latest-mac.yml` 和 `latest.yml` 点名的文件存在，摘要和大小对得上，写出 release 正文，先建成带齐所有产物的草稿，最后才发布成 latest release。没构建完的版本不会被看到。正式版发布成功后，`ios-testflight` 任务再把签好名的 IPA 上传到 TestFlight，这样桌面端或 Android 构建失败时绝不会浪费 App Store Connect 的 build 号。同一时刻只跑一个发布，后面的排队。
+`plan` 任务读 tag，按第 1 节检查规则，并在任何长构建之前检查更新说明。然后并行构建：JS bundle 和三个 `t3x` 归档、签名的 macOS DMG 和更新 zip、Windows 安装包、Android APK，以及签名的 iOS IPA（在 `xcode-27` 上）。`release` 任务下载全部 GitHub Release 产物，检查 `latest-mac.yml` 和 `latest.yml` 点名的文件存在，摘要和大小对得上，写出 release 正文，先建成带齐所有产物的草稿，最后才发布成 latest release。没构建完的版本不会被看到。正式版发布成功后，`ios-testflight` 任务再把签好名的 IPA 上传到 TestFlight（若已配置 App Store Connect API Key Secrets，还会自动等待处理完成、填入测试说明并提交到外测组进行 Beta 审核），这样桌面端或 Android 构建失败时绝不会浪费 App Store Connect 的 build 号。同一时刻只跑一个发布，后面的排队。
 
 看进度：
 
@@ -75,7 +75,7 @@ gh run watch <run-id> -R SimpleEve/t3-extend --exit-status
 3. 确认它被标成 **Latest**：桌面版的更新器读的是 GitHub 的 latest release。
 4. 在装着上一个版本的机器上（那个版本必须已经带更新器）打开应用，选 **Check for Updates…**。它要提示新版本，更新说明跟随应用语言。装上之后确认应用以新版本启动。第一个能自更新的版本是 0.1.11-1.7，所以第一次真实检查是 0.1.11-1.7 更新到下一个版本。
 5. 用 DMG 或安装包全新安装一次，冒烟看一眼。
-6. 确认 `Upload iOS to TestFlight` 任务成功，且 `3.<A>.<B> (<A×1000+B>)` 出现在 App Store Connect → TestFlight。如果只是上传 TestFlight 遇到 Apple 瞬时波动，执行 `gh run rerun <run-id> -R SimpleEve/t3-extend --failed` 只会重跑上传任务，不会碰已发布的 GitHub Release。
+6. 确认 `Upload iOS to TestFlight` 任务成功，且 `3.<A>.<B> (<A×1000+B>)` 出现在 App Store Connect → TestFlight。若已配置 App Store Connect API Key Secrets，该任务还会自动提交外测组 Beta 审核；未配置时需在 App Store Connect 里手动把构建提交给外测组。如果只是上传 TestFlight 遇到 Apple 瞬时波动，执行 `gh run rerun <run-id> -R SimpleEve/t3-extend --failed` 只会重跑上传任务，不会碰已发布的 GitHub Release。
 
 桌面版更新是怎么工作的，更新不起作用时看这里：
 
