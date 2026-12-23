@@ -288,6 +288,10 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    // fork: rises with every release, matching android.versionCode, so TestFlight orders builds strictly.
+    ...(repoEnv.T3EXTEND_IOS_BUILD_NUMBER?.trim()
+      ? { buildNumber: repoEnv.T3EXTEND_IOS_BUILD_NUMBER.trim() }
+      : {}),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: iosTeamId, // fork
     // fork: no associatedDomains; those hosts are official T3 Code's and never list fork ids.

@@ -22,6 +22,10 @@ export interface ForkRelease {
   readonly fork: string;
   /** Android versionCode: fork major * 1000 + minor, so it only rises. Empty for a test build. */
   readonly androidVersionCode: string;
+  /** iOS CFBundleShortVersionString (`3.<fork>`), above the initial 3.0.0 TestFlight upload. Empty for a test build. */
+  readonly iosVersion: string;
+  /** iOS CFBundleVersion: fork major * 1000 + minor, matching Android versionCode. Empty for a test build. */
+  readonly iosBuildNumber: string;
 }
 
 const CORE = String.raw`(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)`;
@@ -65,6 +69,8 @@ export function resolveForkRelease(input: {
     publish: false,
     fork: "",
     androidVersionCode: "",
+    iosVersion: "",
+    iosBuildNumber: "",
   });
   if (input.eventName === "workflow_dispatch") {
     const version = input.dispatchVersion.trim() || `0.0.0-ci.${input.runNumber}`;
@@ -96,12 +102,15 @@ export function resolveForkRelease(input: {
   }
   const forkMajor = Number(match[4]);
   const forkMinor = Number(match[5]);
+  const buildCode = String(forkMajor * 1000 + forkMinor);
   return {
     version,
     tag,
     publish: true,
     fork: `${forkMajor}.${forkMinor}`,
-    androidVersionCode: String(forkMajor * 1000 + forkMinor),
+    androidVersionCode: buildCode,
+    iosVersion: `3.${forkMajor}.${forkMinor}`,
+    iosBuildNumber: buildCode,
   };
 }
 
@@ -127,6 +136,8 @@ if (import.meta.main) {
     `publish=${String(release.publish)}`,
     `fork=${release.fork}`,
     `android_version_code=${release.androidVersionCode}`,
+    `ios_version=${release.iosVersion}`,
+    `ios_build_number=${release.iosBuildNumber}`,
     "",
   ].join("\n");
   process.stdout.write(lines);

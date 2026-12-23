@@ -10,6 +10,7 @@ T3 Extend 的每个版本都照这一份流程发。版本由 `.github/workflows
 - 新 tag 必须按 semver 比所有已发布的 tag 都大，两段都按数字比（`-1.10` 大于 `-1.9`）。`t3x update` 取 Releases 列表里**第一个**非草稿、渠道相同的 release，而列表按创建时间排序、不按版本，所以后发布的低版本会被当成最新。workflow 的 plan 任务会拒绝违反这条的 tag。上游那一段也要越过已发布的纯 `X.Y.Z`（`0.1.10-9.0` 小于 `0.1.10`）。
 - `-nightly.`、`-preview.` 后缀是别的渠道，不要用。
 - Android 的版本从 tag 算出来：`versionName` 是 `2.3.0-<A.B>`，`versionCode` 是 `A × 1000 + B`，只增不减，新 APK 能覆盖安装旧的。
+- iOS 的 TestFlight 版本同样从 tag 算出来：`CFBundleShortVersionString` 为 `3.<A>.<B>`（满足 App Store Connect 纯数字要求且高于初版 `3.0.0`），`CFBundleVersion` 为 `A × 1000 + B`（与 Android 对齐）。测试构建会导出签名 `.ipa` 验证编译和签名，但不会上传到 TestFlight。
 - 测试构建用 `v0.0.0-ci.N`（或任何 `vX.Y.Z-ci.N`）。它们永远是草稿加 prerelease，没有任何客户端看得到。
 - 已发布的 tag 不移动、不删除、不复用。发布出去的版本有问题，就发下一个版本号。
 
@@ -54,7 +55,7 @@ git push origin v<版本>
 
 ## 5. workflow 做什么
 
-`plan` 任务读 tag，按第 1 节检查规则，并在任何长构建之前检查更新说明。然后并行构建：JS bundle 和三个 `t3x` 归档、签名的 macOS DMG 和更新 zip、Windows 安装包、Android APK。`release` 任务下载全部产物，检查 `latest-mac.yml` 和 `latest.yml` 点名的文件存在，摘要和大小对得上，写出 release 正文，先建成带齐所有产物的草稿，最后才发布成 latest release。没构建完的版本不会被看到。同一时刻只跑一个发布，后面的排队。
+`plan` 任务读 tag，按第 1 节检查规则，并在任何长构建之前检查更新说明。然后并行构建：JS bundle 和三个 `t3x` 归档、签名的 macOS DMG 和更新 zip、Windows 安装包、Android APK，以及签名的 iOS IPA（在 `xcode-27` 上）。`release` 任务下载全部 GitHub Release 产物，检查 `latest-mac.yml` 和 `latest.yml` 点名的文件存在，摘要和大小对得上，写出 release 正文，先建成带齐所有产物的草稿，最后才发布成 latest release。没构建完的版本不会被看到。正式版发布成功后，`ios-testflight` 任务再把签好名的 IPA 上传到 TestFlight，这样桌面端或 Android 构建失败时绝不会浪费 App Store Connect 的 build 号。同一时刻只跑一个发布，后面的排队。
 
 看进度：
 
@@ -74,6 +75,7 @@ gh run watch <run-id> -R SimpleEve/t3-extend --exit-status
 3. 确认它被标成 **Latest**：桌面版的更新器读的是 GitHub 的 latest release。
 4. 在装着上一个版本的机器上（那个版本必须已经带更新器）打开应用，选 **Check for Updates…**。它要提示新版本，更新说明跟随应用语言。装上之后确认应用以新版本启动。第一个能自更新的版本是 0.1.11-1.7，所以第一次真实检查是 0.1.11-1.7 更新到下一个版本。
 5. 用 DMG 或安装包全新安装一次，冒烟看一眼。
+6. 确认 `Upload iOS to TestFlight` 任务成功，且 `3.<A>.<B> (<A×1000+B>)` 出现在 App Store Connect → TestFlight。如果只是上传 TestFlight 遇到 Apple 瞬时波动，执行 `gh run rerun <run-id> -R SimpleEve/t3-extend --failed` 只会重跑上传任务，不会碰已发布的 GitHub Release。
 
 桌面版更新是怎么工作的，更新不起作用时看这里：
 

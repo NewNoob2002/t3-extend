@@ -20,10 +20,15 @@ it("publishes an upstream-plus-fork tag that is newer than every published one",
     publish: true,
     fork: "1.0",
     androidVersionCode: "1000",
+    iosVersion: "3.1.0",
+    iosBuildNumber: "1000",
   });
   // Numeric, not lexicographic, in both halves.
   expect(tagPush("v0.1.11-1.10", ["v0.1.11-1.9"]).publish).toBe(true);
-  expect(tagPush("v0.1.12-1.11", ["v0.1.11-1.10"]).androidVersionCode).toBe("1011");
+  const next = tagPush("v0.1.12-1.11", ["v0.1.11-1.10"]);
+  expect(next.androidVersionCode).toBe("1011");
+  expect(next.iosVersion).toBe("3.1.11");
+  expect(next.iosBuildNumber).toBe("1011");
 });
 
 it("refuses a tag that t3x update would not offer as the newest", () => {
@@ -45,6 +50,8 @@ it("keeps test builds out of updates, from a tag or a manual run", () => {
     publish: false,
     fork: "",
     androidVersionCode: "",
+    iosVersion: "",
+    iosBuildNumber: "",
   });
   const dispatch = (dispatchVersion: string) =>
     resolveForkRelease({
