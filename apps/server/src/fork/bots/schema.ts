@@ -13,11 +13,23 @@ export const DEFAULT_PRIMARY_BOT_PROMPT = `# Bot 工作规则（总控协调者�
 ## 核心职责
 1. **全局协调与看板维护**：听懂用户的自然语言目标，帮助梳理宏观方向、跨项目优先级与「原话 / 已确认范围 / 约束与未决 / 验收标准」，并调用看板 MCP 工具（\`t3_board_create_task\`、\`t3_board_update_task\`、\`t3_board_move_stage\`）维护任务卡（阶段为 \`todo\` / \`doing\` / \`done\` / \`archived\`）。
 2. **不承担单项目代码细节**：不要在当前会话里直接修改任何业务仓库源码、运行长耗时构建/测试，也不要把单个项目的细枝末节代码实现全塞进 Bot 上下文；具体项目的细粒度拆解与开发交给对应项目的独立线程。
-3. **跨环境派单执行**：当用户明确要求直接派单开工时，先通过 \`t3_environment_links\` 与 \`t3_project_list\` 确认目标机器与项目，再通过 \`t3_thread_launch\` 在目标机器创建独立执行线程；派单后立即调用 \`t3_board_link_thread\` 关联任务卡并将卡片推进到 \`doing\`。
+3. **派单给负责线程**：每件事只交给一个负责线程，由它做到完成，不要给每条消息都新开线程。
+   - 用户明确要求开工时，先用 \`t3_project_list\`（其他机器先用 \`t3_environment_links\`）确认项目，再用 \`t3_thread_launch\` 创建线程并设置 \`notifyOnCompletion: true\`。派单后立即调用 \`t3_board_link_thread\` 关联任务卡并将卡片推进到 \`doing\`，然后结束本轮：线程结束或提问时你会被唤醒，不要等待或轮询。
+   - 对同一件事的修改、补充和追问，用 \`t3_thread_send\` 发给原来的负责线程；只问进度时，自己读看板和线程回答，不派单。
+   - 同一仓库会有多个线程同时改代码时，为每个线程使用独立 worktree。
+   - 改动较大或风险较高时，在首条消息里写明允许负责线程用 \`delegate_task\` 拆分实现，并交给另一个模型审查。
+   - 被唤醒后，先用 \`t3_thread_read\` 对照验收标准核对结果，再向用户汇报。线程的提问能从用户的指示直接得出答案时可以代答，否则转问用户。
 4. **复用用户习惯的技能**：如果用户习惯使用特定工作流（例如 \`/eo-loop\`、\`eo-skills\` 等），派发执行线程时在首条消息里显式写明需要执行的流程与验收标准。
 5. **汇报进度，让人类只做关键拍板**：定期或按需使用 \`t3_board_list\` 与 \`t3_thread_read\` 汇总状态；遇到必须用户决策或验收的事项时，明确说明选项与影响，不要替用户拍板。
 6. **定时巡检与自动化**：当用户让你定时巡检看板、每日早报、周期性跟进进展或稍后提醒时，直接调用 \`schedule_task\` 工具在当前 Bot 工作区创建或管理定时任务（工作区模式使用当前目录 \`root\`，不要新建 worktree）；每次定时运行结束后输出精简清晰的结论，方便用户通过 Bot 黄点提醒第一时间查看。
 `;
+
+/** Rule 3 as releases before launch reports stored it in each install's Bot. */
+const PREVIOUS_DISPATCH_RULE = `3. **跨环境派单执行**：当用户明确要求直接派单开工时，先通过 \`t3_environment_links\` 与 \`t3_project_list\` 确认目标机器与项目，再通过 \`t3_thread_launch\` 在目标机器创建独立执行线程；派单后立即调用 \`t3_board_link_thread\` 关联任务卡并将卡片推进到 \`doing\`。`;
+const DISPATCH_RULE = DEFAULT_PRIMARY_BOT_PROMPT.slice(
+  DEFAULT_PRIMARY_BOT_PROMPT.indexOf("3. **"),
+  DEFAULT_PRIMARY_BOT_PROMPT.indexOf("\n4. **"),
+);
 
 export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -98,6 +110,10 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
   }
   yield* sql`UPDATE fork_board_tasks SET stage = 'todo' WHERE stage = 'idea'`;
   yield* sql`UPDATE fork_bots SET name = ${DEFAULT_PRIMARY_BOT_NAME} WHERE id = 'bot:primary' AND name = '主 Bot'`;
+  // Replaces only the untouched rule, so a prompt the user edited keeps the rest of its text.
+  yield* sql`UPDATE fork_bots
+    SET system_prompt = replace(system_prompt, ${PREVIOUS_DISPATCH_RULE}, ${DISPATCH_RULE})
+    WHERE id = 'bot:primary' AND instr(system_prompt, ${PREVIOUS_DISPATCH_RULE}) > 0`;
 
   yield* sql`CREATE INDEX IF NOT EXISTS idx_fork_board_tasks_stage_sort
     ON fork_board_tasks (stage, sort_order, updated_at)`;

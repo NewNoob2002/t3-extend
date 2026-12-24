@@ -161,6 +161,7 @@ import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ForkPush from "./fork/push/layer.ts"; // fork: UnifiedPush notifications
 import * as ThemeBackgroundHttp from "./fork/themeBackground/route.ts"; // fork: theme background upload
 import * as ForkDeviceKeys from "./fork/deviceKeys/layer.ts"; // fork: self-hosted pairing
+import * as LaunchReports from "./fork/launchReports/LaunchReports.ts"; // fork: launch reports
 import * as ForkBots from "./fork/bots/layer.ts"; // fork: master bot and kanban board
 import * as DeviceAssertionAuth from "./fork/deviceKeys/DeviceAssertionAuth.ts"; // fork: self-hosted pairing
 import * as DeviceTunnel from "./fork/deviceKeys/DeviceTunnel.ts"; // fork: self-hosted pairing
@@ -1084,6 +1085,10 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // fork: launch reports
+  Layer.effectDiscard(
+    LaunchReports.LaunchReports.pipe(Effect.flatMap((reports) => reports.start())),
+  ),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1095,7 +1100,12 @@ const layerMakeRoutes = Layer.mergeAll(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
-  Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provide(
+    Layer.merge(
+      RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      LaunchReports.layer, // fork: launch reports
+    ),
+  ),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,

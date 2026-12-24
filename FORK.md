@@ -410,6 +410,16 @@ mobile（Android 和 iOS 的对话列表，Home 和平板侧栏共用）：
 - 用户导入的宠物放在数据目录的 `pets/`（开发版是 `pets-dev/`），内置的在 `apps/desktop/resources/pets/`；导入只读源文件夹，从不写 `~/.codex`，同 id 覆盖前会在设置页确认。
 - **设置存储位置**：桌宠设置和各显示器上的位置存在状态目录的 `pet-settings.json`，没有放进桌面设置文件。原因：位置会在拖动和走动后写入，和很少改动的桌面设置混在一个文件里会让两边互相拖慢；该文件损坏时只丢桌宠自己的设置。
 
+## 派出线程的回报（主控 Bot）
+
+`apps/server/src/fork/launchReports/LaunchReports.ts`。`t3_thread_launch` 带 `notifyOnCompletion: true` 时，派出的线程结束或提问，都会给派出方发一条消息把它唤醒；派出方之后用 `t3_thread_send` 发给同一线程的后续轮次也照样回报。上游原来的实现只在内存里等第一轮，重启就丢，也不管提问。
+
+- **为什么 Bot 派独立线程，而不是用 `delegate_task`**：委派出来的子线程不进项目侧栏、不发手机通知，空闲后客户端也收不到它的状态，关联它的看板卡片会一直停在「在做」。`delegate_task` 留给负责线程在自己的项目里拆分工作用。
+- **不丢**：每一轮在 `fork_launch_reports` 表里记一行，送达后才标记；启动时把没送达的重新跟上。**不重复**：消息用固定的 command id，重发会被当成重放。
+- **不回报**：用户自己在负责线程里发起的轮次，以及等待批准的权限请求（后者只走手机通知和看板）。派出方已归档或删除时不再唤醒，跟了 7 天仍没结束就放弃。
+- 工具处理函数里用 `Effect.serviceOption` 取这个服务，这样上游的工具测试不必都提供它；接线在 `server.ts`。
+- Bot 的派单规则在 `fork/bots/schema.ts` 的默认提示词第 3 条。改这一条时，要把旧文本留在 `PREVIOUS_DISPATCH_RULE`，已有安装靠它原位替换，用户自己改过的其他内容保留。
+
 ## 自建连接
 
 用自己的 VPS（registry + frps + Caddy）代替 T3 Connect，电脑和手机互相连接，不经过官方 relay 和 Cloudflare。设计和每个决定的理由在 `research/self-host-device-keys.md`，不变的约束在 `docs/internals/self-hosted-devices.md`。

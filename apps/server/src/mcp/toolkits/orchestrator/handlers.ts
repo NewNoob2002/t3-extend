@@ -1,7 +1,13 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadSendResult,
+} from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
+import * as LaunchReports from "../../../fork/launchReports/LaunchReports.ts"; // fork: launch reports
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -25,6 +31,22 @@ const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
   never_listed: "task_not_found_never_listed",
 } as const;
+
+/** fork: launch reports. A later message to a launched thread is reported as its first one was. */
+const reportFollowUp = Effect.fn("mcp.reportFollowUp")(function* (
+  scope: McpInvocationContext.McpInvocationScope,
+  environmentId: EnvironmentId | undefined,
+  sent: Pick<OrchestratorMcpThreadSendResult, "threadId" | "runId">,
+) {
+  const reports = yield* Effect.serviceOption(LaunchReports.LaunchReports);
+  if (Option.isNone(reports) || scope.thread === undefined) return;
+  yield* reports.value.followUp({
+    callerId: scope.thread.threadId,
+    environmentId,
+    threadId: sent.threadId,
+    runId: sent.runId,
+  });
+});
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -225,7 +247,9 @@ const handlers = {
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.sendToThread(scope, input);
+          const sent = yield* service.sendToThread(scope, input);
+          yield* reportFollowUp(scope, undefined, sent);
+          return sent;
         }),
     ),
     // There the thread's parent is here, so only this side can make a follow-up a task.
@@ -233,6 +257,7 @@ const handlers = {
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const remote = yield* RemoteDelegation.RemoteDelegation;
+        yield* reportFollowUp(scope, environmentId, sent);
         return yield* remote.followUp(scope, environmentId, input, sent);
       }),
   ),
