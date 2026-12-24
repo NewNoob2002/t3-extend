@@ -83,6 +83,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { useT } from "../../hooks/useT";
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import {
   canForwardPorts,
@@ -96,7 +97,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { resolveBadgeInitials } from "../hanBadgeInitial";
+import { BoardProjectBadge, type BoardProjectVisual } from "../board/BoardProjectBadge";
 import {
   forkRuntimeCommands,
   refreshForkRuntimeEnvironment,
@@ -108,37 +109,6 @@ export type RuntimeManagerTab = "quick" | "worktrees" | "ports" | "browsers";
 type WorktreeFilter = "all" | "safe" | "locked";
 
 const ALL_ENVIRONMENTS_VALUE = "__all__";
-
-const PROJECT_BADGE_TONES = [
-  "bg-info/15 text-info-foreground",
-  "bg-success/15 text-success",
-  "bg-warning/15 text-warning-foreground",
-  "bg-muted text-foreground",
-] as const;
-
-function projectBadgeTone(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  }
-  return PROJECT_BADGE_TONES[Math.abs(hash) % PROJECT_BADGE_TONES.length]!;
-}
-
-function ProjectInitialBadge(props: { readonly name: string }) {
-  const trimmed = props.name.trim();
-  const initial = resolveBadgeInitials(trimmed.slice(0, 1).toUpperCase() || "?");
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex size-4.5 shrink-0 items-center justify-center rounded-sm text-3xs font-semibold leading-none",
-        projectBadgeTone(trimmed),
-      )}
-    >
-      {initial.text}
-    </span>
-  );
-}
 
 function mergeLabel(
   kind: ForkRuntimeWorktreeMergeKind,
@@ -258,6 +228,7 @@ function SelectionCheckbox(props: {
 function RuntimePortRow(props: {
   readonly entry: ScopedRuntimePort;
   readonly showProjectName: boolean;
+  readonly projectVisual: BoardProjectVisual | null;
   readonly forwardLocalPort: number | null;
   readonly canForward: boolean;
   readonly busyKey: string | null;
@@ -296,10 +267,12 @@ function RuntimePortRow(props: {
             :{entry.port}
           </span>
           {props.showProjectName && entry.projectName ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <ProjectInitialBadge name={entry.projectName} />
-              <span className="truncate">{entry.projectName}</span>
-            </span>
+            <BoardProjectBadge
+              projectLabel={entry.projectName}
+              visual={props.projectVisual}
+              size="xs"
+              className="shrink-0 text-xs font-semibold"
+            />
           ) : null}
           {entry.processName ? (
             <span className="font-mono text-xs text-muted-foreground">{entry.processName}</span>
@@ -420,6 +393,23 @@ export function RuntimeManagerPage(props: {
 
   const view = useMultiEnvironmentRuntime(filterEnvId);
   const forwards = usePortForwards();
+  const allProjects = useProjects();
+
+  const projectVisualByKey = new Map<string, BoardProjectVisual>();
+  for (const proj of allProjects) {
+    const visual: BoardProjectVisual = { primary: proj, fallbacks: [] };
+    projectVisualByKey.set(`${proj.environmentId}:${proj.id}`, visual);
+    projectVisualByKey.set(`${proj.environmentId}:${proj.workspaceRoot}`, visual);
+  }
+  const visualForProject = (
+    projectKey: string,
+    environmentId: EnvironmentId,
+    repositoryPath?: string | null,
+  ): BoardProjectVisual | null =>
+    projectVisualByKey.get(projectKey) ??
+    (repositoryPath
+      ? (projectVisualByKey.get(`${environmentId}:${repositoryPath}`) ?? null)
+      : null);
 
   const removeWorktreeCmd = useAtomCommand(forkRuntimeCommands.removeWorktree, {
     reportFailure: false,
@@ -882,14 +872,13 @@ export function RuntimeManagerPage(props: {
       : (view.environments.find((e) => e.environmentId === filterEnvId)?.label ??
         t("All machines"));
 
-  const scopePrefix = activeProject !== null ? `${activeProject.name} · ` : "";
-  const headerTitle =
+  const viewTitle =
     tab === "quick"
-      ? `${scopePrefix}${t("Quick clean")}`
+      ? t("Quick clean")
       : tab === "worktrees"
-        ? `${scopePrefix}${t("Worktrees & branches")}`
+        ? t("Worktrees & branches")
         : tab === "ports"
-          ? `${scopePrefix}${t("Running ports")}`
+          ? t("Running ports")
           : t("Headless browsers");
 
   const headerSubtitle =
@@ -1089,11 +1078,19 @@ export function RuntimeManagerPage(props: {
                           : "text-foreground/85 hover:bg-accent/60 hover:text-foreground",
                       )}
                     >
-                      <ProjectInitialBadge name={proj.name} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate">{proj.name}</span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <BoardProjectBadge
+                          projectLabel={proj.name}
+                          visual={visualForProject(
+                            proj.key,
+                            proj.environmentId,
+                            proj.repositoryPath,
+                          )}
+                          size="xs"
+                          className={cn("text-xs", active && "font-semibold")}
+                        />
                         {!proj.isLocalEnvironment ? (
-                          <span className="truncate text-3xs font-normal text-muted-foreground">
+                          <span className="truncate pl-5 text-3xs font-normal text-muted-foreground">
                             {proj.environmentLabel}
                           </span>
                         ) : null}
@@ -1117,7 +1114,26 @@ export function RuntimeManagerPage(props: {
           {/* Header */}
           <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/75 px-5 py-3">
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-foreground">{headerTitle}</h1>
+              <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+                {activeProject !== null && tab !== "browsers" ? (
+                  <>
+                    <BoardProjectBadge
+                      projectLabel={activeProject.name}
+                      visual={visualForProject(
+                        activeProject.key,
+                        activeProject.environmentId,
+                        activeProject.repositoryPath,
+                      )}
+                      size="sm"
+                      className="shrink-0 text-sm font-semibold"
+                    />
+                    <span className="text-muted-foreground/50" aria-hidden>
+                      ·
+                    </span>
+                  </>
+                ) : null}
+                <span className="truncate">{viewTitle}</span>
+              </h1>
               <p className="mt-0.5 truncate text-2xs text-muted-foreground">{headerSubtitle}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -1262,10 +1278,16 @@ export function RuntimeManagerPage(props: {
                                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                                     {effectiveProjectKey === null ? (
                                       <>
-                                        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-foreground">
-                                          <ProjectInitialBadge name={wt.projectName} />
-                                          <span>{wt.projectName}</span>
-                                        </span>
+                                        <BoardProjectBadge
+                                          projectLabel={wt.projectName}
+                                          visual={visualForProject(
+                                            wt.projectKey,
+                                            wt.environmentId,
+                                            wt.repositoryPath,
+                                          )}
+                                          size="xs"
+                                          className="shrink-0 text-xs font-semibold"
+                                        />
                                         <span
                                           className="text-xs text-muted-foreground/45"
                                           aria-hidden
@@ -1340,10 +1362,16 @@ export function RuntimeManagerPage(props: {
                                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                                   {effectiveProjectKey === null ? (
                                     <>
-                                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-foreground">
-                                        <ProjectInitialBadge name={br.projectName} />
-                                        <span>{br.projectName}</span>
-                                      </span>
+                                      <BoardProjectBadge
+                                        projectLabel={br.projectName}
+                                        visual={visualForProject(
+                                          br.projectKey,
+                                          br.environmentId,
+                                          br.repositoryPath,
+                                        )}
+                                        size="xs"
+                                        className="shrink-0 text-xs font-semibold"
+                                      />
                                       <span
                                         className="text-xs text-muted-foreground/45"
                                         aria-hidden
@@ -1620,10 +1648,16 @@ export function RuntimeManagerPage(props: {
                           {effectiveProjectKey === null ? (
                             <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/40 px-5 py-2.5">
                               <div className="flex min-w-0 items-center gap-2">
-                                <ProjectInitialBadge name={group.projectName} />
-                                <span className="truncate text-sm font-semibold text-foreground">
-                                  {group.projectName}
-                                </span>
+                                <BoardProjectBadge
+                                  projectLabel={group.projectName}
+                                  visual={visualForProject(
+                                    group.key,
+                                    group.environmentId,
+                                    group.repositoryPath,
+                                  )}
+                                  size="sm"
+                                  className="text-sm font-semibold"
+                                />
                                 <span className="hidden truncate font-mono text-2xs text-muted-foreground md:inline">
                                   {shortenHomePath(group.repositoryPath)}
                                 </span>
@@ -1899,10 +1933,16 @@ export function RuntimeManagerPage(props: {
                                   />
                                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                                     {effectiveProjectKey === null ? (
-                                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-foreground">
-                                        <ProjectInitialBadge name={br.projectName} />
-                                        <span>{br.projectName}</span>
-                                      </span>
+                                      <BoardProjectBadge
+                                        projectLabel={br.projectName}
+                                        visual={visualForProject(
+                                          br.projectKey,
+                                          br.environmentId,
+                                          br.repositoryPath,
+                                        )}
+                                        size="xs"
+                                        className="shrink-0 text-xs font-semibold"
+                                      />
                                     ) : null}
                                     <span className="truncate font-mono text-xs font-medium text-foreground">
                                       {br.branch}
@@ -2028,6 +2068,7 @@ export function RuntimeManagerPage(props: {
                           key={entry.key}
                           entry={entry}
                           showProjectName={effectiveProjectKey === null}
+                          projectVisual={visualForProject(entry.projectKey, entry.environmentId)}
                           forwardLocalPort={forward?.localPort ?? null}
                           canForward={canForwardThis}
                           busyKey={busyKey}
