@@ -1,4 +1,5 @@
 import {
+  isForkBotProjectId, // fork: keep bot workspace out of composer mention pickers
   isListedThreadLineage,
   type EnvironmentId,
   type EnvironmentMachineKind,
@@ -30,7 +31,12 @@ export function matchComposerProjectItems(input: {
   const exact: ComposerProjectCandidate[] = [];
   const partial: ComposerProjectCandidate[] = [];
   for (const project of input.projects) {
-    if (project.environmentId !== input.environmentId || project.archivedAt || project.isScratch)
+    if (
+      project.environmentId !== input.environmentId ||
+      project.archivedAt ||
+      project.isScratch ||
+      isForkBotProjectId(project.id) // fork: hide bot workspace project from composer mentions
+    )
       continue;
     const title = foldSearchQuery(project.title);
     // Match the project's own folder; its parent folders are shared with every other project.
@@ -97,6 +103,7 @@ export function matchComposerThreadItems(
         input.linkedEnvironments.has(shell.environmentId)) &&
       !(shell.environmentId === input.environmentId && shell.id === input.excludeThreadId) &&
       shell.archivedAt === null &&
+      !isForkBotProjectId(shell.projectId) && // fork: hide bot workspace threads from composer mentions
       shell.handoff?.state !== "departed" &&
       shell.delegatedFrom == null &&
       (isListedThreadLineage(shell.lineage) || isOwnSideChat(shell)),

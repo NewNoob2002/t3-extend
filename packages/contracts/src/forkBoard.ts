@@ -27,6 +27,10 @@ export const FORK_BOT_PROJECT_ID_PREFIX = "project:fork-bot:" as const;
 export const FORK_BOARD_MAX_ACCEPTANCE_ITEMS = 100 as const;
 export const FORK_BOARD_MAX_ATTACHMENTS = 12 as const;
 
+export function isForkBotProjectId(projectId: string | null | undefined): boolean {
+  return typeof projectId === "string" && projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX);
+}
+
 export const FORK_BOARD_WS_METHODS = {
   botGetState: "forkBot.getState",
   botUpdateProfile: "forkBot.updateProfile",

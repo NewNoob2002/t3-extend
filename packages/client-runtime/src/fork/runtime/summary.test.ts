@@ -1,0 +1,247 @@
+import type {
+  DiscoveredLocalServer,
+  EnvironmentId,
+  ForkRuntimeSnapshot,
+  IsoDateTime,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  collectRuntimeItems,
+  collectRuntimeProjects,
+  formatCompactDuration,
+  groupWorktreesByProject,
+  selectScopedRuntimePorts,
+  shortenHomePath,
+  summarizeRuntimeOverview,
+} from "./summary.ts";
+
+const ENV_LOCAL = "env:local" as EnvironmentId;
+const ENV_VPS = "env:vps" as EnvironmentId;
+
+const makeSnapshot = (): ForkRuntimeSnapshot => ({
+  scannedAt: "2026-12-24T06:00:00.000Z" as IsoDateTime,
+  idleBrowserReclaimEnabled: true,
+  idleBrowserTimeoutMinutes: 10,
+  worktrees: [
+    {
+      id: "/wt/safe",
+      projectId: "proj-1" as ProjectId,
+      projectName: "t3-extend",
+      repositoryPath: "/repo/t3-extend",
+      worktreePath: "/wt/safe",
+      branch: "feat/done",
+      defaultBranch: "main",
+      isExternal: false,
+      mergeKind: "pr-merged",
+      prNumber: 142,
+      dirtyFileCount: 0,
+      unpushedCommitCount: 0,
+      bytes: 1_000_000,
+      lastActivityAt: "2026-12-21T06:00:00.000Z" as IsoDateTime,
+      status: "safe",
+      lockReasons: [],
+      canForceDelete: false,
+      threadId: "th-1" as ThreadId,
+      threadTitle: "Done thread",
+      listeningPorts: [],
+    },
+    {
+      id: "/wt/active",
+      projectId: "proj-1" as ProjectId,
+      projectName: "t3-extend",
+      repositoryPath: "/repo/t3-extend",
+      worktreePath: "/wt/active",
+      branch: "feat/wip",
+      defaultBranch: "main",
+      isExternal: false,
+      mergeKind: "unmerged",
+      prNumber: null,
+      dirtyFileCount: 2,
+      unpushedCommitCount: 1,
+      bytes: 2_000_000,
+      lastActivityAt: "2026-12-24T05:59:00.000Z" as IsoDateTime,
+      status: "active",
+      lockReasons: ["active-thread", "uncommitted-changes"],
+      canForceDelete: false,
+      threadId: "th-2" as ThreadId,
+      threadTitle: "WIP thread",
+      listeningPorts: [5173],
+    },
+  ],
+  orphanBranches: [
+    {
+      id: "/repo/t3-extend\0t3x/abc123",
+      projectId: "proj-1" as ProjectId,
+      projectName: "t3-extend",
+      repositoryPath: "/repo/t3-extend",
+      branch: "t3x/abc123",
+      mergeKind: "squash-merged",
+      prNumber: null,
+      lastCommitAt: "2026-12-20T00:00:00.000Z" as IsoDateTime,
+    },
+  ],
+  headlessBrowsers: [
+    {
+      pid: 4200,
+      pgid: 4200,
+      name: "chrome-headless-shell",
+      engine: "playwright",
+      status: "orphan",
+      rssBytes: 700_000_000,
+      processCount: 4,
+      uptimeSeconds: 7200,
+      threadId: null,
+      threadTitle: null,
+      command: "chrome-headless-shell --headless",
+    },
+    {
+      pid: 4300,
+      pgid: 4300,
+      name: "chromium",
+      engine: "vitest",
+      status: "active-test",
+      rssBytes: 300_000_000,
+      processCount: 2,
+      uptimeSeconds: 90,
+      threadId: "th-2" as ThreadId,
+      threadTitle: "WIP thread",
+      command: "chromium --headless",
+    },
+  ],
+});
+
+describe("fork runtime summary", () => {
+  it("collects, sorts, groups, and summarizes worktrees, branches, browsers, and orphan ports", () => {
+    const envs = [
+      { environmentId: ENV_LOCAL, label: "MacBook Pro", isLocal: true },
+      { environmentId: ENV_VPS, label: "prod-vps", isLocal: false },
+    ];
+    const items = collectRuntimeItems({
+      environments: envs,
+      snapshotsByEnvironment: new Map([[ENV_LOCAL, makeSnapshot()]]),
+      filterEnvironmentId: null,
+    });
+
+    expect(items.worktrees.map((wt) => wt.branch)).toEqual(["feat/done", "feat/wip"]);
+    expect(items.headlessBrowsers.map((b) => b.status)).toEqual(["orphan", "active-test"]);
+
+    const safeGroups = groupWorktreesByProject(items.worktrees, "safe");
+    expect(safeGroups).toHaveLength(1);
+    expect(safeGroups[0]?.items.map((w) => w.branch)).toEqual(["feat/done"]);
+
+    const servers: DiscoveredLocalServer[] = [
+      {
+        host: "127.0.0.1",
+        port: 5173,
+        url: "http://localhost:5173",
+        pid: 101,
+        processName: "vite",
+        terminal: null,
+        agent: { threadId: "th-2" as ThreadId },
+      },
+      {
+        host: "127.0.0.1",
+        port: 3001,
+        url: "http://localhost:3001",
+        pid: 202,
+        processName: "node",
+        terminal: null,
+        agent: { threadId: "th-archived" as ThreadId },
+      },
+      {
+        host: "127.0.0.1",
+        port: 14013,
+        url: "http://localhost:14013",
+        pid: 303,
+        processName: "WeChat",
+        terminal: null,
+        agent: { threadId: "th-foreign-t3-instance" as ThreadId },
+      },
+    ];
+    const ports = selectScopedRuntimePorts({
+      environments: envs,
+      serversByEnvironment: new Map([[ENV_LOCAL, servers]]),
+      projects: [
+        {
+          environmentId: ENV_LOCAL,
+          id: "proj-1",
+          title: "t3-extend",
+          workspaceRoot: "/Users/alice/projects/t3-extend",
+        },
+      ],
+      threads: [
+        {
+          environmentId: ENV_LOCAL,
+          id: "th-2",
+          projectId: "proj-1",
+          title: "WIP thread",
+          branch: "feat/wip",
+          worktreePath: "/wt/active",
+          archivedAt: null,
+        },
+        {
+          environmentId: ENV_LOCAL,
+          id: "th-archived",
+          projectId: "proj-1",
+          title: "Archived thread",
+          branch: "feat/old",
+          worktreePath: "/wt/old",
+          archivedAt: "2026-12-20T00:00:00.000Z",
+        },
+      ],
+      filterEnvironmentId: null,
+    });
+
+    // Foreign thread IDs (official T3 Code, another dev server, inherited apps) are excluded.
+    expect(ports.map((p) => [p.port, p.orphan, p.projectName])).toEqual([
+      [3001, true, "t3-extend"],
+      [5173, false, "t3-extend"],
+    ]);
+
+    const projects = collectRuntimeProjects({
+      worktrees: items.worktrees,
+      orphanBranches: items.orphanBranches,
+      ports,
+    });
+    expect(projects).toHaveLength(1);
+    expect(projects[0]?.name).toBe("t3-extend");
+    expect(projects[0]?.worktreeCount).toBe(2);
+    expect(projects[0]?.safeWorktreeCount).toBe(1);
+    expect(projects[0]?.orphanBranchCount).toBe(1);
+    expect(projects[0]?.reclaimableCount).toBe(2);
+    expect(projects[0]?.portCount).toBe(2);
+    expect(projects[0]?.totalBytes).toBe(3_000_000);
+    expect(shortenHomePath("/Users/alice/projects/t3-extend")).toBe("~/projects/t3-extend");
+
+    const overview = summarizeRuntimeOverview({
+      worktrees: items.worktrees,
+      orphanBranches: items.orphanBranches,
+      headlessBrowsers: items.headlessBrowsers,
+      ports,
+    });
+
+    expect(overview.safeWorktreeCount).toBe(1);
+    expect(overview.activeWorktreeCount).toBe(1);
+    expect(overview.reclaimableDiskBytes).toBe(1_000_000);
+    expect(overview.orphanBrowserCount).toBe(1);
+    expect(overview.orphanBrowserBytes).toBe(700_000_000);
+    expect(overview.orphanPortCount).toBe(1);
+    expect(overview.hasAnySafeCleanup).toBe(true);
+
+    // Ports alone never enable one-click safe cleanup.
+    const portsOnlyOverview = summarizeRuntimeOverview({
+      worktrees: [],
+      orphanBranches: [],
+      headlessBrowsers: [],
+      ports,
+    });
+    expect(portsOnlyOverview.orphanPortCount).toBe(1);
+    expect(portsOnlyOverview.hasAnySafeCleanup).toBe(false);
+
+    expect(formatCompactDuration(45)).toBe("<1m");
+    expect(formatCompactDuration(7200)).toBe("2h");
+  });
+});

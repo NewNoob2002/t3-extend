@@ -1,5 +1,11 @@
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  isForkBotProjectId, // fork: omit bot scheduled tasks from Siri/Shortcuts catalog
+  ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -36,6 +42,7 @@ const catalogSourceAtom = Atom.make((get): IntentCatalogSource => {
     const tasks = get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} }));
     if (!AsyncResult.isSuccess(tasks)) continue;
     for (const task of tasks.value.tasks) {
+      if (isForkBotProjectId(task.projectId)) continue; // fork: omit bot scheduled tasks from Siri/Shortcuts catalog
       scheduledTasks.push({ environmentId, id: task.id, title: task.title });
     }
   }

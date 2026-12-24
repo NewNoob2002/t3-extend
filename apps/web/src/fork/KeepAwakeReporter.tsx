@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import { useQuietThreadShells } from "../state/entities";
+import { useAllQuietThreadShells } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useFooterStatusToggle } from "./footerStatusStore";
 import { getKeepAwakeBridge } from "./keepAwakeBridge";
@@ -14,7 +14,7 @@ export function KeepAwakeReporter() {
   const bridge = getKeepAwakeBridge();
   const enabled = useFooterStatusToggle("keepAwake");
   const localEnvironmentId = usePrimaryEnvironmentId();
-  const threads = useQuietThreadShells();
+  const threads = useAllQuietThreadShells();
   const keepAwake = shouldKeepAwake({
     enabled,
     hasBridge: bridge !== undefined,

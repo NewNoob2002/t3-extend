@@ -53,6 +53,7 @@ import {
 } from "./footerResources.logic";
 import { HostResourceTrendChart } from "./HostResourceTrendChart";
 import { ResourceArcGauge } from "./ResourceArcGauge";
+import { useEnvironmentRuntimeSnapshot } from "./runtime/runtimeStore";
 import { useHeldValue } from "./useHeldValue";
 import { useWindowVisible } from "./useWindowVisible";
 
@@ -372,6 +373,9 @@ function ResourcesPanel(props: {
   const disk = host?.disk ?? null;
   const hasMultipleDisks = disk !== null && disk.disks.length > 1;
   const totalProcessCount = processes?.rows.reduce((sum, row) => sum + row.processCount, 0) ?? 0;
+  const runtimeSnapshot = useEnvironmentRuntimeSnapshot(activeEnvironmentId, true);
+  const safeWorktrees = runtimeSnapshot?.worktrees.filter((wt) => wt.status === "safe") ?? [];
+  const reclaimableWorktreeBytes = safeWorktrees.reduce((sum, wt) => sum + (wt.bytes ?? 0), 0);
 
   return (
     <div className={cn("flex w-68 max-w-[calc(100vw-2rem)] shrink-0 flex-col", POPOVER_CARD_CLASS)}>
@@ -620,6 +624,39 @@ function ResourcesPanel(props: {
           {t("Loading resource usage…")}
         </div>
       )}
+
+      {/* Reclaimable worktree summary shortcut */}
+      {safeWorktrees.length > 0 && activeEnvironmentId !== null ? (
+        <div className="border-t border-border/50 p-0.5">
+          <PopoverClose
+            onClick={() =>
+              void navigate({
+                to: "/runtime",
+                search: { tab: "quick", env: activeEnvironmentId },
+              })
+            }
+            render={
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-3xs transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+              <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden />
+              <span className="truncate font-medium text-success">
+                {t("{count} merged WT", { count: safeWorktrees.length })}
+              </span>
+              {reclaimableWorktreeBytes > 0 ? (
+                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                  · {formatBytes(reclaimableWorktreeBytes)}
+                </span>
+              ) : null}
+            </span>
+            <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+          </PopoverClose>
+        </div>
+      ) : null}
 
       {/* Bottom footer link matching FooterUsageLimits */}
       <div className="border-t border-border/50 p-0.5">

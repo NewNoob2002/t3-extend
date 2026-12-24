@@ -118,6 +118,7 @@ import {
 } from "../antigravityAccountPool.ts"; // fork:
 import { makeAntigravityAccountProber } from "../antigravityAccountRefresh.ts"; // fork:
 import { makeAntigravityExternalAgy } from "../antigravityExternalAgy.ts"; // fork:
+import { withAntigravityNetworkProxy } from "../antigravityNetworkProxy.ts"; // fork:
 import { antigravityNotice, withSetupNotice, withSetupNotices } from "../antigravityNotices.ts"; // fork:
 import { antigravityServerAccounts } from "../antigravityAccountRotation.ts"; // fork:
 import { antigravityModelQuotaGroup } from "@t3tools/shared/fork/antigravityQuotaGroups"; // fork:
@@ -170,12 +171,15 @@ const manualAntigravityMaintenance = makeManualOnlyProviderMaintenanceCapabiliti
 });
 
 // The runner extends the host env, so the key must be present as undefined to be removed.
-function antigravityPathUpdateEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function antigravityPathUpdateEnv(
+  env: NodeJS.ProcessEnv,
+  networkProxy?: string, // fork:
+): NodeJS.ProcessEnv {
   const next: NodeJS.ProcessEnv = { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: undefined };
   for (const key of [...Object.keys(env), ...Object.keys(process.env)]) {
     if (key.toUpperCase() === "AGY_CLI_DISABLE_AUTO_UPDATE") next[key] = undefined;
   }
-  return next;
+  return withAntigravityNetworkProxy(next, networkProxy); // fork:
 }
 
 function antigravityPathMaintenanceCapabilities(input: {
@@ -183,6 +187,7 @@ function antigravityPathMaintenanceCapabilities(input: {
   readonly latestVersion: string | null;
   readonly lookupLatestVersion: Effect.Effect<string | null>;
   readonly env: NodeJS.ProcessEnv;
+  readonly networkProxy?: string; // fork:
   readonly platform: NodeJS.Platform;
 }): ProviderMaintenanceCapabilities {
   return {
@@ -194,7 +199,7 @@ function antigravityPathMaintenanceCapabilities(input: {
       updateLockKey: `${DRIVER}-path:${normalizeCommandPath(input.executablePath)}`,
       updateCommand: "agy update",
       platform: input.platform,
-      env: antigravityPathUpdateEnv(input.env),
+      env: antigravityPathUpdateEnv(input.env, input.networkProxy), // fork:
       latestVersion: input.latestVersion,
       lookupLatestVersion: input.lookupLatestVersion,
     }),
@@ -244,6 +249,7 @@ const resolveAntigravityPathMaintenance = Effect.fn(
   readonly latestVersion: string | null;
   readonly lookupLatestVersion: Effect.Effect<string | null>;
   readonly env: NodeJS.ProcessEnv;
+  readonly networkProxy?: string; // fork:
   readonly platform: NodeJS.Platform;
   readonly userHome: string;
   readonly fileSystem: FileSystem.FileSystem;
@@ -320,6 +326,7 @@ const resolveAntigravityPathMaintenance = Effect.fn(
     latestVersion: input.latestVersion,
     lookupLatestVersion: input.lookupLatestVersion,
     env: input.env,
+    ...(input.networkProxy === undefined ? {} : { networkProxy: input.networkProxy }), // fork:
     platform: input.platform,
   });
 });
@@ -664,6 +671,7 @@ export const AntigravityDriver: ProviderDriver<
             latestVersion: null,
             lookupLatestVersion: installation.fetchChannelVersion,
             env: processEnvironment,
+            networkProxy: settings.networkProxy, // fork:
             platform: hostPlatform,
             userHome,
             fileSystem,
@@ -1360,6 +1368,7 @@ export const AntigravityDriver: ProviderDriver<
               latestVersion: null,
               lookupLatestVersion: installation.fetchChannelVersion,
               env: processEnvironment,
+              networkProxy: settings.networkProxy, // fork:
               platform: hostPlatform,
               userHome,
               fileSystem,

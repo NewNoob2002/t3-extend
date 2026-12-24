@@ -64,6 +64,7 @@ import {
 import { FORK_PUSH_RPCS } from "./forkPush.ts"; // fork: UnifiedPush registrations
 import { FORK_DEVICE_KEYS_RPCS } from "./forkDeviceKeys.ts"; // fork: self-hosted pairing
 import { FORK_BOARD_RPCS } from "./forkBoard.ts"; // fork: master bot and kanban board
+import { FORK_RUNTIME_RPCS } from "./forkRuntime.ts"; // fork: worktree and runtime manager
 import { FORK_THEME_BACKGROUND_RPCS } from "./forkThemeBackground.ts"; // fork: theme background upload
 import { FORK_CONTEXT_BREAKDOWN_RPCS } from "./forkContextBreakdown.ts"; // fork: context breakdown
 import { FORK_THREAD_RELATION_GRAPH_RPCS } from "./threadRelationGraph.ts"; // fork: thread graph
@@ -3146,6 +3147,7 @@ export const WsRpcGroup = RpcGroup.make(
   ...FORK_PUSH_RPCS, // fork: UnifiedPush registrations
   ...FORK_DEVICE_KEYS_RPCS, // fork: self-hosted pairing
   ...FORK_BOARD_RPCS, // fork: master bot and kanban board
+  ...FORK_RUNTIME_RPCS, // fork: worktree and runtime manager
   ...FORK_THEME_BACKGROUND_RPCS, // fork: theme background upload
   ...FORK_CONTEXT_BREAKDOWN_RPCS, // fork: context breakdown
   ...FORK_THREAD_RELATION_GRAPH_RPCS, // fork: thread graph

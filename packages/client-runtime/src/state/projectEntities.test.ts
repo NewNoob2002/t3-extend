@@ -1,4 +1,9 @@
-import { EnvironmentId, ProjectId, type ServerConfig } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  FORK_BOT_PROJECT_ID_PREFIX,
+  ProjectId,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
@@ -88,6 +93,35 @@ describe("project scratch identity", () => {
 
       registry.set(configAtom(environmentId), null);
       expect(registry.get(projects.projectsAtom).every((project) => !project.isScratch)).toBe(true);
+    } finally {
+      registry.dispose();
+    }
+  });
+
+  it("hides bot workspace projects from projectsAtom while keeping point reads working", () => {
+    const { registry, projects, snapshotAtom } = makeHarness();
+    const botProjectId = ProjectId.make(`${FORK_BOT_PROJECT_ID_PREFIX}primary`);
+    try {
+      const current = registry.get(snapshotAtom(environmentId));
+      registry.set(snapshotAtom(environmentId), {
+        ...current,
+        projects: [
+          ...current.projects,
+          {
+            ...v2Project,
+            id: botProjectId,
+            title: "Bot",
+            workspaceRoot: "/home/.t3extend/bots/primary",
+          },
+        ],
+      });
+
+      const listed = registry.get(projects.projectsAtom);
+      expect(listed.some((project) => project.id === botProjectId)).toBe(false);
+      expect(listed.some((project) => project.id === ProjectId.make("ordinary"))).toBe(true);
+      expect(
+        registry.get(projects.projectAtom({ environmentId, projectId: botProjectId }))?.id,
+      ).toBe(botProjectId);
     } finally {
       registry.dispose();
     }

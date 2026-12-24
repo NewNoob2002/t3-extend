@@ -29,6 +29,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import { FORK, officialHomeDirectory, officialHomeRefusal } from "@t3tools/shared/forkIdentity"; // fork: identity
+import { syncOutboundFetchProxy } from "./outboundHttp.ts"; // fork: sync fetch proxy after login shell probe
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForKoffi = NodeModule.createRequire(import.meta.url);
@@ -42,6 +43,15 @@ function logPathHydrationWarning(message: string, error?: unknown): void {
   );
 }
 
+// fork: shell proxy variables for headless servers (launchd/systemd) that do not source user profiles.
+const PROXY_ENV_GROUPS = [
+  ["HTTP_PROXY", "http_proxy"],
+  ["HTTPS_PROXY", "https_proxy"],
+  ["ALL_PROXY", "all_proxy"],
+  ["NO_PROXY", "no_proxy"],
+] as const;
+const PROXY_ENV_NAMES = PROXY_ENV_GROUPS.flat();
+
 // __MISE_DIFF is mise's record of the PATH entries it added. It must travel
 // with the shell's PATH, or `mise x` can rebuild PATH behind a same-named
 // wrapper (`exec mise x claude -- claude`) that then re-runs itself forever.
@@ -51,6 +61,7 @@ const LOGIN_SHELL_ENV_NAMES = [
   "FNM_MULTISHELL_PATH",
   "JAVA_HOME",
   "T3CODE_FEATURE_FLAGS",
+  ...PROXY_ENV_NAMES, // fork:
 ] as const;
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
 const SLOW_LOGIN_SHELL_TIMEOUT_MS = 20_000;
@@ -116,6 +127,15 @@ function applyLoginShellEnvironment(
   // A headless server (systemd, launchd) reads no profile, yet flags belong where users export them.
   if (env.T3CODE_FEATURE_FLAGS === undefined && shellEnvironment.T3CODE_FEATURE_FLAGS) {
     env.T3CODE_FEATURE_FLAGS = shellEnvironment.T3CODE_FEATURE_FLAGS;
+  }
+  // fork: hydrate each proxy pair together without shadowing an explicitly inherited value.
+  for (const group of PROXY_ENV_GROUPS) {
+    if (group.every((name) => !env[name]?.trim())) {
+      for (const name of group) {
+        const value = shellEnvironment[name]?.trim();
+        if (value) env[name] = value;
+      }
+    }
   }
 }
 
@@ -277,6 +297,7 @@ export const refreshPathFromLoginShell = Effect.fn("refreshPathFromLoginShell")(
   const shellEnvironment = extractEnvironmentValues(output.value, LOGIN_SHELL_ENV_NAMES);
   if (shellEnvironment.PATH) {
     applyLoginShellEnvironment(env, platform, shellEnvironment);
+    syncOutboundFetchProxy(env); // fork:
   } else {
     yield* Effect.logWarning(`Login shell ${shell} printed no PATH; PATH is unchanged.`);
   }

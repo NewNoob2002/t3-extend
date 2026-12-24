@@ -55,6 +55,7 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { claimLoopback, needsLoopbackClaim } from "./loopbackClaim.ts";
 import { fixPath } from "./os-jank.ts";
+import { syncOutboundFetchProxy } from "./outboundHttp.ts"; // fork: honor shell proxy in fetch
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -163,6 +164,7 @@ import * as ThemeBackgroundHttp from "./fork/themeBackground/route.ts"; // fork:
 import * as ForkDeviceKeys from "./fork/deviceKeys/layer.ts"; // fork: self-hosted pairing
 import * as LaunchReports from "./fork/launchReports/LaunchReports.ts"; // fork: launch reports
 import * as ForkBots from "./fork/bots/layer.ts"; // fork: master bot and kanban board
+import * as ForkRuntimeService from "./fork/runtime/ForkRuntimeService.ts"; // fork: worktree and runtime manager
 import * as DeviceAssertionAuth from "./fork/deviceKeys/DeviceAssertionAuth.ts"; // fork: self-hosted pairing
 import * as DeviceTunnel from "./fork/deviceKeys/DeviceTunnel.ts"; // fork: self-hosted pairing
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
@@ -829,6 +831,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ForkPush.layer.pipe(Layer.provide(ForkDeviceKeys.layer)),
   ForkDeviceKeys.layer, // fork: self-hosted pairing
   ForkBots.layer, // fork: master bot and kanban board
+  ForkRuntimeService.layer.pipe(Layer.provide(ProjectionStoreV2.layer)), // fork: worktree and runtime manager
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
@@ -1185,6 +1188,7 @@ const layerMakeServer = Layer.unwrap(
     // Before fixPath: its login shell probe inherits PATH.
     yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
+    syncOutboundFetchProxy(yield* HostProcess.Environment); // fork: honor shell proxy in fetch
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {

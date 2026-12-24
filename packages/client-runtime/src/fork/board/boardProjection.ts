@@ -1,5 +1,6 @@
 import {
   FORK_BOT_PROJECT_ID_PREFIX,
+  isForkBotProjectId,
   type EnvironmentId,
   type ForkBoardActiveStage,
   type ForkBoardEnrichmentStatus,
@@ -8,6 +9,7 @@ import {
   type ForkBoardTaskKind,
   type ForkBoardTaskLink,
   type ProjectId,
+  type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
 
@@ -19,6 +21,8 @@ import { movedThreadCopyKeys } from "../../state/threadShell.ts";
 import { hasUnseenCompletion } from "../../state/threadStatus.ts";
 
 export type BoardLaneId = "todo" | "doing" | "review" | "done";
+
+export const BOARD_UNGROUPED_THREAD_GROUP_ID = "__ungrouped__" as const;
 
 export type BoardDoneWindow = "6h" | "24h" | "3d" | "7d";
 
@@ -115,6 +119,7 @@ export interface BoardCard {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
   } | null;
+  readonly threadGroups: ReadonlyArray<ThreadGroup>;
   readonly completedAt: string | null;
   readonly updatedAt: string;
 }
@@ -122,6 +127,13 @@ export interface BoardCard {
 export interface BoardProjectOption {
   readonly projectKey: string;
   readonly label: string;
+  readonly count: number;
+}
+
+export interface BoardThreadGroupOption {
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: ThreadGroup["icon"];
   readonly count: number;
 }
 
@@ -139,12 +151,14 @@ export interface BoardProjectionResult {
   readonly needsYouCount: number;
   readonly totalActiveCount: number;
   readonly projectOptions: ReadonlyArray<BoardProjectOption>;
+  readonly threadGroupOptions: ReadonlyArray<BoardThreadGroupOption>;
   readonly projectGroups: ReadonlyArray<BoardProjectGroup>;
 }
 
 export interface BoardFilterOptions {
   readonly projectKey: string | null;
   readonly environmentId: EnvironmentId | null;
+  readonly threadGroupId?: string | null | undefined;
   readonly includeOrdinaryThreads: boolean;
   readonly doneWindow: BoardDoneWindow;
   readonly query?: string | undefined;
@@ -236,6 +250,7 @@ function isOrdinaryThreadEligible(
   }
   if (thread.delegatedFrom !== null) return false;
   if (thread.workflowRun !== null) return false;
+  if (isForkBotProjectId(thread.projectId)) return false;
   if (
     excludedBotProjects !== undefined &&
     excludedBotProjects.has(boardProjectMemberKey(thread.environmentId, thread.projectId))
@@ -460,6 +475,13 @@ function matchesFilters(card: BoardCard, filters: BoardFilterOptions): boolean {
       card.task?.preferredEnvironmentId === filters.environmentId;
     if (!matchesEnv) return false;
   }
+  if (filters.threadGroupId != null) {
+    if (filters.threadGroupId === BOARD_UNGROUPED_THREAD_GROUP_ID) {
+      if (card.threadGroups.length > 0) return false;
+    } else if (!card.threadGroups.some((group) => group.id === filters.threadGroupId)) {
+      return false;
+    }
+  }
   const query = filters.query?.trim().toLowerCase();
   if (query && query.length > 0) {
     const haystack = [
@@ -468,12 +490,89 @@ function matchesFilters(card: BoardCard, filters: BoardFilterOptions): boolean {
       card.description,
       card.projectLabel ?? "",
       card.taskKind !== null ? TASK_KIND_SEARCH_ALIASES[card.taskKind] : "",
+      ...card.threadGroups.map((group) => group.name),
       ...card.hostShortLabels,
       card.modelLabel ?? "",
     ]
       .join(" ")
       .toLowerCase();
     if (!haystack.includes(query)) return false;
+  }
+  return true;
+}
+
+function collectCanonicalThreadGroups(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): ReadonlyMap<string, ThreadGroup> {
+  const canonical = new Map<string, ThreadGroup>();
+  // Prefer unarchived members and ones carrying an explicit icon (older clients may omit icons).
+  for (const thread of threads) {
+    if (thread.deletedAt !== null || thread.archivedAt !== null || !thread.group) continue;
+    const existing = canonical.get(thread.group.id);
+    if (!existing || (!existing.icon && thread.group.icon)) {
+      canonical.set(thread.group.id, thread.group);
+    }
+  }
+  for (const thread of threads) {
+    if (thread.deletedAt !== null || thread.archivedAt === null || !thread.group) continue;
+    const existing = canonical.get(thread.group.id);
+    if (!existing || (!existing.icon && thread.group.icon)) {
+      canonical.set(thread.group.id, thread.group);
+    }
+  }
+  return canonical;
+}
+
+function collectTaskThreadGroups(
+  task: ForkBoardTask,
+  linkedThreads: ReadonlyArray<BoardLinkedThreadView>,
+  threadByKey: ReadonlyMap<string, EnvironmentThreadShell>,
+  canonicalGroups: ReadonlyMap<string, ThreadGroup>,
+): ReadonlyArray<ThreadGroup> {
+  const seen = new Set<string>();
+  const groups: Array<ThreadGroup> = [];
+  const append = (group: ThreadGroup | null | undefined) => {
+    if (!group || seen.has(group.id)) return;
+    seen.add(group.id);
+    groups.push(canonicalGroups.get(group.id) ?? group);
+  };
+
+  for (const linked of linkedThreads) {
+    append(linked.thread?.group);
+  }
+  if (
+    linkedThreads.length === 0 &&
+    task.sourceEnvironmentId != null &&
+    task.sourceThreadId != null
+  ) {
+    const sourceThread = threadByKey.get(
+      boardThreadKey(task.sourceEnvironmentId, task.sourceThreadId),
+    );
+    append(sourceThread?.group);
+  }
+  return groups;
+}
+
+function isThreadGroupPickerCandidate(
+  thread: EnvironmentThreadShell,
+  excludedBotProjects: ReadonlySet<string> | undefined,
+): boolean {
+  if (thread.deletedAt !== null || thread.archivedAt !== null) return false;
+  if (
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.lineage.sideChat === true ||
+    thread.lineage.workflowStep === true
+  ) {
+    return false;
+  }
+  if (thread.delegatedFrom !== null) return false;
+  if (thread.workflowRun !== null) return false;
+  if (thread.projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) return false;
+  if (
+    excludedBotProjects !== undefined &&
+    excludedBotProjects.has(boardProjectMemberKey(thread.environmentId, thread.projectId))
+  ) {
+    return false;
   }
   return true;
 }
@@ -604,6 +703,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       threadByKey.set(boardThreadKey(thread.environmentId, thread.id), thread);
     }
   }
+  const canonicalGroups = collectCanonicalThreadGroups(input.threads);
 
   const enrichmentByTaskId = new Map<string, ForkBoardEnrichmentStatus>();
   for (const status of input.enrichmentStatuses ?? []) {
@@ -670,6 +770,12 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
 
     const projectKey = matchedProject?.projectKey ?? task.projectKey ?? null;
     const projectLabel = task.projectLabel ?? matchedProject?.label ?? null;
+    const taskThreadGroups = collectTaskThreadGroups(
+      task,
+      linkedThreads,
+      threadByKey,
+      canonicalGroups,
+    );
 
     if (isArchived) {
       archivedCards.push({
@@ -697,6 +803,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         primaryThreadRef: primaryLinked
           ? { environmentId: primaryLinked.environmentId, threadId: primaryLinked.threadId }
           : null,
+        threadGroups: taskThreadGroups,
         completedAt: task.completedAt ?? task.archivedAt ?? task.updatedAt,
         updatedAt: task.updatedAt,
       });
@@ -768,6 +875,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
       primaryThreadRef: primaryLinked
         ? { environmentId: primaryLinked.environmentId, threadId: primaryLinked.threadId }
         : null,
+      threadGroups: taskThreadGroups,
       completedAt,
       updatedAt: latestUpdate,
     };
@@ -863,13 +971,14 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
         hostShortLabels: [linked.environmentShortLabel],
         hostEnvironmentIds: [thread.environmentId],
         primaryThreadRef: { environmentId: thread.environmentId, threadId: thread.id },
+        threadGroups: thread.group ? [canonicalGroups.get(thread.group.id) ?? thread.group] : [],
         completedAt: lane === "done" || runStatus === "unseen_done" ? finishedAt : null,
         updatedAt: thread.updatedAt,
       });
     }
   }
 
-  // Compute project filter options before applying project filter so the picker never hides siblings.
+  // Compute project and thread-group filter options before applying filters so pickers never hide siblings.
   const projectCounts = new Map<string, { label: string; count: number }>();
   for (const project of input.projects) {
     projectCounts.set(project.projectKey, { label: project.label, count: 0 });
@@ -889,6 +998,39 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
   const projectOptions: Array<BoardProjectOption> = [...projectCounts.entries()]
     .map(([projectKey, info]) => ({ projectKey, label: info.label, count: info.count }))
     .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
+
+  const threadGroupCounts = new Map<string, { group: ThreadGroup; count: number }>();
+  for (const thread of input.threads) {
+    if (!thread.group || thread.settledOverride === "settled") continue;
+    if (!isThreadGroupPickerCandidate(thread, input.excludedBotProjects)) continue;
+    if (!threadGroupCounts.has(thread.group.id)) {
+      threadGroupCounts.set(thread.group.id, {
+        group: canonicalGroups.get(thread.group.id) ?? thread.group,
+        count: 0,
+      });
+    }
+  }
+  for (const card of allActiveCards) {
+    for (const group of card.threadGroups) {
+      const entry = threadGroupCounts.get(group.id);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        threadGroupCounts.set(group.id, {
+          group: canonicalGroups.get(group.id) ?? group,
+          count: 1,
+        });
+      }
+    }
+  }
+  const threadGroupOptions: Array<BoardThreadGroupOption> = [...threadGroupCounts.values()]
+    .map(({ group, count }) => ({
+      id: group.id,
+      name: group.name,
+      ...(group.icon !== undefined ? { icon: group.icon } : {}),
+      count,
+    }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
 
   const filteredActive = allActiveCards.filter((card) => matchesFilters(card, input.filters));
   const filteredArchived = archivedCards
@@ -984,6 +1126,7 @@ export function projectBoard(input: ProjectBoardInput): BoardProjectionResult {
     needsYouCount: lanes.review.length,
     totalActiveCount: filteredActive.length,
     projectOptions,
+    threadGroupOptions,
     projectGroups,
   };
 }

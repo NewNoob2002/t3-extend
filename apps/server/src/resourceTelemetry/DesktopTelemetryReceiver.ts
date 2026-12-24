@@ -35,6 +35,7 @@ import * as Ndjson from "effect/encoding/Ndjson";
 
 import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
 import * as ServerConfig from "../config.ts";
+import { syncOutboundFetchProxy } from "../outboundHttp.ts"; // fork: sync fetch proxy on shell env updates
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
 
@@ -225,9 +226,21 @@ class DesktopShellCertificatesUpdateFailed extends Schema.TaggedError<DesktopShe
   }
 }
 
+const PROXY_PATCH_KEYS = [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "all_proxy",
+  "no_proxy",
+] as const; // fork:
+
 export function makeApplyDesktopShellEnvironmentSnapshot(
   environment: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
+  onProxyEnvironmentChange: (env: NodeJS.ProcessEnv) => void = syncOutboundFetchProxy, // fork:
 ) {
   let baseCertificates: Array<string> | undefined;
   return Effect.fn("resourceTelemetry.desktopTelemetryReceiver.applyShellEnvironment")(function* (
@@ -246,6 +259,9 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
       });
     }
     applyShellEnvironment(environment, message.environment, platform);
+    if (PROXY_PATCH_KEYS.some((key) => message.environment[key] !== undefined)) {
+      onProxyEnvironmentChange(environment); // fork:
+    }
     if (message.environment.NODE_EXTRA_CA_CERTS !== undefined) {
       yield* Effect.gen(function* () {
         const certificates = baseCertificates;

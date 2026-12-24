@@ -10,6 +10,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  isForkBotProjectId, // fork: keep bot workspace threads out of business thread lists
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
@@ -1249,14 +1250,26 @@ export function createEnvironmentThreadShellAtoms(input: {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);
-    if (hidden.size === 0 && movedCopies.size === 0) return threads;
+    if (
+      hidden.size === 0 &&
+      movedCopies.size === 0 &&
+      !threads.some((thread) => isForkBotProjectId(thread.projectId)) // fork: hide bot workspace threads
+    ) {
+      return threads;
+    }
     return threads.filter((thread) => {
+      if (isForkBotProjectId(thread.projectId)) return false; // fork: hide bot workspace threads
       const key = shellKey(thread);
       return !hidden.has(key) && !movedCopies.has(key);
     });
   }).pipe(
     Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
     Atom.withLabel("environment-visible-thread-shell-list"),
+  );
+
+  // fork: quiet shells including bot workspace threads, for Master Bot views and keep-awake.
+  const allQuietThreadShellsAtom = quietRows(threadShellsAtom, shellKey, sameQuietThreadShell).pipe(
+    Atom.withLabel("environment-all-quiet-thread-shell-list"),
   );
 
   const quietThreadShellsAtom = quietRows(
@@ -1307,6 +1320,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
+          isForkBotProjectId(thread.projectId) || // fork: hide bot workspace threads from navigation lists
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id }))) ||
           (liveDestinationCopies.size > 0 &&
@@ -1406,6 +1420,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     threadRefsAtom,
     threadShellsAtom,
     visibleThreadShellsAtom,
+    allQuietThreadShellsAtom, // fork: quiet shells including bot workspace threads
     hiddenThreadKeysAtom,
     anyEnvironmentHidingAtom,
     quietThreadShellsAtom,

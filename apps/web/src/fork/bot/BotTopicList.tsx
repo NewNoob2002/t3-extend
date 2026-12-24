@@ -7,28 +7,40 @@ import {
   MessageSquarePlusIcon,
   PencilIcon,
   PlusIcon,
+  SearchIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { RelativeTime } from "../../components/RelativeTime";
+import { ThreadSearchMatchExcerpt } from "../../components/ThreadSearchMatch";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/utils";
-import type { BotTopicItem } from "./botTopics.logic";
+import {
+  focusBotSearchSnippet,
+  type BotTopicItem,
+  type BotTopicSearchMatch,
+  type BotTopicSearchRow,
+} from "./botTopics.logic";
 
 export function BotTopicList({
   variant,
   activeTopics,
+  totalActiveCount,
   archivedTopics,
   isLoadingArchived,
+  searchQuery,
+  isSearchPending,
   activeThreadId,
   isDraftView,
   canOperate,
   busyThreadId,
+  onSearchQueryChange,
   onSelectTopic,
   onStartNewDraft,
   onRenameTopic,
@@ -38,14 +50,18 @@ export function BotTopicList({
   onClose,
 }: {
   readonly variant: "drawer" | "sidebar";
-  readonly activeTopics: ReadonlyArray<BotTopicItem>;
+  readonly activeTopics: ReadonlyArray<BotTopicSearchRow>;
+  readonly totalActiveCount: number;
   readonly archivedTopics: ReadonlyArray<BotTopicItem>;
   readonly isLoadingArchived: boolean;
+  readonly searchQuery: string;
+  readonly isSearchPending: boolean;
   readonly activeThreadId: ThreadId | null;
   readonly isDraftView: boolean;
   readonly canOperate: boolean;
   readonly busyThreadId: ThreadId | null;
-  readonly onSelectTopic: (threadId: ThreadId) => void;
+  readonly onSearchQueryChange: (value: string) => void;
+  readonly onSelectTopic: (threadId: ThreadId, contentMatch?: BotTopicSearchMatch | null) => void;
   readonly onStartNewDraft: () => void;
   readonly onRenameTopic: (
     threadId: ThreadId,
@@ -65,6 +81,10 @@ export function BotTopicList({
     readonly value: string;
   } | null>(null);
   const renameCancelledRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const isSearching = searchQuery.trim().length > 0;
+  const effectiveArchivedExpanded = isSearching ? archivedTopics.length > 0 : archivedExpanded;
 
   const startEditing = (topic: BotTopicItem) => {
     if (!canOperate || busyThreadId !== null) return;
@@ -87,7 +107,10 @@ export function BotTopicList({
     void onRenameTopic(target.threadId, target.value, target.originalTitle);
   };
 
-  const showArchivedSection = archivedTopics.length > 0 || isLoadingArchived;
+  const showArchivedSection = isSearching
+    ? archivedTopics.length > 0
+    : archivedTopics.length > 0 || isLoadingArchived;
+  const headerCount = isSearching ? activeTopics.length + archivedTopics.length : totalActiveCount;
 
   return (
     <aside
@@ -103,10 +126,8 @@ export function BotTopicList({
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-xs font-medium text-muted-foreground">{t("Topics")}</span>
-          {activeTopics.length > 0 ? (
-            <span className="text-2xs tabular-nums text-muted-foreground/70">
-              {activeTopics.length}
-            </span>
+          {headerCount > 0 ? (
+            <span className="text-2xs tabular-nums text-muted-foreground/70">{headerCount}</span>
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -138,8 +159,59 @@ export function BotTopicList({
         </div>
       </div>
 
+      <div className="shrink-0 border-b border-border/40 px-2 py-1.5">
+        <InputGroup
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+            if (composing) {
+              event.stopPropagation();
+              return;
+            }
+            if (searchQuery.length === 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onSearchQueryChange("");
+          }}
+        >
+          <InputGroupAddon>
+            <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
+          </InputGroupAddon>
+          <InputGroupInput
+            ref={searchInputRef}
+            size="sm"
+            type="text"
+            role="searchbox"
+            enterKeyHint="search"
+            spellCheck={false}
+            autoComplete="off"
+            aria-label={t("Search topics…")}
+            placeholder={t("Search topics…")}
+            value={searchQuery}
+            onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+          />
+          {searchQuery.length > 0 ? (
+            <InputGroupAddon align="inline-end">
+              <Button
+                type="button"
+                size="icon-micro"
+                variant="ghost-muted"
+                aria-label={t("Clear search")}
+                onClick={() => {
+                  onSearchQueryChange("");
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <XIcon className="size-3" />
+              </Button>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
+      </div>
+
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-1.5">
-        {isDraftView && canOperate ? (
+        {!isSearching && isDraftView && canOperate ? (
           <div className="mb-1 flex items-center gap-1.5 rounded-md bg-accent/70 px-2 py-1.5 text-foreground">
             <MessageSquarePlusIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate text-xs font-medium">{t("New topic")}</span>
@@ -148,12 +220,20 @@ export function BotTopicList({
         ) : null}
 
         {activeTopics.length === 0 ? (
-          <p className="px-2 py-4 text-center text-2xs text-muted-foreground">
-            {t("No topics yet")}
-          </p>
+          isSearching ? (
+            archivedTopics.length === 0 ? (
+              <p className="px-2 py-4 text-center text-2xs text-muted-foreground">
+                {isSearchPending ? t("Searching…") : t("No matching topics")}
+              </p>
+            ) : null
+          ) : (
+            <p className="px-2 py-4 text-center text-2xs text-muted-foreground">
+              {t("No topics yet")}
+            </p>
+          )
         ) : (
           <div className="flex flex-col gap-0.5">
-            {activeTopics.map((topic) => {
+            {activeTopics.map(({ topic, contentMatch }) => {
               const selected = !isDraftView && activeThreadId === topic.threadId;
               const isEditing = editing?.threadId === topic.threadId;
               const isBusy = busyThreadId === topic.threadId;
@@ -192,93 +272,113 @@ export function BotTopicList({
                   key={topic.threadId}
                   data-fork-bot-topic-row={topic.threadId}
                   className={cn(
-                    "group relative flex items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors",
+                    "group relative flex flex-col gap-0.5 rounded-md px-2 py-1.5 transition-colors",
                     selected
                       ? "bg-accent/75 text-foreground"
                       : "text-foreground/85 hover:bg-accent/45 hover:text-foreground",
                   )}
                 >
-                  <button
-                    type="button"
-                    onClick={() => onSelectTopic(topic.threadId)}
-                    onDoubleClick={() => startEditing(topic)}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline"
-                  >
-                    {topic.needsAttention ? (
-                      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-                    ) : topic.isWorking ? (
-                      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-info" />
-                    ) : null}
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTopic(topic.threadId, contentMatch)}
+                      onDoubleClick={() => startEditing(topic)}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline"
+                    >
+                      {topic.needsAttention ? (
+                        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+                      ) : topic.isWorking ? (
+                        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-info" />
+                      ) : null}
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate text-xs",
+                          selected ? "font-medium" : "font-normal",
+                        )}
+                      >
+                        {displayTitle}
+                      </span>
+                    </button>
+
                     <span
                       className={cn(
-                        "min-w-0 flex-1 truncate text-xs",
-                        selected ? "font-medium" : "font-normal",
+                        "shrink-0 text-2xs tabular-nums text-muted-foreground/75",
+                        canOperate && "group-hover:hidden group-focus-within:hidden",
                       )}
                     >
-                      {displayTitle}
+                      <RelativeTime timestamp={topic.updatedAt} />
                     </span>
-                  </button>
 
-                  <span
-                    className={cn(
-                      "shrink-0 text-2xs tabular-nums text-muted-foreground/75",
-                      canOperate && "group-hover:hidden group-focus-within:hidden",
-                    )}
-                  >
-                    <RelativeTime timestamp={topic.updatedAt} />
-                  </span>
+                    {canOperate ? (
+                      <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
+                        <SharedTooltipTrigger
+                          render={
+                            <Button
+                              aria-label={t("Rename topic")}
+                              size="icon-micro"
+                              variant="ghost-muted"
+                              disabled={isBusy}
+                              onClick={() => startEditing(topic)}
+                            />
+                          }
+                          label={t("Rename topic")}
+                        >
+                          <PencilIcon />
+                        </SharedTooltipTrigger>
 
-                  {canOperate ? (
-                    <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            aria-label={t("Rename topic")}
-                            size="icon-micro"
-                            variant="ghost-muted"
-                            disabled={isBusy}
-                            onClick={() => startEditing(topic)}
-                          />
-                        }
-                        label={t("Rename topic")}
-                      >
-                        <PencilIcon />
-                      </SharedTooltipTrigger>
+                        <SharedTooltipTrigger
+                          render={
+                            <Button
+                              aria-label={t("Archive topic")}
+                              size="icon-micro"
+                              variant="ghost-muted"
+                              disabled={isBusy || !topic.canArchive}
+                              onClick={() => void onArchiveTopic(topic)}
+                            />
+                          }
+                          label={
+                            topic.canArchive
+                              ? t("Archive topic")
+                              : t("Stop the running reply before archiving")
+                          }
+                        >
+                          <ArchiveIcon />
+                        </SharedTooltipTrigger>
 
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            aria-label={t("Archive topic")}
-                            size="icon-micro"
-                            variant="ghost-muted"
-                            disabled={isBusy || !topic.canArchive}
-                            onClick={() => void onArchiveTopic(topic)}
-                          />
-                        }
-                        label={
-                          topic.canArchive
-                            ? t("Archive topic")
-                            : t("Stop the running reply before archiving")
-                        }
-                      >
-                        <ArchiveIcon />
-                      </SharedTooltipTrigger>
+                        <SharedTooltipTrigger
+                          render={
+                            <Button
+                              aria-label={t("Delete topic")}
+                              size="icon-micro"
+                              variant="ghost-destructive"
+                              disabled={isBusy}
+                              onClick={() => void onDeleteTopic(topic)}
+                            />
+                          }
+                          label={t("Delete topic")}
+                        >
+                          <Trash2Icon />
+                        </SharedTooltipTrigger>
+                      </div>
+                    ) : null}
+                  </div>
 
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            aria-label={t("Delete topic")}
-                            size="icon-micro"
-                            variant="ghost-destructive"
-                            disabled={isBusy}
-                            onClick={() => void onDeleteTopic(topic)}
-                          />
-                        }
-                        label={t("Delete topic")}
-                      >
-                        <Trash2Icon />
-                      </SharedTooltipTrigger>
-                    </div>
+                  {contentMatch !== null ? (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => onSelectTopic(topic.threadId, contentMatch)}
+                      className="min-w-0 cursor-pointer text-left outline-none"
+                    >
+                      <ThreadSearchMatchExcerpt
+                        match={{
+                          ...contentMatch,
+                          snippet: focusBotSearchSnippet(contentMatch.snippet, contentMatch.query),
+                        }}
+                        multiline
+                        emphasizeMatch
+                      />
+                    </button>
                   ) : null}
                 </div>
               );
@@ -290,14 +390,14 @@ export function BotTopicList({
           <div className="mt-2.5 border-t border-border/50 pt-2">
             <button
               type="button"
-              aria-expanded={archivedExpanded}
+              aria-expanded={effectiveArchivedExpanded}
               onClick={() => setArchivedExpanded((open) => !open)}
               className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left text-2xs font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
             >
               <ChevronRightIcon
                 className={cn(
                   "size-3 shrink-0 transition-transform",
-                  archivedExpanded && "rotate-90",
+                  effectiveArchivedExpanded && "rotate-90",
                 )}
               />
               <ArchiveIcon className="size-3 shrink-0" />
@@ -309,7 +409,7 @@ export function BotTopicList({
               ) : null}
             </button>
 
-            {archivedExpanded ? (
+            {effectiveArchivedExpanded ? (
               <div className="mt-1 flex flex-col gap-0.5">
                 {isLoadingArchived && archivedTopics.length === 0 ? (
                   <p className="px-2 py-2 text-2xs text-muted-foreground">

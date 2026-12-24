@@ -13,6 +13,7 @@ import type { EnvironmentThreadShell } from "../../state/models.ts";
 import {
   applyBoardGroupOrder,
   applyBoardLaneOrder,
+  BOARD_UNGROUPED_THREAD_GROUP_ID,
   boardProjectGroupKey,
   boardProjectMemberKey,
   captureBoardLaneOrder,
@@ -978,4 +979,195 @@ it("projects taskKind and attachmentCount and matches Chinese/English kind keywo
     },
   });
   expect(byEnFeature.lanes.todo.map((card) => card.key)).toEqual([featureTask.id]);
+});
+
+it("filters board tasks and ordinary threads by thread group, preserves sibling group options, and supports ungrouped filtering", () => {
+  const nowMs = Date.parse("2026-12-20T12:00:00.000Z");
+  const groupRelease = {
+    id: "grp-release",
+    name: "Release Prep",
+    icon: { kind: "emoji" as const, emoji: "🚀" },
+  };
+  const groupReleaseNoIcon = {
+    id: "grp-release",
+    name: "Release Prep",
+  };
+  const groupPerf = {
+    id: "grp-perf",
+    name: "Perf Audit",
+  };
+
+  const tReleaseLinked = ThreadId.make("t-release-linked");
+  const tReleaseOrdinary = ThreadId.make("t-release-ordinary");
+  const tPerfOrdinary = ThreadId.make("t-perf-ordinary");
+  const tUngroupedOrdinary = ThreadId.make("t-ungrouped-ordinary");
+
+  const threads: ReadonlyArray<EnvironmentThreadShell> = [
+    makeThread({
+      id: tReleaseLinked,
+      environmentId: envMini,
+      title: "Release checklist",
+      group: groupReleaseNoIcon,
+      runtime: { status: "running" } as never,
+    }),
+    makeThread({
+      id: tReleaseOrdinary,
+      environmentId: envMbp,
+      title: "Draft release notes",
+      group: groupRelease,
+      hasPendingApprovals: true,
+    }),
+    makeThread({
+      id: tPerfOrdinary,
+      environmentId: envMini,
+      title: "Profile web startup",
+      group: groupPerf,
+      runtime: { status: "running" } as never,
+    }),
+    makeThread({
+      id: tUngroupedOrdinary,
+      environmentId: envMini,
+      title: "Random ad-hoc chat",
+      runtime: { status: "running" } as never,
+    }),
+  ];
+
+  const tasks: ReadonlyArray<ForkBoardTask> = [
+    makeTask({
+      id: "task-release-linked",
+      code: "BD-10",
+      title: "Verify release artifacts",
+      stage: "doing",
+      links: [
+        {
+          taskId: "task-release-linked",
+          environmentId: envMini,
+          threadId: tReleaseLinked,
+          role: "primary",
+          createdAt: "2026-12-20T09:30:00.000Z",
+        },
+      ],
+    }),
+    makeTask({
+      id: "task-release-extracted",
+      code: "BD-11",
+      title: "Follow-up extracted from release chat",
+      stage: "todo",
+      sourceEnvironmentId: envMbp,
+      sourceThreadId: tReleaseOrdinary,
+    }),
+    makeTask({
+      id: "task-ungrouped-todo",
+      code: "BD-12",
+      title: "Standalone todo",
+      stage: "todo",
+    }),
+    makeTask({
+      id: "task-release-archived",
+      code: "BD-13",
+      title: "Archived release task",
+      stage: "archived",
+      archivedAt: "2026-12-20T10:30:00.000Z",
+      links: [
+        {
+          taskId: "task-release-archived",
+          environmentId: envMini,
+          threadId: tReleaseLinked,
+          role: "primary",
+          createdAt: "2026-12-20T09:30:00.000Z",
+        },
+      ],
+    }),
+  ];
+
+  const filteredRelease = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      threadGroupId: groupRelease.id,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+
+  expect(filteredRelease.lanes.todo.map((c) => c.key)).toEqual(["task-release-extracted"]);
+  expect(filteredRelease.lanes.doing.map((c) => c.key)).toEqual(["task-release-linked"]);
+  expect(filteredRelease.lanes.review.map((c) => c.key)).toEqual([
+    `ordinary:${envMbp}:${tReleaseOrdinary}`,
+  ]);
+  expect(filteredRelease.lanes.done).toEqual([]);
+  expect(filteredRelease.archived.map((c) => c.key)).toEqual(["task-release-archived"]);
+  expect(filteredRelease.totalActiveCount).toBe(3);
+  expect(filteredRelease.needsYouCount).toBe(1);
+  // Canonical icon is inherited even on members that lacked one.
+  expect(filteredRelease.lanes.doing[0]?.threadGroups).toEqual([groupRelease]);
+  // Sibling groups remain listed in picker options while a specific group is active.
+  expect(filteredRelease.threadGroupOptions).toEqual([
+    { id: groupRelease.id, name: groupRelease.name, icon: groupRelease.icon, count: 3 },
+    { id: groupPerf.id, name: groupPerf.name, count: 1 },
+  ]);
+
+  const filteredPerf = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      threadGroupId: groupPerf.id,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+  expect(filteredPerf.lanes.todo).toEqual([]);
+  expect(filteredPerf.lanes.doing.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${tPerfOrdinary}`,
+  ]);
+  expect(filteredPerf.lanes.review).toEqual([]);
+  expect(filteredPerf.archived).toEqual([]);
+
+  const filteredUngrouped = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      threadGroupId: BOARD_UNGROUPED_THREAD_GROUP_ID,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+    },
+  });
+  expect(filteredUngrouped.lanes.todo.map((c) => c.key)).toEqual(["task-ungrouped-todo"]);
+  expect(filteredUngrouped.lanes.doing.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${tUngroupedOrdinary}`,
+  ]);
+  expect(filteredUngrouped.lanes.review).toEqual([]);
+
+  const byGroupNameQuery = projectBoard({
+    tasks,
+    threads,
+    environments,
+    projects,
+    nowMs,
+    filters: {
+      projectKey: null,
+      environmentId: null,
+      includeOrdinaryThreads: true,
+      doneWindow: "24h",
+      query: "perf audit",
+    },
+  });
+  expect(byGroupNameQuery.lanes.doing.map((c) => c.key)).toEqual([
+    `ordinary:${envMini}:${tPerfOrdinary}`,
+  ]);
 });

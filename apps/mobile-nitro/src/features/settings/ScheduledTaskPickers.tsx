@@ -280,7 +280,9 @@ export function ScheduledTaskBranchScreen() {
 }
 
 // Only this screen reads it, so it reseeds from live rows each time the screen opens.
-const destinationThreadShellsAtom = quietThreadShellList(environmentThreadShells.threadShellsAtom);
+const destinationThreadShellsAtom = quietThreadShellList(
+  environmentThreadShells.visibleThreadShellsAtom, // fork: hide bot workspace and hidden threads
+);
 
 export function ScheduledTaskThreadScreen() {
   const theme = useTheme();

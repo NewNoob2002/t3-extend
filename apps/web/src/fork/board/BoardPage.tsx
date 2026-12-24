@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   applyBoardGroupOrder,
   applyBoardLaneOrder,
+  BOARD_UNGROUPED_THREAD_GROUP_ID,
   boardProjectGroupKey,
   captureBoardLaneOrder,
   EMPTY_BOARD_LANE_ORDER,
@@ -13,6 +14,7 @@ import {
   type BoardDoneWindow,
   type BoardLaneId,
   type BoardLaneOrderSnapshot,
+  type BoardThreadGroupOption,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
   isAtomCommandInterrupted,
@@ -35,6 +37,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { ThreadGroupIcon } from "../../components/ProjectFavicon";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -42,6 +45,7 @@ import {
   Select,
   SelectItem,
   SelectPopup,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
@@ -64,7 +68,72 @@ import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
 import { forkBoardCommands, useBoardCrews, useBoardUiStore, useProjectedBoard } from "./boardStore";
 
 const ALL_VALUE = "__all__";
+const EMPTY_GROUPS_VALUE = "__empty_groups__";
 const LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
+
+function BoardThreadGroupSelect({
+  value,
+  options,
+  onChange,
+}: {
+  readonly value: string | null;
+  readonly options: ReadonlyArray<BoardThreadGroupOption>;
+  readonly onChange: (threadGroupId: string | null) => void;
+}) {
+  const t = useT();
+  const selectedOption =
+    value !== null && value !== BOARD_UNGROUPED_THREAD_GROUP_ID
+      ? (options.find((option) => option.id === value) ?? null)
+      : null;
+
+  return (
+    <Select
+      value={value ?? ALL_VALUE}
+      onValueChange={(next) => onChange(!next || next === ALL_VALUE ? null : next)}
+    >
+      <SelectTrigger
+        size="compact"
+        variant="ghost"
+        aria-label={t("Filter by thread group")}
+        data-board-filter="thread-group"
+      >
+        <SelectValue>
+          {selectedOption !== null ? (
+            <span className="inline-flex max-w-36 min-w-0 items-center gap-1.5">
+              <ThreadGroupIcon icon={selectedOption.icon} className="size-3.5 shrink-0" />
+              <span className="truncate">{selectedOption.name}</span>
+            </span>
+          ) : value === BOARD_UNGROUPED_THREAD_GROUP_ID ? (
+            t("Ungrouped")
+          ) : (
+            t("All groups")
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        <SelectItem value={ALL_VALUE}>{t("All groups")}</SelectItem>
+        {options.length > 0 ? (
+          <>
+            {options.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <ThreadGroupIcon icon={option.icon} className="size-3.5 shrink-0" />
+                  <span className="truncate">{option.name}</span>
+                </span>
+              </SelectItem>
+            ))}
+            <SelectSeparator />
+            <SelectItem value={BOARD_UNGROUPED_THREAD_GROUP_ID}>{t("Ungrouped")}</SelectItem>
+          </>
+        ) : (
+          <SelectItem value={EMPTY_GROUPS_VALUE} disabled>
+            {t("No thread groups yet")}
+          </SelectItem>
+        )}
+      </SelectPopup>
+    </Select>
+  );
+}
 
 function sameStringArray(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {
   if (left.length !== right.length) return false;
@@ -95,6 +164,8 @@ export function BoardPage() {
     projects,
     projectVisualsByKey,
     projection,
+    threadGroupsEnabled,
+    effectiveThreadGroupId,
     intakeSettings,
     canOperate,
   } = useProjectedBoard();
@@ -116,6 +187,7 @@ export function BoardPage() {
 
   const setProjectKey = useBoardUiStore((state) => state.setProjectKey);
   const setFilterEnvironmentId = useBoardUiStore((state) => state.setFilterEnvironmentId);
+  const setThreadGroupId = useBoardUiStore((state) => state.setThreadGroupId);
   const setLayout = useBoardUiStore((state) => state.setLayout);
   const setIncludeOrdinaryThreads = useBoardUiStore((state) => state.setIncludeOrdinaryThreads);
   const setDoneWindow = useBoardUiStore((state) => state.setDoneWindow);
@@ -143,6 +215,7 @@ export function BoardPage() {
     loading ? "loading" : "ready",
     projectKey ?? "",
     filterEnvironmentId ?? "",
+    effectiveThreadGroupId ?? "",
     includeOrdinaryThreads ? "all" : "tasks",
     doneWindow,
     searchQuery.trim(),
@@ -392,6 +465,8 @@ export function BoardPage() {
       : (environments.find((env) => env.environmentId === filterEnvironmentId)?.label ??
         t("All hosts"));
 
+  const showThreadGroupFilter = threadGroupsEnabled || projection.threadGroupOptions.length > 0;
+
   const selectedOrdinaryLabel = includeOrdinaryThreads ? t("All chats") : t("Tasks only");
 
   const selectedDoneWindowLabel =
@@ -437,6 +512,14 @@ export function BoardPage() {
                 ))}
               </SelectPopup>
             </Select>
+
+            {showThreadGroupFilter ? (
+              <BoardThreadGroupSelect
+                value={effectiveThreadGroupId}
+                options={projection.threadGroupOptions}
+                onChange={setThreadGroupId}
+              />
+            ) : null}
 
             <Select
               value={filterEnvironmentId ?? ALL_VALUE}
@@ -597,6 +680,14 @@ export function BoardPage() {
             ))}
           </SelectPopup>
         </Select>
+
+        {showThreadGroupFilter ? (
+          <BoardThreadGroupSelect
+            value={effectiveThreadGroupId}
+            options={projection.threadGroupOptions}
+            onChange={setThreadGroupId}
+          />
+        ) : null}
 
         <Select
           value={filterEnvironmentId ?? ALL_VALUE}

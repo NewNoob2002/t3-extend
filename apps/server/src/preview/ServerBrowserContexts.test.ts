@@ -269,4 +269,53 @@ describe("ServerBrowserContexts", () => {
     );
     await pool.close();
   });
+
+  // fork: retire idle persistent contexts once all their pages close
+  it("closes a persistent context after all its pages stay closed for the idle period", async () => {
+    vi.useFakeTimers();
+    try {
+      const events = new NodeEvents.EventEmitter();
+      const openPages: Array<{ once: ReturnType<typeof vi.fn>; close: () => void }> = [];
+      let closed = false;
+      const persistent = {
+        on: vi.fn((event: string, listener: (...args: unknown[]) => void) =>
+          events.on(event, listener),
+        ),
+        pages: vi.fn(() => openPages),
+        close: vi.fn(async () => {
+          if (!closed) {
+            closed = true;
+            events.emit("close");
+          }
+        }),
+      };
+      launches.persistent.mockResolvedValueOnce(persistent as unknown as BrowserContext);
+      const pool = new ServerBrowserContexts({ ...options(), idleBrowserMs: 10 });
+      await pool.contextFor("default");
+
+      const pageEvents = new NodeEvents.EventEmitter();
+      const page = {
+        once: vi.fn((event: string, listener: () => void) => pageEvents.once(event, listener)),
+        close: () => {
+          openPages.length = 0;
+          pageEvents.emit("close");
+        },
+      };
+      openPages.push(page);
+      events.emit("page", page);
+
+      await vi.advanceTimersByTimeAsync(20);
+      expect(persistent.close).not.toHaveBeenCalled();
+
+      page.close();
+      await vi.advanceTimersByTimeAsync(9);
+      expect(persistent.close).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(persistent.close).toHaveBeenCalledOnce();
+      await pool.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -5,6 +5,7 @@ import {
   THREAD_RELATION_GRAPH_WS_METHODS, // fork: thread graph
   FORK_DEVICE_KEYS_RPC_AGGREGATES, // fork: self-hosted pairing
   FORK_BOARD_RPC_AGGREGATES, // fork: master bot and kanban board
+  FORK_RUNTIME_RPC_AGGREGATES, // fork: worktree and runtime manager
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
   type WsRpcGroup,
@@ -103,6 +104,7 @@ const RPC_AGGREGATES = {
   [FORK_PUSH_WS_METHODS.sendTest]: "push",
   ...FORK_DEVICE_KEYS_RPC_AGGREGATES, // fork: self-hosted pairing
   ...FORK_BOARD_RPC_AGGREGATES, // fork: master bot and kanban board
+  ...FORK_RUNTIME_RPC_AGGREGATES, // fork: worktree and runtime manager
   [FORK_THEME_BACKGROUND_WS_METHODS.createUploadUrl]: "server", // fork: theme background upload
   [FORK_THEME_BACKGROUND_WS_METHODS.adoptPublished]: "server", // fork: theme background adopt
   [FORK_CONTEXT_BREAKDOWN_WS_METHODS.get]: "orchestration", // fork: context breakdown

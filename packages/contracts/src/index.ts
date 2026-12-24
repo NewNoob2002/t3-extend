@@ -54,6 +54,7 @@ export * from "./forkReplyMetrics.ts"; // fork: per-reply measurements
 export * from "./forkContextBreakdown.ts"; // fork: context breakdown
 export * from "./forkDeviceKeys.ts"; // fork: self-hosted pairing
 export * from "./forkBoard.ts"; // fork: master bot and kanban board
+export * from "./forkRuntime.ts"; // fork: worktree and runtime manager
 export * from "./forkThemeLook.ts"; // fork: theme look
 export * from "./forkThreadBookmarks.ts"; // fork: message bookmarks
 export * from "./forkPreviewInstall.ts"; // fork: headless browser install progress

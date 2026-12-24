@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { isWebhookDedupeTemplate } from "@t3tools/contracts";
 import {
   EnvironmentId,
+  isForkBotProjectId, // fork: keep bot scheduled tasks out of business schedule settings
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   type ProjectId,
   ScheduledTaskId,
@@ -97,6 +98,7 @@ export function matchesScheduledTaskScope(
   environmentId: EnvironmentId,
   projectId: ProjectId,
 ): boolean {
+  if (isForkBotProjectId(projectId)) return false; // fork: keep bot scheduled tasks in Bot's own dialog
   if (scope.kind === "unavailable" || !scope.environmentIds.includes(environmentId)) return false;
   if (scope.kind === "project" || scope.kind === "checkout") {
     return scope.members.some(

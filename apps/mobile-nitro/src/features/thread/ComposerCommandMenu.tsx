@@ -763,7 +763,7 @@ function MenuPopover(props: {
   const [now] = useState(() => Date.now());
   const shells = useAtomValue(
     trigger.kind === "path" && trigger.query.trim() !== ""
-      ? environmentThreadShells.threadShellsAtom
+      ? environmentThreadShells.visibleThreadShellsAtom // fork: hide bot workspace and hidden threads
       : NO_SHELLS,
   );
   const projects = useAtomValue(

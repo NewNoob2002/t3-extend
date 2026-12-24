@@ -24,6 +24,7 @@ it("references projects by their host folder, leaving out other machines, archiv
     { ...project, id: ProjectId.make("remote"), environmentId: EnvironmentId.make("other") },
     { ...project, id: ProjectId.make("archived"), archivedAt: "2026-10-01T00:00:00.000Z" },
     { ...project, id: ProjectId.make("scratch"), isScratch: true as const },
+    { ...project, id: ProjectId.make("project:fork-bot:primary") },
   ];
   const expected = [
     {
@@ -110,6 +111,9 @@ it("ranks thread mentions like the palette and leaves out subagent, remote-deleg
         },
       }),
       shell("other-environment", "Model docs", { environmentId: EnvironmentId.make("env-other") }),
+      shell("bot-topic", "Model coordinator", {
+        projectId: ProjectId.make("project:fork-bot:primary"),
+      }),
     ],
     environmentId,
     linkedEnvironments: new Map(),

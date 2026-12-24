@@ -1367,3 +1367,64 @@ describe("runningSubagentCount", () => {
     registry.dispose();
   });
 });
+
+describe("bot workspace thread visibility", () => {
+  it("hides bot threads from visible/navigation atoms while keeping complete and point-read atoms intact", () => {
+    const { registry, snapshotAtom, threads } = makeHarness();
+    const botProjectId = ProjectId.make("project:fork-bot:primary");
+    const botThread: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: ThreadId.make("thread:bot:topic-1"),
+      projectId: botProjectId,
+      title: "Bot topic",
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("thread:bot:topic-1"),
+      },
+    };
+    const normalThread: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: ThreadId.make("thread-normal"),
+      projectId: ProjectId.make("project-normal"),
+      title: "Normal thread",
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("thread-normal"),
+      },
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [botThread, normalThread],
+    });
+    const botRef = { environmentId, threadId: botThread.id };
+    try {
+      expect(registry.get(threads.visibleThreadShellsAtom).map((t) => t.id)).toEqual([
+        normalThread.id,
+      ]);
+      expect(registry.get(threads.quietThreadShellsAtom).map((t) => t.id)).toEqual([
+        normalThread.id,
+      ]);
+      expect(registry.get(threads.liveNavigationThreadShellsAtom).map((t) => t.id)).toEqual([
+        normalThread.id,
+      ]);
+      expect(registry.get(threads.navigationThreadShellsAtom).map((t) => t.id)).toEqual([
+        normalThread.id,
+      ]);
+
+      expect(registry.get(threads.threadShellsAtom).map((t) => t.id)).toEqual([
+        botThread.id,
+        normalThread.id,
+      ]);
+      expect(registry.get(threads.allQuietThreadShellsAtom).map((t) => t.id)).toEqual([
+        botThread.id,
+        normalThread.id,
+      ]);
+      expect(registry.get(threads.threadShellAtom(botRef))?.id).toBe(botThread.id);
+      expect(registry.get(threads.quietThreadShellAtom(botRef))?.id).toBe(botThread.id);
+    } finally {
+      registry.dispose();
+    }
+  });
+});

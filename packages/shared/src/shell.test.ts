@@ -104,6 +104,38 @@ describe("readEnvironmentFromLoginShell", () => {
       stdio: ["ignore", "pipe", "ignore"],
     });
   });
+
+  // fork: POSIX proxy variables use lowercase names.
+  it("captures lowercase POSIX proxy variable names", () => {
+    const execFile = vi.fn<
+      (
+        file: string,
+        args: ReadonlyArray<string>,
+        options: { encoding: "utf8"; timeout: number },
+      ) => string
+    >(() =>
+      [
+        "__T3CODE_ENV_http_proxy_START__",
+        "http://127.0.0.1:10808",
+        "__T3CODE_ENV_http_proxy_END__",
+        "__T3CODE_ENV_no_proxy_START__",
+        "localhost,127.0.0.1",
+        "__T3CODE_ENV_no_proxy_END__",
+      ].join("\n"),
+    );
+
+    expect(
+      readEnvironmentFromLoginShell(
+        "/bin/zsh",
+        ["http_proxy", "https_proxy", "all_proxy", "no_proxy"],
+        execFile,
+      ),
+    ).toEqual({
+      http_proxy: "http://127.0.0.1:10808",
+      no_proxy: "localhost,127.0.0.1",
+    });
+    expect(execFile.mock.calls[0]?.[1][1]).toContain("printenv http_proxy");
+  });
 });
 
 describe("listLoginShellCandidates", () => {

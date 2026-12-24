@@ -142,6 +142,7 @@ export class ServerBrowserContexts {
   private browser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly persistentIdleTimers = new Map<string, ReturnType<typeof setTimeout>>(); // fork: retire idle persistent contexts
   private pendingSharedContexts = 0;
 
   constructor(options: Options) {
@@ -242,11 +243,43 @@ export class ServerBrowserContexts {
     await browser.close().catch(constVoid);
   }
 
+  private cancelPersistentIdle(key: string) {
+    // fork: retire idle persistent contexts
+    const timer = this.persistentIdleTimers.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.persistentIdleTimers.delete(key);
+    }
+  }
+
+  private schedulePersistentIdle(
+    key: string,
+    pending: Promise<BrowserContext>,
+    context: BrowserContext,
+  ) {
+    // fork: retire idle persistent contexts
+    const delay = this.options.idleBrowserMs;
+    if (delay === undefined || this.closing || context.pages().length > 0) return;
+    this.cancelPersistentIdle(key);
+    const timer = setTimeout(() => {
+      this.persistentIdleTimers.delete(key);
+      if (this.closing || this.contexts.get(key) !== pending || context.pages().length > 0) return;
+      this.contexts.delete(key);
+      void context.close().catch(constVoid);
+    }, delay);
+    timer.unref();
+    this.persistentIdleTimers.set(key, timer);
+  }
+
   contextFor(profileId: string, isolationKey?: string): Promise<BrowserContext> {
     if (this.closing) return Promise.reject(new Error("The preview browser is closed."));
     const key = JSON.stringify([profileId, isolationKey ?? null]);
+    const isPersistent = isolationKey === undefined && profileId !== INCOGNITO_BROWSER_PROFILE_ID; // fork: retire idle persistent contexts
     const cached = this.contexts.get(key);
-    if (cached) return cached;
+    if (cached) {
+      if (isPersistent) this.cancelPersistentIdle(key); // fork: retire idle persistent contexts
+      return cached;
+    }
     const cleared = this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve();
     const pending = cleared
       .then(() => {
@@ -255,10 +288,18 @@ export class ServerBrowserContexts {
       })
       .then(async (context) => {
         context.on("close", () => {
+          this.cancelPersistentIdle(key); // fork: retire idle persistent contexts
           if (this.contexts.get(key) === pending) this.contexts.delete(key);
           this.options.onContextClose?.(context);
         });
         for (const page of context.pages()) await page.close().catch(constVoid);
+        if (isPersistent) {
+          // fork: retire idle persistent contexts once all their pages close
+          context.on("page", (page) => {
+            this.cancelPersistentIdle(key);
+            page.once("close", () => this.schedulePersistentIdle(key, pending, context));
+          });
+        }
         if (this.closing) {
           await context.close().catch(constVoid);
           throw new Error("The preview browser is closed.");
@@ -331,6 +372,7 @@ export class ServerBrowserContexts {
     const existing = this.clearing.get(key);
     if (existing) return existing;
     const clearing = (async () => {
+      this.cancelPersistentIdle(key); // fork: retire idle persistent contexts
       const pending = this.contexts.get(key);
       if (pending) {
         this.contexts.delete(key);
@@ -354,6 +396,8 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
+    for (const timer of this.persistentIdleTimers.values()) clearTimeout(timer); // fork: retire idle persistent contexts
+    this.persistentIdleTimers.clear(); // fork: retire idle persistent contexts
     await Promise.allSettled([
       ...this.clearing.values(),
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),

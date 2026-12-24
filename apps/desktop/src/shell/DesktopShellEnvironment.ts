@@ -102,6 +102,15 @@ export class DesktopShellEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
 
+// fork: shell proxy variables captured alongside PATH so desktop backends and provider CLIs honor shell proxies.
+const PROXY_ENV_GROUPS = [
+  ["HTTP_PROXY", "http_proxy"],
+  ["HTTPS_PROXY", "https_proxy"],
+  ["ALL_PROXY", "all_proxy"],
+  ["NO_PROXY", "no_proxy"],
+] as const;
+const PROXY_ENV_NAMES = PROXY_ENV_GROUPS.flat();
+
 const LOGIN_SHELL_ENV_NAMES = [
   "PATH",
   "ANDROID_HOME",
@@ -135,6 +144,7 @@ const LOGIN_SHELL_ENV_NAMES = [
   "AZURE_CONFIG_DIR",
   "GH_CONFIG_DIR",
   "GLAB_CONFIG_DIR",
+  ...PROXY_ENV_NAMES, // fork:
 ] as const;
 const WINDOWS_PROFILE_ENV_NAMES = [
   "PATH",
@@ -142,6 +152,10 @@ const WINDOWS_PROFILE_ENV_NAMES = [
   "FNM_MULTISHELL_PATH",
   "T3CODE_TELEMETRY_ENABLED",
   "DO_NOT_TRACK",
+  "HTTP_PROXY", // fork:
+  "HTTPS_PROXY", // fork:
+  "ALL_PROXY", // fork:
+  "NO_PROXY", // fork:
 ] as const;
 const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
 const ANDROID_SDK_ENV_NAMES = ["ANDROID_HOME", "ANDROID_SDK_ROOT"] as const;
@@ -504,7 +518,14 @@ const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWin
     if (!config.env.FNM_MULTISHELL_PATH && profile.FNM_MULTISHELL_PATH) {
       config.env.FNM_MULTISHELL_PATH = profile.FNM_MULTISHELL_PATH;
     }
-    for (const name of ["T3CODE_TELEMETRY_ENABLED", "DO_NOT_TRACK"] as const) {
+    for (const name of [
+      "T3CODE_TELEMETRY_ENABLED",
+      "DO_NOT_TRACK",
+      "HTTP_PROXY", // fork:
+      "HTTPS_PROXY", // fork:
+      "ALL_PROXY", // fork:
+      "NO_PROXY", // fork:
+    ] as const) {
       if (!config.env[name] && profile[name]) {
         config.env[name] = profile[name];
       }
@@ -617,6 +638,18 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     ] as const) {
       if (!config.env[name] && shellEnvironment[name]) {
         config.env[name] = shellEnvironment[name];
+      }
+    }
+
+    // fork: hydrate each proxy pair together so a profile lowercase var cannot override an inherited uppercase one.
+    for (const group of PROXY_ENV_GROUPS) {
+      if (group.every((name) => Option.isNone(trimNonEmpty(config.env[name])))) {
+        for (const name of group) {
+          const value = trimNonEmpty(shellEnvironment[name]);
+          if (Option.isSome(value)) {
+            config.env[name] = value.value;
+          }
+        }
       }
     }
 

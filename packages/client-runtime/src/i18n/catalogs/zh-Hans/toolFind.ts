@@ -1,5 +1,8 @@
 // fork: thread search on web and mobile.
 export default {
+  "find scope|Messages": "消息",
+  "find scope|Commands": "命令",
+  "find scope|Tool results": "结果",
   "Tool results": "工具结果",
   "Command output": "命令输出",
   "File search results": "文件搜索结果",

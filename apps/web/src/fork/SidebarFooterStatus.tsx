@@ -12,6 +12,7 @@ import { useFooterStatusToggle } from "./footerStatusStore";
 import { FooterPorts, footerPortsSize, useFooterPorts } from "./FooterPorts";
 import { FooterResources, footerResourcesSize, useFooterResources } from "./FooterResources";
 import { FooterUsageLimits, footerLimitsSize, useFooterLimits } from "./FooterUsageLimits";
+import { useEnvironmentRuntimeSnapshot } from "./runtime/runtimeStore";
 import { useFooterScope } from "./useFooterScope";
 
 // Lines the first chip's icon up with the Settings icon below it (the `ps-1` on the row).
@@ -45,6 +46,12 @@ export function SidebarFooterStatus(props: {
     projectRefs: scope.projectRefs,
     panelOpen: portsOpen,
   });
+  const runtimeSnapshot = useEnvironmentRuntimeSnapshot(
+    portsOn ? scope.environmentId : null,
+    portsOn,
+  );
+  const orphanBrowserCount =
+    runtimeSnapshot?.headlessBrowsers.filter((b) => b.status === "orphan").length ?? 0;
   const [available, setAvailable] = useState(Number.POSITIVE_INFINITY);
 
   const chips: FooterChipSpec[] = [];
@@ -80,11 +87,11 @@ export function SidebarFooterStatus(props: {
       ),
     });
   }
-  if (ports.length > 0 && scope.environmentId !== null) {
+  if ((ports.length > 0 || orphanBrowserCount > 0) && scope.environmentId !== null) {
     const environmentId = scope.environmentId;
     chips.push({
       key: "ports",
-      size: footerPortsSize(ports),
+      size: footerPortsSize(ports, orphanBrowserCount),
       render: (density) => (
         <FooterPorts
           environmentId={environmentId}

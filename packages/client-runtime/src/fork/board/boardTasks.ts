@@ -1,6 +1,6 @@
 // fork: board rules web and mobile share: which projects it groups, and how a card becomes a chat.
 import {
-  FORK_BOT_PROJECT_ID_PREFIX,
+  isForkBotProjectId,
   type EnvironmentId,
   type ForkBoardTask,
   type ForkBotRecord,
@@ -35,7 +35,7 @@ export function collectExcludedBotProjects(input: {
     }
   }
   for (const project of input.rawProjects) {
-    if (project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) {
+    if (isForkBotProjectId(project.id)) {
       excluded.add(boardProjectMemberKey(project.environmentId, project.id));
     }
   }
@@ -94,7 +94,7 @@ export function resolveBoardTaskProject(input: {
   const best = input.rawProjects
     .filter(
       (project) =>
-        !project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX) &&
+        !isForkBotProjectId(project.id) &&
         (project.id === projectKey ||
           deriveLogicalProjectKeyFromSettings(project, input.groupingSettings) === projectKey),
     )

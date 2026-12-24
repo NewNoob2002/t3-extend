@@ -4,7 +4,7 @@ import { create } from "zustand";
 // Kept out of ClientSettings so contracts stay upstream's.
 const STORAGE_KEY = "t3extend:footer-status:v1";
 
-const FOOTER_STATUS_KEYS = ["limits", "resources", "ports", "keepAwake"] as const;
+const FOOTER_STATUS_KEYS = ["limits", "resources", "ports", "keepAwake", "runtimeUtility"] as const;
 export type FooterStatusKey = (typeof FOOTER_STATUS_KEYS)[number];
 export type FooterStatusToggles = Readonly<Record<FooterStatusKey, boolean>>;
 
@@ -13,6 +13,7 @@ const DEFAULT_TOGGLES: FooterStatusToggles = {
   resources: true,
   ports: true,
   keepAwake: true,
+  runtimeUtility: true,
 };
 
 /** Anything unreadable falls back to on, so a bad entry never hides a feature for good. */
@@ -29,6 +30,7 @@ export function parseFooterStatusToggles(raw: string | null): FooterStatusToggle
       resources: read("resources"),
       ports: read("ports"),
       keepAwake: read("keepAwake"),
+      runtimeUtility: read("runtimeUtility"),
     };
   } catch {
     return DEFAULT_TOGGLES;

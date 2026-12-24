@@ -368,3 +368,25 @@ it("rebuilds only the opened thread's subject after a local open", () => {
   expect(ledger.subject(b, "App")).not.toBe(subjectB);
   expect(ledger.recency(b)).not.toEqual(ledger.recency(a));
 });
+
+it("excludes bot workspace threads from filterSearchableThreads", () => {
+  const normal = {
+    archivedAt: null,
+    projectId: ProjectId.make("project-normal"),
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("thread-normal"),
+    },
+  };
+  const bot = {
+    archivedAt: null,
+    projectId: ProjectId.make("project:fork-bot:primary"),
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("thread-bot"),
+    },
+  };
+  expect(filterSearchableThreads([normal, bot])).toEqual([normal]);
+});

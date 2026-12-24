@@ -4,9 +4,12 @@ import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
+import { threadTitleMatchesQuery } from "@t3tools/client-runtime/state/thread-search";
 import {
   FORK_BOT_PROJECT_ID_PREFIX,
   type EnvironmentId,
+  type OrchestrationThreadSearchMatch,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -21,6 +24,18 @@ export interface BotTopicItem {
   readonly isWorking: boolean;
   readonly canArchive: boolean;
   readonly isEmpty: boolean;
+}
+
+export type BotTopicSearchMatch = Pick<
+  OrchestrationThreadSearchMatch,
+  "source" | "snippet" | "messageId" | "quality"
+> & {
+  readonly query: string;
+};
+
+export interface BotTopicSearchRow {
+  readonly topic: BotTopicItem;
+  readonly contentMatch: BotTopicSearchMatch | null;
 }
 
 export type BotTopicRenameResolution =
@@ -178,4 +193,130 @@ export function normalizeBotTopicRename(
   if (trimmed.length === 0) return { kind: "empty" };
   if (trimmed === currentTitle.trim()) return { kind: "unchanged" };
   return { kind: "rename", title: trimmed };
+}
+
+export function filterBotTopics(input: {
+  readonly activeTopics: ReadonlyArray<BotTopicItem>;
+  readonly archivedTopics: ReadonlyArray<BotTopicItem>;
+  readonly query: string;
+  readonly contentMatchByThreadId?: ReadonlyMap<ThreadId, BotTopicSearchMatch> | undefined;
+}): {
+  readonly activeResults: ReadonlyArray<BotTopicSearchRow>;
+  readonly archivedResults: ReadonlyArray<BotTopicItem>;
+} {
+  const trimmed = input.query.trim();
+  if (trimmed.length === 0) {
+    return {
+      activeResults: input.activeTopics.map((topic) => ({ topic, contentMatch: null })),
+      archivedResults: input.archivedTopics,
+    };
+  }
+
+  const contentMatches = input.contentMatchByThreadId;
+  const activeById = new Map(input.activeTopics.map((topic) => [topic.threadId, topic] as const));
+  const seenActive = new Set<ThreadId>();
+  const activeResults: BotTopicSearchRow[] = [];
+
+  for (const topic of input.activeTopics) {
+    if (!threadTitleMatchesQuery(topic.title, trimmed)) continue;
+    seenActive.add(topic.threadId);
+    activeResults.push({
+      topic,
+      contentMatch: contentMatches?.get(topic.threadId) ?? null,
+    });
+  }
+
+  if (contentMatches !== undefined) {
+    for (const [threadId, contentMatch] of contentMatches) {
+      if (seenActive.has(threadId)) continue;
+      const topic = activeById.get(threadId);
+      if (topic === undefined) continue;
+      seenActive.add(threadId);
+      activeResults.push({ topic, contentMatch });
+    }
+  }
+
+  const archivedResults = input.archivedTopics.filter((topic) =>
+    threadTitleMatchesQuery(topic.title, trimmed),
+  );
+
+  return { activeResults, archivedResults };
+}
+
+const ASCII_WORD_CHAR = /[A-Za-z0-9]/;
+
+function codePointDisplayWidth(codePoint: number): number {
+  return codePoint >= 0x1100 &&
+    (codePoint <= 0x115f ||
+      codePoint === 0x2329 ||
+      codePoint === 0x232a ||
+      (codePoint >= 0x2e80 && codePoint <= 0xa4cf && codePoint !== 0x303f) ||
+      (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
+      (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+      (codePoint >= 0xfe10 && codePoint <= 0xfe6f) ||
+      (codePoint >= 0xff00 && codePoint <= 0xff60) ||
+      (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
+      codePoint >= 0x1f300)
+    ? 2
+    : 1;
+}
+
+function stringDisplayWidth(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    width += codePointDisplayWidth(char.codePointAt(0) ?? 0);
+  }
+  return width;
+}
+
+/** Trim a long leading prefix so the first search hit stays visible in narrow Bot topic lists. */
+export function focusBotSearchSnippet(
+  snippet: string,
+  query: string,
+  options?: {
+    readonly maxLeadUnits?: number;
+    readonly maxVisibleUnits?: number;
+  },
+): string {
+  const maxLeadUnits = options?.maxLeadUnits ?? 8;
+  const maxVisibleUnits = options?.maxVisibleUnits ?? 22;
+  const first = findSearchTokenRanges(snippet, query)[0];
+  if (!first) return snippet;
+  if (stringDisplayWidth(snippet.slice(0, first.end)) <= maxVisibleUnits) {
+    return snippet;
+  }
+
+  const prefixChars: Array<{ readonly offset: number; readonly width: number }> = [];
+  let offset = 0;
+  for (const char of snippet.slice(0, first.start)) {
+    prefixChars.push({ offset, width: codePointDisplayWidth(char.codePointAt(0) ?? 0) });
+    offset += char.length;
+  }
+
+  let leadWidth = 0;
+  let cutIndex = first.start;
+  for (let index = prefixChars.length - 1; index >= 0; index -= 1) {
+    const entry = prefixChars[index]!;
+    if (leadWidth + entry.width > maxLeadUnits) break;
+    leadWidth += entry.width;
+    cutIndex = entry.offset;
+  }
+
+  if (cutIndex === 0) return snippet;
+
+  if (
+    ASCII_WORD_CHAR.test(snippet[cutIndex - 1] ?? "") &&
+    ASCII_WORD_CHAR.test(snippet[cutIndex] ?? "")
+  ) {
+    let wordBoundary = cutIndex;
+    while (wordBoundary < first.start && ASCII_WORD_CHAR.test(snippet[wordBoundary] ?? "")) {
+      wordBoundary += 1;
+    }
+    if (wordBoundary < first.start) {
+      cutIndex = wordBoundary;
+    }
+  }
+
+  const trimmedTail = snippet.slice(cutIndex).replace(/^[\s…]+/u, "");
+  return trimmedTail.length > 0 ? `…${trimmedTail}` : snippet;
 }

@@ -18,6 +18,6 @@ export function toolFindLabel(
     case "web":
       return t("Web search results");
     default:
-      return t("Messages");
+      return t("Messages", undefined, "find scope");
   }
 }

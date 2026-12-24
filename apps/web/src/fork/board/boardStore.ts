@@ -1,6 +1,7 @@
 // fork: client state, RPC subscriptions, commands, and board projection hook.
 import { useAtomValue } from "@effect/atom-react";
 import {
+  BOARD_UNGROUPED_THREAD_GROUP_ID,
   countBoardNeedsYou,
   deriveBotAttentionStatus,
   projectBoard,
@@ -45,10 +46,10 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useProjects, useQuietThreadShells } from "../../state/entities";
+import { useAllQuietThreadShells, useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useUiStateStore } from "../../uiStateStore";
 import type { BoardProjectVisual } from "./BoardProjectBadge";
@@ -186,12 +187,20 @@ const EMPTY_BOT_STATE_ATOM = Atom.make<AsyncResult.AsyncResult<ForkBotState, unk
   AsyncResult.initial(false),
 ).pipe(Atom.withLabel("fork-bot:state:empty"));
 
+const anyEnvironmentThreadGroupsEnabledAtom = Atom.make((get) => {
+  for (const config of get(environmentServerConfigsAtom).values()) {
+    if (config?.settings.threadGroupsEnabled === true) return true;
+  }
+  return false;
+}).pipe(Atom.withLabel("fork-board:any-thread-groups-enabled"));
+
 export type BoardLayoutMode = "flat" | "grouped";
 
 interface BoardUiStoreState {
   readonly masterEnvironmentId: EnvironmentId | null;
   readonly projectKey: string | null;
   readonly filterEnvironmentId: EnvironmentId | null;
+  readonly threadGroupId: string | null;
   readonly layout: BoardLayoutMode;
   readonly includeOrdinaryThreads: boolean;
   readonly doneWindow: BoardDoneWindow;
@@ -208,6 +217,7 @@ interface BoardUiStoreState {
   readonly setMasterEnvironmentId: (environmentId: EnvironmentId | null) => void;
   readonly setProjectKey: (projectKey: string | null) => void;
   readonly setFilterEnvironmentId: (environmentId: EnvironmentId | null) => void;
+  readonly setThreadGroupId: (threadGroupId: string | null) => void;
   readonly setLayout: (layout: BoardLayoutMode) => void;
   readonly setIncludeOrdinaryThreads: (include: boolean) => void;
   readonly setDoneWindow: (doneWindow: BoardDoneWindow) => void;
@@ -254,6 +264,7 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       masterEnvironmentId: null,
       projectKey: null,
       filterEnvironmentId: null,
+      threadGroupId: null,
       layout: "flat",
       includeOrdinaryThreads: true,
       doneWindow: "24h",
@@ -270,6 +281,7 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       setMasterEnvironmentId: (masterEnvironmentId) => set({ masterEnvironmentId }),
       setProjectKey: (projectKey) => set({ projectKey }),
       setFilterEnvironmentId: (filterEnvironmentId) => set({ filterEnvironmentId }),
+      setThreadGroupId: (threadGroupId) => set({ threadGroupId }),
       setLayout: (layout) => set({ layout }),
       setIncludeOrdinaryThreads: (includeOrdinaryThreads) => set({ includeOrdinaryThreads }),
       setDoneWindow: (doneWindow) => set({ doneWindow }),
@@ -392,7 +404,7 @@ export function useForkBotState(environmentId: EnvironmentId | null) {
 export function useBotAttentionStatus(): BotAttentionStatus {
   const masterEnvironmentId = useMasterBoardEnvironmentId();
   const { state: botState } = useForkBotState(masterEnvironmentId);
-  const threads = useQuietThreadShells();
+  const threads = useAllQuietThreadShells();
   const localLastVisitedAtByKey = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   return deriveBotAttentionStatus({
@@ -450,6 +462,8 @@ export interface ProjectedBoardContext {
   readonly projects: ReadonlyArray<BoardProjectInfo>;
   readonly projectVisualsByKey: ReadonlyMap<string, BoardProjectVisual>;
   readonly projection: BoardProjectionResult;
+  readonly threadGroupsEnabled: boolean;
+  readonly effectiveThreadGroupId: string | null;
   readonly canOperate: boolean;
 }
 
@@ -463,14 +477,32 @@ export function useProjectedBoard(): ProjectedBoardContext {
   const threads = useQuietThreadShells();
   const nowMinute = useNowMinute();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const threadGroupsEnabled = useAtomValue(anyEnvironmentThreadGroupsEnabledAtom);
   const canOperate = useEnvironmentScope(masterEnvironmentId, AuthOrchestrationOperateScope);
   const localLastVisitedAtByKey = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   const projectKey = useBoardUiStore((state) => state.projectKey);
   const filterEnvironmentId = useBoardUiStore((state) => state.filterEnvironmentId);
+  const rawThreadGroupId = useBoardUiStore((state) => state.threadGroupId);
   const includeOrdinaryThreads = useBoardUiStore((state) => state.includeOrdinaryThreads);
   const doneWindow = useBoardUiStore((state) => state.doneWindow);
   const searchQuery = useBoardUiStore((state) => state.searchQuery);
+
+  const hasAnyThreadGroups = threads.some(
+    (thread) => thread.deletedAt === null && thread.group != null,
+  );
+  const effectiveThreadGroupId =
+    rawThreadGroupId === null
+      ? null
+      : rawThreadGroupId === BOARD_UNGROUPED_THREAD_GROUP_ID
+        ? threadGroupsEnabled || hasAnyThreadGroups
+          ? BOARD_UNGROUPED_THREAD_GROUP_ID
+          : null
+        : threads.some(
+              (thread) => thread.deletedAt === null && thread.group?.id === rawThreadGroupId,
+            )
+          ? rawThreadGroupId
+          : null;
 
   const bots = snapshot?.bots ?? [];
   const intakeSettings: ForkBoardIntakeSettings = snapshot?.intakeSettings ?? {
@@ -495,7 +527,7 @@ export function useProjectedBoard(): ProjectedBoardContext {
   }
 
   const parsedNowMs = Date.parse(`${nowMinute}:00Z`);
-  const projection = projectBoard({
+  const baseProjectionInput = {
     tasks: snapshot?.tasks ?? [],
     enrichmentStatuses: snapshot?.enrichmentStatuses,
     threads,
@@ -504,14 +536,38 @@ export function useProjectedBoard(): ProjectedBoardContext {
     excludedBotProjects,
     localLastVisitedAtByKey,
     nowMs: Number.isFinite(parsedNowMs) ? parsedNowMs : undefined,
+  };
+  const initialProjection = projectBoard({
+    ...baseProjectionInput,
     filters: {
       projectKey,
       environmentId: filterEnvironmentId,
+      threadGroupId: effectiveThreadGroupId,
       includeOrdinaryThreads,
       doneWindow,
       query: searchQuery,
     },
   });
+  const resolvedThreadGroupId =
+    effectiveThreadGroupId !== null &&
+    effectiveThreadGroupId !== BOARD_UNGROUPED_THREAD_GROUP_ID &&
+    !initialProjection.threadGroupOptions.some((option) => option.id === effectiveThreadGroupId)
+      ? null
+      : effectiveThreadGroupId;
+  const projection =
+    resolvedThreadGroupId === effectiveThreadGroupId
+      ? initialProjection
+      : projectBoard({
+          ...baseProjectionInput,
+          filters: {
+            projectKey,
+            environmentId: filterEnvironmentId,
+            threadGroupId: resolvedThreadGroupId,
+            includeOrdinaryThreads,
+            doneWindow,
+            query: searchQuery,
+          },
+        });
 
   return {
     masterEnvironmentId,
@@ -523,6 +579,8 @@ export function useProjectedBoard(): ProjectedBoardContext {
     projects,
     projectVisualsByKey,
     projection,
+    threadGroupsEnabled,
+    effectiveThreadGroupId: resolvedThreadGroupId,
     canOperate,
   };
 }

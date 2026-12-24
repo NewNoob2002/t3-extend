@@ -1,10 +1,11 @@
-import type {
-  EnvironmentId,
-  OrchestrationProjectShell,
-  OrchestrationV2ShellSnapshot,
-  ProjectId,
-  ScopedProjectRef,
-  ServerConfig,
+import {
+  isForkBotProjectId, // fork: hide bot workspace project from business project lists
+  type EnvironmentId,
+  type OrchestrationProjectShell,
+  type OrchestrationV2ShellSnapshot,
+  type ProjectId,
+  type ScopedProjectRef,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -105,6 +106,7 @@ export function createEnvironmentProjectAtoms(input: {
   let previousProjects: ReadonlyArray<EnvironmentProject> = [];
   const projectsAtom = Atom.make((get) => {
     const next = get(projectRefsAtom).flatMap((ref) => {
+      if (isForkBotProjectId(ref.projectId)) return []; // fork: hide bot workspace project from business project lists
       const project = get(projectAtomFamily(projectKey(ref)));
       return project === null ? [] : [project];
     });

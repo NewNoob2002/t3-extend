@@ -28,6 +28,44 @@ it.effect("hydrates PATH when the desktop handoff is absent", () =>
   }),
 );
 
+// fork: headless servers hydrate login-shell proxy variables without shadowing inherited pairs.
+it.effect("hydrates login-shell proxy variables without shadowing inherited pairs", () =>
+  Effect.gen(function* () {
+    const env: NodeJS.ProcessEnv = {
+      SHELL: "/bin/zsh",
+      PATH: "/usr/bin",
+      HTTPS_PROXY: "http://127.0.0.1:9999",
+    };
+
+    yield* fixPath().pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.Environment, env),
+      Effect.provideService(PosixShellProbeExecFile, () =>
+        [
+          "__T3CODE_ENV_PATH_START__",
+          "/opt/tools/bin",
+          "__T3CODE_ENV_PATH_END__",
+          "__T3CODE_ENV_http_proxy_START__",
+          "http://127.0.0.1:10808",
+          "__T3CODE_ENV_http_proxy_END__",
+          "__T3CODE_ENV_https_proxy_START__",
+          "http://127.0.0.1:10808",
+          "__T3CODE_ENV_https_proxy_END__",
+          "__T3CODE_ENV_no_proxy_START__",
+          "localhost,127.0.0.1",
+          "__T3CODE_ENV_no_proxy_END__",
+        ].join("\n"),
+      ),
+      Effect.provide(NodeServices.layer),
+    );
+
+    assert.equal(env.http_proxy, "http://127.0.0.1:10808");
+    assert.equal(env.HTTPS_PROXY, "http://127.0.0.1:9999");
+    assert.isUndefined(env.https_proxy);
+    assert.equal(env.no_proxy, "localhost,127.0.0.1");
+  }),
+);
+
 // The inherited PATH already holds the absolute fallback dirs, so each case only
 // depends on whether the fixture HOME has ~/.local/bin, not on this host.
 it.effect("falls back to existing CLI dirs when probes return no PATH", () =>

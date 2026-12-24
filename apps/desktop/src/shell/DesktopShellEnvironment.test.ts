@@ -625,6 +625,58 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
+  // fork: login-shell proxy vars are hydrated live without shadowing inherited pairs or sticking in cache.
+  it.effect(
+    "hydrates shell proxy variables without shadowing inherited pairs or caching them",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-shell-proxy-cache-" });
+        const env: NodeJS.ProcessEnv = {
+          SHELL: "/bin/zsh",
+          PATH: "/usr/bin",
+          HTTPS_PROXY: "http://127.0.0.1:9999",
+        };
+
+        yield* runShellEnvironment({
+          env,
+          stateDir,
+          platform: "darwin",
+          handler: () =>
+            envOutput({
+              PATH: "/opt/homebrew/bin:/usr/bin",
+              http_proxy: "http://127.0.0.1:10808",
+              https_proxy: "http://127.0.0.1:10808",
+              no_proxy: "localhost,127.0.0.1",
+            }),
+        });
+
+        assert.equal(env.http_proxy, "http://127.0.0.1:10808");
+        assert.equal(env.HTTPS_PROXY, "http://127.0.0.1:9999");
+        assert.isUndefined(env.https_proxy);
+        assert.equal(env.no_proxy, "localhost,127.0.0.1");
+
+        // Proxy values change with local proxy apps, so cache restore only brings back PATH.
+        const restartEnv: NodeJS.ProcessEnv = {
+          SHELL: "/bin/zsh",
+          PATH: "/usr/bin",
+          HTTP_PROXY: "http://127.0.0.1:8888",
+        };
+        yield* runShellEnvironment({
+          env: restartEnv,
+          stateDir,
+          platform: "darwin",
+          handler: () => ({ output: "", exitCode: 7 }),
+        });
+
+        assert.equal(restartEnv.PATH, "/opt/homebrew/bin:/usr/bin");
+        assert.equal(restartEnv.HTTP_PROXY, "http://127.0.0.1:8888");
+        assert.isUndefined(restartEnv.http_proxy);
+        assert.isUndefined(restartEnv.HTTPS_PROXY);
+        assert.isUndefined(restartEnv.no_proxy);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("retries the user's shell when only the fallback shell answered", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { SHELL: "/usr/bin/fish", PATH: "/usr/bin" };
