@@ -7,6 +7,8 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
+import { relaunchAppImage } from "../fork/appImageRelaunch.ts"; // fork:
+
 export interface ElectronAppMetadata {
   readonly appVersion: string;
   readonly appPath: string;
@@ -182,6 +184,7 @@ export const make = ElectronApp.of({
   }),
   relaunch: Effect.fn("ElectronApp.relaunch")(function (options) {
     return Effect.sync(() => {
+      if (relaunchAppImage(options)) return; // fork: see relaunchAppImage
       Electron.app.relaunch(options);
     });
   }),
