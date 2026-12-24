@@ -13,7 +13,6 @@ import {
 import { useState } from "react";
 
 import ChatMarkdown from "../../components/ChatMarkdown";
-import { cancelHeldComposerSend } from "../../components/chat/preparingComposerImages";
 import { Button } from "../../components/ui/button";
 import {
   Select,
@@ -22,9 +21,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { composerTargetKey, useComposerDraftStore, type DraftId } from "../../composerDraftStore";
+import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
 import { useT } from "../../hooks/useT";
 import { useEnvironmentProviders } from "../../state/environments";
+import { changeCrewDraftModel } from "../crew/crewDraftModel";
 import { findCrewModel } from "../crew/crewForm.logic";
 import { BoardTaskKindBadge } from "./BoardTaskKindBadge";
 import { useBoardDraftLinkStore } from "./boardDraftLinkStore";
@@ -62,20 +62,27 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
   const briefMarkdown = crew === null ? taskBrief : `${buildCrewBrief(crew)}\n\n---\n${taskBrief}`;
 
   const chooseCrew = (next: ForkCrew | null) => {
-    setCrew(draftId, next);
     const selection = next === null ? null : resolveCrewOwnerModel(next);
     const found = selection === null ? null : findCrewModel(providers, selection);
-    if (selection === null || found === null) return;
     // This draft only: a crew's model must not become the remembered default.
-    const modelSelection = normalizeSelectionOptions(
-      createModelSelection(selection.instanceId, selection.model, selection.options),
-      found.provider.driver,
-      found.model.capabilities,
+    const modelSelection =
+      selection === null || found === null
+        ? null
+        : normalizeSelectionOptions(
+            createModelSelection(selection.instanceId, selection.model, selection.options),
+            found.provider.driver,
+            found.model.capabilities,
+          );
+    setCrew(
+      draftId,
+      next,
+      changeCrewDraftModel(draftId, attached.crewModel ?? null, modelSelection),
     );
-    cancelHeldComposerSend(composerTargetKey(draftId));
-    useComposerDraftStore
-      .getState()
-      .setModelSelection(draftId, modelSelection, { explicit: true, replaceOptions: true });
+  };
+
+  const detach = () => {
+    changeCrewDraftModel(draftId, attached.crewModel ?? null, null);
+    detachTask(draftId);
   };
 
   return (
@@ -139,12 +146,7 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
               </>
             )}
           </Button>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={t("Detach task")}
-            onClick={() => detachTask(draftId)}
-          >
+          <Button size="icon-xs" variant="ghost" aria-label={t("Detach task")} onClick={detach}>
             <XIcon className="size-3.5 text-muted-foreground" />
           </Button>
         </div>

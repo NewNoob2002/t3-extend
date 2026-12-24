@@ -41,6 +41,7 @@ import { assetEnvironment } from "../../state/assets";
 import { useProjects } from "../../state/entities";
 import { readPreparedConnection } from "../../state/session";
 import { openNewThreadAsPicked } from "../chatTabsNewThread";
+import type { CrewDraftModel } from "../crew/crewDraftModel";
 import { forkBoardCommands, useBoardEnvironments } from "./boardStore";
 
 export interface AttachedBoardTaskDraft {
@@ -61,13 +62,18 @@ export interface AttachedBoardTaskDraft {
   readonly projectLabel: string | null;
   /** Snapshot of the crew picked for this draft; its brief leads the first message. */
   readonly crew?: ForkCrew | null;
+  readonly crewModel?: CrewDraftModel | null;
 }
 
 interface BoardDraftLinkStoreState {
   readonly attachedByDraftId: Readonly<Record<string, AttachedBoardTaskDraft>>;
   readonly attachTask: (attached: AttachedBoardTaskDraft) => void;
   readonly detachTask: (draftId: DraftId) => void;
-  readonly setCrew: (draftId: DraftId, crew: ForkCrew | null) => void;
+  readonly setCrew: (
+    draftId: DraftId,
+    crew: ForkCrew | null,
+    crewModel: CrewDraftModel | null,
+  ) => void;
 }
 
 export const useBoardDraftLinkStore = create<BoardDraftLinkStoreState>()((set) => ({
@@ -79,12 +85,15 @@ export const useBoardDraftLinkStore = create<BoardDraftLinkStoreState>()((set) =
         [attached.draftId]: attached,
       },
     })),
-  setCrew: (draftId, crew) =>
+  setCrew: (draftId, crew, crewModel) =>
     set((state) => {
       const attached = state.attachedByDraftId[draftId];
       if (!attached) return state;
       return {
-        attachedByDraftId: { ...state.attachedByDraftId, [draftId]: { ...attached, crew } },
+        attachedByDraftId: {
+          ...state.attachedByDraftId,
+          [draftId]: { ...attached, crew, crewModel },
+        },
       };
     }),
   detachTask: (draftId) =>
