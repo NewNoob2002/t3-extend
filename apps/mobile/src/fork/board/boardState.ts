@@ -130,6 +130,8 @@ export function useBoard(projectKey: string | null) {
     projects,
     projection,
     canOperate,
+    // Absent on hosts older than saved crews.
+    crews: snapshot?.crews ?? [],
     status:
       snapshot !== null
         ? ("ready" as const)
