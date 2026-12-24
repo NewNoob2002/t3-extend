@@ -66,22 +66,22 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
     const selection = next === null ? null : resolveCrewOwnerModel(next);
     const found = selection === null ? null : findCrewModel(providers, selection);
     if (selection === null || found === null) return;
-    // Same store writes as a pick in the composer's model picker.
+    // This draft only: a crew's model must not become the remembered default.
     const modelSelection = normalizeSelectionOptions(
       createModelSelection(selection.instanceId, selection.model, selection.options),
       found.provider.driver,
       found.model.capabilities,
     );
-    const store = useComposerDraftStore.getState();
     cancelHeldComposerSend(composerTargetKey(draftId));
-    store.setModelSelection(draftId, modelSelection, { explicit: true, replaceOptions: true });
-    store.setStickyModelSelection(modelSelection);
+    useComposerDraftStore
+      .getState()
+      .setModelSelection(draftId, modelSelection, { explicit: true, replaceOptions: true });
   };
 
   return (
     <div
       data-fork-board-draft-banner=""
-      className="mx-auto mb-2 w-full max-w-3xl rounded-xl border border-border/70 bg-card/85 px-3 py-2 text-xs shadow-2xs"
+      className="@container/board-draft mx-auto mb-2 w-full max-w-3xl rounded-xl border border-border/70 bg-card/85 px-3 py-2 text-xs shadow-2xs"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -95,7 +95,7 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
               {attached.attachments.length}
             </span>
           ) : null}
-          <span className="hidden shrink-0 text-2xs text-muted-foreground/80 sm:inline">
+          <span className="hidden shrink-0 text-2xs text-muted-foreground/80 @2xl/board-draft:inline">
             · {t("Links to this task when sent")}
           </span>
         </div>

@@ -344,6 +344,7 @@ function CrewEditor({
       <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
         {t("Crew name")}
         <Input
+          autoFocus
           value={form.name}
           maxLength={CREW_NAME_MAX}
           onChange={(event) => onChange({ ...form, name: event.target.value })}

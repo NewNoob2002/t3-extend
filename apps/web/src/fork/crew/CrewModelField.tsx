@@ -4,6 +4,7 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 
 import { ProviderModelPicker } from "../../components/chat/ProviderModelPicker";
 import { TraitsPicker } from "../../components/chat/TraitsPicker";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../../components/settings/settingsLayout";
 import { Button } from "../../components/ui/button";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useT } from "../../hooks/useT";
@@ -48,6 +49,7 @@ export function CrewModelField({
           activeInstanceId={shownEntry.instanceId}
           model={selection?.model ?? shownEntry.models[0]?.slug ?? ""}
           lockedProvider={null}
+          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
           instanceEntries={entries}
           modelOptionsByInstance={modelOptions}
           {...(triggerLabel === undefined ? {} : { triggerLabel })}
@@ -65,6 +67,7 @@ export function CrewModelField({
           model={selection.model}
           modelOptions={selection.options ?? []}
           allowPromptInjectedEffort={false}
+          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
           onModelOptionsChange={(options) =>
             onChange(createModelSelection(selection.instanceId, selection.model, options))
           }
