@@ -16,6 +16,7 @@ import {
   type ForkBoardStage,
   type ForkBoardTask,
   type ForkBoardTaskKind,
+  type ForkCrew,
   type ProjectId,
   type ScopedProjectRef,
   type ThreadId,
@@ -58,12 +59,15 @@ export interface AttachedBoardTaskDraft {
   readonly stage: ForkBoardStage;
   readonly existingLinksCount: number;
   readonly projectLabel: string | null;
+  /** Snapshot of the crew picked for this draft; its brief leads the first message. */
+  readonly crew?: ForkCrew | null;
 }
 
 interface BoardDraftLinkStoreState {
   readonly attachedByDraftId: Readonly<Record<string, AttachedBoardTaskDraft>>;
   readonly attachTask: (attached: AttachedBoardTaskDraft) => void;
   readonly detachTask: (draftId: DraftId) => void;
+  readonly setCrew: (draftId: DraftId, crew: ForkCrew | null) => void;
 }
 
 export const useBoardDraftLinkStore = create<BoardDraftLinkStoreState>()((set) => ({
@@ -75,6 +79,14 @@ export const useBoardDraftLinkStore = create<BoardDraftLinkStoreState>()((set) =
         [attached.draftId]: attached,
       },
     })),
+  setCrew: (draftId, crew) =>
+    set((state) => {
+      const attached = state.attachedByDraftId[draftId];
+      if (!attached) return state;
+      return {
+        attachedByDraftId: { ...state.attachedByDraftId, [draftId]: { ...attached, crew } },
+      };
+    }),
   detachTask: (draftId) =>
     set((state) => {
       if (!(draftId in state.attachedByDraftId)) return state;

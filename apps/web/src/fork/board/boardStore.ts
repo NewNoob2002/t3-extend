@@ -199,6 +199,8 @@ interface BoardUiStoreState {
   readonly createDialogOpen: boolean;
   readonly createDialogStage: ForkBoardActiveStage;
   readonly archiveSheetOpen: boolean;
+  readonly crewsDialogOpen: boolean;
+  readonly setCrewsDialogOpen: (open: boolean) => void;
   readonly botDockOpen: boolean;
   readonly botSelectedTopicId: ThreadId | null;
   readonly botDraftMode: boolean;
@@ -259,6 +261,8 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
       createDialogOpen: false,
       createDialogStage: "todo",
       archiveSheetOpen: false,
+      crewsDialogOpen: false,
+      setCrewsDialogOpen: (crewsDialogOpen) => set({ crewsDialogOpen }),
       botDockOpen: false,
       botSelectedTopicId: null,
       botDraftMode: false,
@@ -344,6 +348,11 @@ function useForkBoardSnapshot(environmentId: EnvironmentId | null) {
   const snapshot = AsyncResult.value(result).pipe(Option.getOrNull);
   const loading = AsyncResult.isWaiting(result) && snapshot === null;
   return { snapshot, loading };
+}
+
+/** The host's saved crews; null when it has none to offer (older host, or not loaded). */
+export function useBoardCrews(environmentId: EnvironmentId | null) {
+  return useForkBoardSnapshot(environmentId).snapshot?.crews ?? null;
 }
 
 /** Unfiltered, streaming-quiet Needs Review badge counter for global sidebar and BotPage. */

@@ -10,6 +10,7 @@ import {
   PanelLeftIcon,
   PlusIcon,
   Settings2Icon,
+  UsersIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -21,7 +22,12 @@ import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { SidebarInset } from "../../components/ui/sidebar";
 import { isElectron } from "../../env";
 import { useT } from "../../hooks/useT";
-import { useBoardNeedsYouCount, useBoardUiStore, useBotScheduledTasks } from "../board/boardStore";
+import {
+  useBoardCrews,
+  useBoardNeedsYouCount,
+  useBoardUiStore,
+  useBotScheduledTasks,
+} from "../board/boardStore";
 import { BotDraftPane } from "./BotDraftPane";
 import { BotSettingsDialog } from "./BotSettingsDialog";
 import { BotTopicHeaderMenu } from "./BotTopicHeaderMenu";
@@ -49,6 +55,7 @@ export function BotPage() {
   const renameCancelledRef = useRef(false);
 
   const topics = useBotTopics({ loadArchived: botSidebarOpen || mobileDrawerOpen });
+  const crews = useBoardCrews(topics.masterEnvironmentId);
   const { enabledCount: enabledSchedulesCount } = useBotScheduledTasks(
     topics.masterEnvironmentId,
     topics.bot?.projectId ?? null,
@@ -296,6 +303,22 @@ export function BotPage() {
               />
             ) : null}
           </SharedTooltipTrigger>
+
+          {crews !== null ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  aria-label={t("Crews")}
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => useBoardUiStore.getState().setCrewsDialogOpen(true)}
+                />
+              }
+              label={t("Crews")}
+            >
+              <UsersIcon className="size-4" />
+            </SharedTooltipTrigger>
+          ) : null}
 
           {topics.canOperate ? (
             <SharedTooltipTrigger

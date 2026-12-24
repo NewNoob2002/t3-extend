@@ -1,13 +1,19 @@
 // fork: command palette entries for Bot and the four-swimlane Project Board.
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { BotIcon, LayoutDashboardIcon, PlusIcon } from "lucide-react";
+import { BotIcon, LayoutDashboardIcon, PlusIcon, UsersIcon } from "lucide-react";
 
 import {
   ITEM_ICON_CLASS,
   type CommandPaletteActionItem,
 } from "../../components/CommandPalette.logic";
 import { useT } from "../../hooks/useT";
-import { useBoardUiStore, useBotAttentionStatus, useCanOperateBoard } from "./boardStore";
+import {
+  useBoardCrews,
+  useBoardUiStore,
+  useBotAttentionStatus,
+  useCanOperateBoard,
+  useMasterBoardEnvironmentId,
+} from "./boardStore";
 
 export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
   const t = useT();
@@ -15,6 +21,7 @@ export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
   const pathname = useLocation({ select: (location) => location.pathname });
   const canOperate = useCanOperateBoard();
   const botAttention = useBotAttentionStatus();
+  const crews = useBoardCrews(useMasterBoardEnvironmentId());
 
   return [
     {
@@ -42,6 +49,20 @@ export function useForkBoardPaletteItems(): CommandPaletteActionItem[] {
         await navigate({ to: "/board" });
       },
     },
+    ...(crews !== null
+      ? [
+          {
+            kind: "action" as const,
+            value: "action:fork:open-crews",
+            title: t("Crews"),
+            searchTerms: ["crew", "team", "roles", "团队"],
+            icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              useBoardUiStore.getState().setCrewsDialogOpen(true);
+            },
+          },
+        ]
+      : []),
     ...(canOperate
       ? [
           {

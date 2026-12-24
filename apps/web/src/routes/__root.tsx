@@ -22,6 +22,7 @@ import { CommandPalette } from "../components/CommandPalette";
 import { PetMainWindowCoordinator } from "../fork/pet/PetMainWindowCoordinator"; // fork: desktop pet
 import { ThreadBookmarksDialogHost } from "../fork/bookmarks/ThreadBookmarksDialog"; // fork: message bookmarks
 import { PromptShortcutDialogHost } from "../fork/promptShortcuts/PromptShortcutDialog"; // fork: prompt shortcuts
+import { CrewsDialogHost } from "../fork/crew/CrewsDialog"; // fork: saved crews
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
@@ -220,6 +221,7 @@ function RootRouteBranch() {
       <CustomSnoozeDialogHost />
       <ThreadBookmarksDialogHost /> {/* fork: message bookmarks */}
       <PromptShortcutDialogHost /> {/* fork: prompt shortcuts */}
+      <CrewsDialogHost /> {/* fork: saved crews */}
       <ThreadGroupDialogHost />
       {/* fork: Markdown export */}
       <ThreadExportDialogHost />

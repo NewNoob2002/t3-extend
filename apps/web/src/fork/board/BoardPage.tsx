@@ -25,7 +25,14 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArchiveIcon, LayoutGridIcon, PlusIcon, Rows3Icon, Settings2Icon } from "lucide-react";
+import {
+  ArchiveIcon,
+  LayoutGridIcon,
+  PlusIcon,
+  Rows3Icon,
+  Settings2Icon,
+  UsersIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
@@ -54,7 +61,7 @@ import { BoardProjectBadge } from "./BoardProjectBadge";
 import { ForkBoardIntakeSettingsDialog } from "./ForkBoardIntakeSettingsDialog";
 import { ForkBoardQuickCaptureBar } from "./ForkBoardQuickCaptureBar";
 import { useOpenBoardTaskChat } from "./boardDraftLinkStore";
-import { forkBoardCommands, useBoardUiStore, useProjectedBoard } from "./boardStore";
+import { forkBoardCommands, useBoardCrews, useBoardUiStore, useProjectedBoard } from "./boardStore";
 
 const ALL_VALUE = "__all__";
 const LANES: ReadonlyArray<BoardLaneId> = ["todo", "doing", "review", "done"];
@@ -91,6 +98,7 @@ export function BoardPage() {
     intakeSettings,
     canOperate,
   } = useProjectedBoard();
+  const crews = useBoardCrews(masterEnvironmentId);
   const { openTaskChat } = useOpenBoardTaskChat();
   const [intakeSettingsOpen, setIntakeSettingsOpen] = useState(false);
   const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
@@ -520,6 +528,22 @@ export function BoardPage() {
           >
             <ArchiveIcon className="size-4" />
           </SharedTooltipTrigger>
+
+          {crews !== null ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  aria-label={t("Crews")}
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => useBoardUiStore.getState().setCrewsDialogOpen(true)}
+                />
+              }
+              label={t("Crews")}
+            >
+              <UsersIcon className="size-4" />
+            </SharedTooltipTrigger>
+          ) : null}
 
           {canOperate ? (
             <SharedTooltipTrigger

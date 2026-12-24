@@ -1230,7 +1230,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const effectiveMessageText = attachedBoardTask // fork: board draft card link
-      ? formatBoardTaskMessage(attachedBoardTask, messageTextForSend) // fork: board draft card link
+      ? formatBoardTaskMessage(attachedBoardTask, messageTextForSend, attachedBoardTask.crew) // fork: board draft card link
       : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT; // fork: board draft card link
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
