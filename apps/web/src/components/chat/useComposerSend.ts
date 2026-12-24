@@ -1,3 +1,4 @@
+import { formatBoardTaskMessage } from "@t3tools/client-runtime/fork/board/boardTasks"; // fork: board draft card link
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -99,7 +100,6 @@ import {
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import {
   // fork: board draft card link
-  formatAttachedBoardTaskMessage, // fork: board draft card link
   getAttachedBoardTask, // fork: board draft card link
   linkAttachedBoardTaskOnSend, // fork: board draft card link
 } from "../../fork/board/boardDraftLinkStore"; // fork: board draft card link
@@ -1230,7 +1230,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const effectiveMessageText = attachedBoardTask // fork: board draft card link
-      ? formatAttachedBoardTaskMessage(attachedBoardTask, messageTextForSend) // fork: board draft card link
+      ? formatBoardTaskMessage(attachedBoardTask, messageTextForSend) // fork: board draft card link
       : messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT; // fork: board draft card link
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,

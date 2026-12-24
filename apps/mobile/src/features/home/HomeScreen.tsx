@@ -131,6 +131,7 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { useThreadListViewPreferences } from "../../fork/threadListView"; // fork: thread list views
+import { BoardHomeEntry } from "../../fork/board/BoardHomeEntry"; // fork: project board
 import {
   NESTED_ROW_INDENT,
   ThreadListV2GroupHeader,
@@ -1044,6 +1045,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
+      <BoardHomeEntry />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}

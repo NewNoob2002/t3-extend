@@ -56,6 +56,8 @@ import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { ThreadOutputsRouteScreen } from "./features/outputs/ThreadOutputsRouteScreen"; // fork: outputs
 import { ThreadFindRouteScreen } from "./fork/ThreadFindRouteScreen"; // fork: tool search
+import { BoardRouteScreen } from "./fork/board/BoardRouteScreen"; // fork: project board
+import { BoardTaskRouteScreen } from "./fork/board/BoardTaskRouteScreen"; // fork: project board
 import { ThreadBookmarksRouteScreen } from "./features/bookmarks/ThreadBookmarksRouteScreen"; // fork: message bookmarks
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
 import {
@@ -806,6 +808,15 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadOutputs: createNativeStackScreen({
       screen: ThreadOutputsRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/outputs`,
+      options: pageRoute({ header: "solid" }),
+    }),
+    // fork: project board
+    Board: createNativeStackScreen({
+      screen: BoardRouteScreen,
+      options: pageRoute({ header: "solid" }),
+    }),
+    BoardTask: createNativeStackScreen({
+      screen: BoardTaskRouteScreen,
       options: pageRoute({ header: "solid" }),
     }),
     // fork: tool search

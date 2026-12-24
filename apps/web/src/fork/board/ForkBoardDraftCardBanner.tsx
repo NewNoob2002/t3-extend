@@ -1,4 +1,5 @@
 // fork: compact draft-composer banner displaying the attached board task card (expandable preview + one-click detach).
+import { buildBoardTaskBriefMarkdown } from "@t3tools/client-runtime/fork/board/boardTasks";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -13,7 +14,7 @@ import { Button } from "../../components/ui/button";
 import { useT } from "../../hooks/useT";
 import type { DraftId } from "../../composerDraftStore";
 import { BoardTaskKindBadge } from "./BoardTaskKindBadge";
-import { buildBoardTaskBriefMarkdown, useBoardDraftLinkStore } from "./boardDraftLinkStore";
+import { useBoardDraftLinkStore } from "./boardDraftLinkStore";
 
 interface ForkBoardDraftCardBannerProps {
   readonly draftId: DraftId | null;

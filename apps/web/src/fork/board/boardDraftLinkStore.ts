@@ -1,10 +1,8 @@
 // fork: attaches a project board task card to a native draft chat (never auto-sends; links & moves to Doing on send).
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { resolveBoardTaskProject } from "@t3tools/client-runtime/fork/board/boardTasks";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import {
-  deriveLogicalProjectKeyFromSettings,
-  selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
   awaitAtomResult,
   isAtomCommandInterrupted,
@@ -12,7 +10,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  FORK_BOT_PROJECT_ID_PREFIX,
   type EnvironmentId,
   type ForkBoardAcceptanceItem,
   type ForkBoardAttachment,
@@ -90,57 +87,6 @@ export const useBoardDraftLinkStore = create<BoardDraftLinkStoreState>()((set) =
 export function getAttachedBoardTask(draftId: DraftId | null): AttachedBoardTaskDraft | null {
   if (draftId === null) return null;
   return useBoardDraftLinkStore.getState().attachedByDraftId[draftId] ?? null;
-}
-
-export function buildBoardTaskBriefMarkdown(
-  task: Pick<
-    AttachedBoardTaskDraft,
-    | "code"
-    | "title"
-    | "description"
-    | "taskKind"
-    | "rawInput"
-    | "confirmedScope"
-    | "constraints"
-    | "acceptance"
-  >,
-): string {
-  const kindPrefix = task.taskKind ? `[${task.taskKind}] ` : "";
-  const sections: Array<string> = [`### ${task.code} · ${kindPrefix}${task.title}`];
-  const summary = task.description.trim();
-  if (summary.length > 0) {
-    sections.push(summary);
-  }
-  const confirmed = task.confirmedScope.trim();
-  if (confirmed.length > 0) {
-    sections.push(`**已确认范围**\n${confirmed}`);
-  }
-  const raw = task.rawInput.trim();
-  if (raw.length > 0 && raw !== summary && raw !== task.title.trim()) {
-    sections.push(`**原始想法**\n${raw}`);
-  }
-  const constraints = task.constraints.trim();
-  if (constraints.length > 0) {
-    sections.push(`**约束与待定**\n${constraints}`);
-  }
-  if (task.acceptance.length > 0) {
-    sections.push(
-      `**验收标准**\n${task.acceptance.map((item) => `- [${item.done ? "x" : " "}] ${item.text}`).join("\n")}`,
-    );
-  }
-  return sections.join("\n\n");
-}
-
-export function formatAttachedBoardTaskMessage(
-  attached: AttachedBoardTaskDraft,
-  userMessageText: string,
-): string {
-  const brief = buildBoardTaskBriefMarkdown(attached);
-  const trimmedUser = userMessageText.trim();
-  if (trimmedUser.length === 0) {
-    return `${brief}\n\n请基于以上任务卡内容协助推进。`;
-  }
-  return `${trimmedUser}\n\n---\n${brief}`;
 }
 
 export async function linkAttachedBoardTaskOnSend(input: {
@@ -303,29 +249,15 @@ export function useOpenBoardTaskChat() {
     if (override) {
       return scopeProjectRef(override.environmentId, override.projectId);
     }
-    if (!task.projectKey) return null;
-    const connectedIds = new Set(
-      environments.filter((env) => env.connected).map((env) => env.environmentId),
-    );
-    const candidates = rawProjects.filter((project) => {
-      if (project.id.startsWith(FORK_BOT_PROJECT_ID_PREFIX)) return false;
-      const logicalKey = deriveLogicalProjectKeyFromSettings(project, groupingSettings);
-      return logicalKey === task.projectKey || project.id === task.projectKey;
+    return resolveBoardTaskProject({
+      task,
+      masterEnvironmentId,
+      connectedEnvironmentIds: new Set(
+        environments.filter((env) => env.connected).map((env) => env.environmentId),
+      ),
+      rawProjects,
+      groupingSettings,
     });
-    if (candidates.length === 0) return null;
-    const score = (project: (typeof candidates)[number]): number => {
-      const isConnected = connectedIds.has(project.environmentId) ? 10 : 0;
-      const matchesPreferred =
-        task.preferredEnvironmentId !== null &&
-        project.environmentId === task.preferredEnvironmentId
-          ? 5
-          : 0;
-      const matchesMaster =
-        masterEnvironmentId !== null && project.environmentId === masterEnvironmentId ? 2 : 0;
-      return isConnected + matchesPreferred + matchesMaster;
-    };
-    const best = candidates.toSorted((left, right) => score(right) - score(left))[0];
-    return best ? scopeProjectRef(best.environmentId, best.id) : null;
   };
 
   const openTaskChat = async (input: {

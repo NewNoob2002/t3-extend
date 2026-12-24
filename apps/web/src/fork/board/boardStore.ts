@@ -1,7 +1,6 @@
 // fork: client state, RPC subscriptions, commands, and board projection hook.
 import { useAtomValue } from "@effect/atom-react";
 import {
-  boardProjectMemberKey,
   countBoardNeedsYou,
   deriveBotAttentionStatus,
   projectBoard,
@@ -13,9 +12,10 @@ import {
   type BotAttentionStatus,
 } from "@t3tools/client-runtime/fork/board/boardProjection";
 import {
-  deriveLogicalProjectKeyFromSettings,
-  selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
+  collectExcludedBotProjects,
+  groupBoardProjects,
+} from "@t3tools/client-runtime/fork/board/boardTasks";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -298,34 +298,6 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
   ),
 );
 
-function isForkBotProjectId(projectId: ProjectId): boolean {
-  return projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX);
-}
-
-function collectExcludedBotProjects(input: {
-  readonly masterEnvironmentId: EnvironmentId | null;
-  readonly bots: ReadonlyArray<ForkBotRecord>;
-  readonly rawProjects: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly id: ProjectId;
-  }>;
-}): ReadonlySet<string> {
-  const excluded = new Set<string>();
-  if (input.masterEnvironmentId !== null) {
-    for (const bot of input.bots) {
-      if (bot.projectId !== null) {
-        excluded.add(boardProjectMemberKey(input.masterEnvironmentId, bot.projectId));
-      }
-    }
-  }
-  for (const project of input.rawProjects) {
-    if (isForkBotProjectId(project.id)) {
-      excluded.add(boardProjectMemberKey(project.environmentId, project.id));
-    }
-  }
-  return excluded;
-}
-
 export function useMasterBoardEnvironmentId(): EnvironmentId | null {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
@@ -491,52 +463,16 @@ export function useProjectedBoard(): ProjectedBoardContext {
     rawProjects,
   });
 
-  const projectsByKey = new Map<
-    string,
-    {
-      label: string;
-      memberKeys: Set<string>;
-      projectIds: Set<string>;
-      samples: Array<(typeof rawProjects)[number]>;
-    }
-  >();
-  for (const project of rawProjects) {
-    if (excludedBotProjects.has(boardProjectMemberKey(project.environmentId, project.id))) {
-      continue;
-    }
-    const key = deriveLogicalProjectKeyFromSettings(project, groupingSettings);
-    const existing = projectsByKey.get(key);
-    if (existing) {
-      existing.memberKeys.add(boardProjectMemberKey(project.environmentId, project.id));
-      existing.projectIds.add(project.id);
-      existing.samples.push(project);
-    } else {
-      projectsByKey.set(key, {
-        label: project.title,
-        memberKeys: new Set([boardProjectMemberKey(project.environmentId, project.id)]),
-        projectIds: new Set([project.id]),
-        samples: [project],
-      });
-    }
-  }
-  const projects: Array<BoardProjectInfo> = [];
+  const projects = groupBoardProjects({
+    masterEnvironmentId,
+    rawProjects,
+    excludedBotProjects,
+    groupingSettings,
+  });
   const projectVisualsByKey = new Map<string, BoardProjectVisual>();
-  for (const [key, value] of projectsByKey.entries()) {
-    projects.push({
-      projectKey: key,
-      label: value.label,
-      memberKeys: value.memberKeys,
-      projectIds: value.projectIds,
-    });
-    const sortedSamples = value.samples.toSorted((left, right) => {
-      const leftPreferred = left.environmentId === masterEnvironmentId ? 1 : 0;
-      const rightPreferred = right.environmentId === masterEnvironmentId ? 1 : 0;
-      return rightPreferred - leftPreferred;
-    });
-    const [primary, ...fallbacks] = sortedSamples;
-    if (primary) {
-      projectVisualsByKey.set(key, { primary, fallbacks });
-    }
+  for (const { projectKey: key, members } of projects) {
+    const [primary, ...fallbacks] = members;
+    if (primary) projectVisualsByKey.set(key, { primary, fallbacks });
   }
 
   const parsedNowMs = Date.parse(`${nowMinute}:00Z`);

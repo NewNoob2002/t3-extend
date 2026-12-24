@@ -4,6 +4,27 @@ export default {
   "Bot has new updates": "Bot 有新消息待查看",
   "Bot is working": "Bot 正在处理中",
   "Switch to floating window": "切回右下角悬浮窗",
+  // fork: the board on the phone
+  "Assign this task to a project on your computer first.": "请先在电脑上给这个任务指定项目。",
+  "Board unavailable": "看板不可用",
+  "Choose the computer whose board to show": "选择要显示哪台电脑的看板",
+  "Connect to a computer running T3 Extend 0.1.17-1.17 or later to use its board.":
+    "连接运行 T3 Extend 0.1.17-1.17 或更高版本的电脑后，才能使用它的看板。",
+  Constraints: "约束与待定",
+  "Could not move the task. Check the connection and try again.":
+    "无法移动任务。请检查连接后重试。",
+  "Could not save the task. Check the connection and try again.":
+    "无法保存任务。请检查连接后重试。",
+  "Filter the board by project": "按项目筛选看板",
+  "It may have been deleted, or its computer is offline.": "任务可能已被删除，或所在的电脑不在线。",
+  "Jot down a task…": "随手记一个任务…",
+  "Linked chats": "关联的对话",
+  "Original idea": "原始想法",
+  "Quick capture": "速记",
+  "Task not found": "找不到任务",
+  "The chat was sent, but its board card was not updated.": "对话已发送，但看板卡片没有更新。",
+  "{count} attachments. Open the board on a computer to see them.":
+    "有 {count} 个附件，请在电脑的看板上查看。",
   Board: "看板",
   "board|To do": "待办",
   "board|Doing": "在做",

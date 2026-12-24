@@ -77,6 +77,8 @@ import {
   resolveSelectableModelSelection,
 } from "../../lib/modelOptions";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { useT } from "../../hooks/useT"; // fork: project board
+import { linkBoardTaskOnSend } from "../../fork/board/boardDraftLinks"; // fork: project board
 import {
   useRemoteConnections,
   useRemoteEnvironmentRuntime,
@@ -169,6 +171,7 @@ export function NewTaskDraftScreen(props: {
   readonly incomingShareId?: string;
 }) {
   const gt = useGT();
+  const t = useT(); // fork: project board
   const m = useMessages();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
   const projects = useProjects();
@@ -723,6 +726,10 @@ export function NewTaskDraftScreen(props: {
       CommonActions.setParams(
         submittedThreadParams(String(message.environmentId), String(message.threadId)),
       ),
+    );
+    // fork: a draft opened from a board card links the new thread to it.
+    void linkBoardTaskOnSend(draftKey, message, () =>
+      Dialog.alert(t("The chat was sent, but its board card was not updated.")),
     );
     // The composer has moved to the submitted thread; a pick still converting
     // would otherwise resurrect this draft.
