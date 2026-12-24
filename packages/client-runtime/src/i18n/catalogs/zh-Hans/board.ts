@@ -8,6 +8,9 @@ export default {
   "Assign this task to a project on your computer first.": "请先在电脑上给这个任务指定项目。",
   "Board unavailable": "看板不可用",
   "Choose the computer whose board to show": "选择要显示哪台电脑的看板",
+  Crew: "团队",
+  "Choose a crew": "选择团队",
+  "board crew|None": "不使用团队",
   "Connect to a computer running T3 Extend 0.1.17-1.17 or later to use its board.":
     "连接运行 T3 Extend 0.1.17-1.17 或更高版本的电脑后，才能使用它的看板。",
   Constraints: "约束与待定",

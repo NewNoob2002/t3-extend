@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/fork/board/boardTasks";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type { ForkBoardActiveStage } from "@t3tools/contracts";
+import { resolveCrewOwnerModel } from "@t3tools/shared/forkCrew";
+import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -17,14 +19,17 @@ import { NavigationRow } from "../../components/ui/NavigationRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { ListFilterMenu } from "../../features/layout/workspace/ListFilterMenu";
 import { useSelectWorkspaceDetail } from "../../features/layout/workspace/useSelectWorkspaceDetail";
 import { useT } from "../../hooks/useT";
-import { useProjects } from "../../state/entities";
+import { buildModelOptions, serverConfigForCwd } from "../../lib/modelOptions";
+import { useProjects, useServerConfigs } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   createNewTaskDraft,
   setComposerDraftText,
+  updateComposerDraftSettings,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
 import { rememberBoardDraft } from "./boardDraftLinks";
@@ -39,10 +44,12 @@ export function BoardTaskRouteScreen({ route }: StaticScreenProps<{ readonly tas
   const selectDetail = useSelectWorkspaceDetail();
   const board = useBoard(null);
   const rawProjects = useProjects();
+  const serverConfigs = useServerConfigs();
   const groupingSettings = useMobileProjectGroupingSettings();
   const moveStage = useAtomCommand(boardCommands.moveStage, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [crewId, setCrewId] = useState<string | null>(null);
   const card = findBoardCard(board.projection, route.params.taskId);
   const task = card?.task ?? null;
   const close = () => navigation.goBack();
@@ -64,6 +71,9 @@ export function BoardTaskRouteScreen({ route }: StaticScreenProps<{ readonly tas
   }
 
   const boardEnvironmentId = board.environmentId;
+  // A crew deleted on the computer while this screen is open counts as none.
+  const crew = board.crews.find((candidate) => candidate.id === crewId) ?? null;
+  const noCrewLabel = t("None", undefined, "board crew");
   const status = boardRunStatusLabel(t, card.runStatus);
   const attachmentCount = task.attachments?.length ?? 0;
   const move = async (stage: ForkBoardActiveStage) => {
@@ -91,11 +101,11 @@ export function BoardTaskRouteScreen({ route }: StaticScreenProps<{ readonly tas
       rawProjects,
       groupingSettings,
     });
-    const title = rawProjects.find(
+    const projectShell = rawProjects.find(
       (candidate) =>
         candidate.id === project?.projectId && candidate.environmentId === project.environmentId,
-    )?.title;
-    if (project === null || title === undefined) {
+    );
+    if (project === null || projectShell === undefined) {
       setError(t("Assign this task to a project on your computer first."));
       return;
     }
@@ -105,11 +115,40 @@ export function BoardTaskRouteScreen({ route }: StaticScreenProps<{ readonly tas
     const draftId = createNewTaskDraft(project);
     setComposerDraftText(
       draftId,
-      formatBoardTaskMessage({ ...task, taskKind: task.taskKind ?? null }, ""),
+      formatBoardTaskMessage({ ...task, taskKind: task.taskKind ?? null }, "", crew),
     );
+    // The owner's model only applies where the draft's computer offers it.
+    const ownerModel = crew ? resolveCrewOwnerModel(crew) : null;
+    const option = ownerModel
+      ? buildModelOptions(
+          serverConfigForCwd(serverConfigs.get(project.environmentId), projectShell.workspaceRoot),
+          null,
+          undefined,
+          project.projectId,
+          true,
+        ).find(
+          (candidate) =>
+            candidate.selection.instanceId === ownerModel.instanceId &&
+            candidate.selection.model === ownerModel.model,
+        )
+      : undefined;
+    if (ownerModel && option) {
+      updateComposerDraftSettings(draftId, {
+        modelSelection: normalizeSelectionOptions(
+          ownerModel.options
+            ? { ...option.selection, options: ownerModel.options }
+            : option.selection,
+          option.providerDriver,
+          option.capabilities,
+        ),
+      });
+    }
     rememberBoardDraft(draftId, { environmentId: boardEnvironmentId, task });
     setPending(false);
-    selectDetail({ name: "Thread", params: { draft: { ...project, title, draftId } } });
+    selectDetail({
+      name: "Thread",
+      params: { draft: { ...project, title: projectShell.title, draftId } },
+    });
   };
 
   return (
@@ -143,6 +182,30 @@ export function BoardTaskRouteScreen({ route }: StaticScreenProps<{ readonly tas
             <Text accessibilityRole="alert" className="text-danger-foreground">
               {error}
             </Text>
+          ) : null}
+          {board.canOperate && board.crews.length > 0 ? (
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="font-t3-medium">{t("Crew")}</Text>
+              <ListFilterMenu
+                label={crew?.name ?? noCrewLabel}
+                accessibilityLabel={t("Choose a crew")}
+                active={crew !== null}
+                actions={[
+                  {
+                    id: "none",
+                    title: noCrewLabel,
+                    state: crew === null ? ("on" as const) : ("off" as const),
+                  },
+                  ...board.crews.map((candidate) => ({
+                    id: `crew:${candidate.id}`,
+                    title: candidate.name,
+                    subtitle: candidate.roles.map((role) => role.handle).join(", "),
+                    state: candidate === crew ? ("on" as const) : ("off" as const),
+                  })),
+                ]}
+                onSelect={(id) => setCrewId(id === "none" ? null : id.slice("crew:".length))}
+              />
+            </View>
           ) : null}
           {board.canOperate ? (
             <Button
