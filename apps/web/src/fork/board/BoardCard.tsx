@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { DragEvent, MouseEvent } from "react";
 
+import { ThreadGroupIcon } from "../../components/ProjectFavicon";
 import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
 import { Button } from "../../components/ui/button";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
@@ -77,6 +78,8 @@ export function BoardCard({
     card.lane === "review" &&
     (card.runStatus === "unseen_done" || card.runStatus === "unseen_failed");
   const isFormalReviewConfirmable = card.kind === "task" && card.lane === "review" && canOperate;
+  const primaryThreadGroup = card.threadGroups[0] ?? null;
+  const extraThreadGroupCount = card.threadGroups.length > 1 ? card.threadGroups.length - 1 : 0;
 
   const handleJump = (event: MouseEvent) => {
     event.stopPropagation();
@@ -121,6 +124,11 @@ export function BoardCard({
       draggable={draggable}
       data-board-card={card.key}
       data-board-card-kind={card.kind}
+      data-board-card-groups={
+        card.threadGroups.length > 0
+          ? card.threadGroups.map((group) => group.id).join(",")
+          : undefined
+      }
       onDragStart={(event) => {
         if (!draggable) return;
         event.dataTransfer.effectAllowed = "move";
@@ -310,19 +318,40 @@ export function BoardCard({
               <span>{card.attachmentCount}</span>
             </span>
           ) : null}
-          {providerRecord !== null ? (
-            <ProviderInstanceIcon
-              driverKind={providerRecord.driver}
-              displayName={providerRecord.displayName ?? providerRecord.instanceId}
-              accentColor={providerRecord.accentColor}
-              size="compact"
-              showBadge={false}
-              className="shrink-0"
-            />
+          {primaryThreadGroup !== null ? (
+            <SharedTooltipTrigger
+              render={
+                <span
+                  data-board-card-group={primaryThreadGroup.id}
+                  className="inline-flex max-w-28 shrink-0 items-center gap-1 rounded-md border border-border/65 bg-muted/45 px-1.5 py-0.5 text-3xs leading-none text-muted-foreground"
+                />
+              }
+              label={card.threadGroups.map((group) => group.name).join(" · ")}
+            >
+              <ThreadGroupIcon icon={primaryThreadGroup.icon} className="size-2.5 shrink-0" />
+              <span className="truncate">{primaryThreadGroup.name}</span>
+              {extraThreadGroupCount > 0 ? (
+                <span className="shrink-0 font-mono opacity-80">+{extraThreadGroupCount}</span>
+              ) : null}
+            </SharedTooltipTrigger>
           ) : null}
-          {card.modelLabel ? (
-            <span className="truncate font-mono text-3xs text-muted-foreground/85">
-              {card.modelLabel}
+          {providerRecord !== null || card.modelLabel ? (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              {providerRecord !== null ? (
+                <ProviderInstanceIcon
+                  driverKind={providerRecord.driver}
+                  displayName={providerRecord.displayName ?? providerRecord.instanceId}
+                  accentColor={providerRecord.accentColor}
+                  size="compact"
+                  showBadge={false}
+                  className="shrink-0"
+                />
+              ) : null}
+              {card.modelLabel ? (
+                <span className="truncate font-mono text-3xs text-muted-foreground/85">
+                  {card.modelLabel}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>
