@@ -1,3 +1,4 @@
+import { createChildThreadQuestionsAtom } from "@t3tools/client-runtime/fork/childThreadQuestions"; // fork:
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -134,6 +135,11 @@ export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigatio
 /** Search lists read the live rows, so a match that arrives while searching shows. */
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
+  childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
+  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+});
+// fork: a subagent's question can be answered in its parent chat.
+export const childThreadQuestionsAtom = createChildThreadQuestionsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
 });

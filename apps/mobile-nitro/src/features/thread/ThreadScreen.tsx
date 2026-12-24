@@ -144,6 +144,7 @@ import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
+import { ChildThreadQuestions } from "../../fork/ChildThreadQuestions.tsx"; // fork:
 import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Composer.tsx";
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
@@ -1246,6 +1247,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
+        {/* fork: */}
+        <ChildThreadQuestions threadRef={threadRef} />
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
         ) : null}
@@ -1406,6 +1409,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           >
             <ThreadHandoffCard thread={shell} />
             <ChildThreadApprovals threadRef={threadRef} />
+            {/* fork: */}
+            <ChildThreadQuestions threadRef={threadRef} />
             <ProviderSubagentBar
               provider={providerSubagentProvider}
               modelLabel={

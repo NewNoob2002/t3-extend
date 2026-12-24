@@ -14,6 +14,7 @@
   "10120b5d944f12a4": ["Nie udało się zakodować lokalnego katalogu połączeń: ", ["cause"]],
   "cca73d77b4caa2c8": ["Nie udało się wczytać lokalnego katalogu połączeń: ", ["cause"]],
   "170a1b2663000416": ["Nie udało się zapisać lokalnego katalogu połączeń: ", ["cause"]],
+  "da5c18215568f19e": ["Pytanie od: ", ["title"]],
   "3d57efc5e941cd4b": "Wątki",
   "0d58d7191072afa1": "Wybierz wątek",
   "79dc52c991659484": "Wybierz wątek z paska bocznego albo zacznij nowy wątek.",
@@ -12469,6 +12470,14 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Bieżący",
+  "a9d8a3e3c50b857b": "Nie udało się wysłać odpowiedzi.",
+  "f47001bad96171a8": [
+    "Pytanie od: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8d312dd412580772": "Połącz się ponownie z tym środowiskiem i spróbuj ponownie.",
   "5cc512fd5cc02f57": "Lokalny plik jest niedostępny.",
   "42c2b330d1501e1d": "Załącznik jest niedostępny.",

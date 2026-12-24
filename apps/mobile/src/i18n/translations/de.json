@@ -17,6 +17,7 @@
     "Der lokale Verbindungskatalog konnte nicht gespeichert werden: ",
     ["cause"]
   ],
+  "da5c18215568f19e": ["Frage von ", ["title"]],
   "3d57efc5e941cd4b": "Threads",
   "0d58d7191072afa1": "Thread auswählen",
   "79dc52c991659484": "Wähle einen Thread aus der Seitenleiste oder starte einen neuen Thread.",
@@ -11667,6 +11668,14 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Aktuell",
+  "a9d8a3e3c50b857b": "Die Antwort konnte nicht gesendet werden.",
+  "f47001bad96171a8": [
+    "Frage von ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8d312dd412580772": "Verbinde dich erneut mit dieser Umgebung und versuche es noch einmal.",
   "5cc512fd5cc02f57": "Die lokale Datei ist nicht verfügbar.",
   "42c2b330d1501e1d": "Der Anhang ist nicht verfügbar.",

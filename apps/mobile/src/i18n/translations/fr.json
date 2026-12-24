@@ -14,6 +14,7 @@
   "10120b5d944f12a4": ["Impossible d’encoder le catalogue de connexions local : ", ["cause"]],
   "cca73d77b4caa2c8": ["Impossible de charger le catalogue de connexions local : ", ["cause"]],
   "170a1b2663000416": ["Impossible d’enregistrer le catalogue de connexions local : ", ["cause"]],
+  "da5c18215568f19e": ["Question de ", ["title"]],
   "3d57efc5e941cd4b": "Conversations",
   "0d58d7191072afa1": "Sélectionnez un fil",
   "79dc52c991659484": "Choisissez un fil dans la barre latérale ou démarrez un nouveau fil.",
@@ -11680,6 +11681,14 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Actuelle",
+  "a9d8a3e3c50b857b": "Impossible d’envoyer la réponse.",
+  "f47001bad96171a8": [
+    "Question de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "5cc512fd5cc02f57": "Le fichier local n’est pas disponible.",
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",

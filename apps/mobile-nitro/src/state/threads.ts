@@ -9,6 +9,7 @@ import {
   createSteadyShellAtoms,
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/shell";
+import { createChildThreadQuestionsAtom } from "@t3tools/client-runtime/fork/childThreadQuestions"; // fork:
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -248,6 +249,11 @@ export const environmentProjects = createEnvironmentProjectAtoms({
 });
 
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
+  childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
+  pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+});
+// fork: a subagent's question can be answered in its parent chat.
+export const childThreadQuestionsAtom = createChildThreadQuestionsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
 });

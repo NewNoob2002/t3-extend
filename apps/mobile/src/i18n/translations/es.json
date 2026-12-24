@@ -14,6 +14,7 @@
   "10120b5d944f12a4": ["No se pudo codificar el catálogo de conexiones local: ", ["cause"]],
   "cca73d77b4caa2c8": ["No se pudo cargar el catálogo de conexiones local: ", ["cause"]],
   "170a1b2663000416": ["No se pudo guardar el catálogo de conexiones local: ", ["cause"]],
+  "da5c18215568f19e": ["Pregunta de ", ["title"]],
   "3d57efc5e941cd4b": "Hilos",
   "0d58d7191072afa1": "Selecciona un hilo",
   "79dc52c991659484": "Elige un hilo de la barra lateral o inicia uno nuevo.",
@@ -11639,6 +11640,14 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Actual",
+  "a9d8a3e3c50b857b": "No se pudo enviar la respuesta.",
+  "f47001bad96171a8": [
+    "Pregunta de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8d312dd412580772": "Vuelve a conectarte a este entorno e inténtalo de nuevo.",
   "5cc512fd5cc02f57": "El archivo local no está disponible.",
   "42c2b330d1501e1d": "El adjunto no está disponible.",

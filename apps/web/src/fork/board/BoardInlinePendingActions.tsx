@@ -1,16 +1,6 @@
 // fork: inline approval and user-input response panel mounted only while a task detail drawer is open.
-import {
-  buildPendingUserInputAnswers,
-  isPendingUserInputOptionSelected,
-  setPendingUserInputCustomAnswer,
-  togglePendingUserInputOptionSelection,
-  type PendingUserInputAnswer,
-  type PendingUserInputDraftAnswer,
-} from "@t3tools/client-runtime/state/pending-user-input";
-import {
-  derivePendingThreadRequests,
-  seedUserInputDraftAnswers,
-} from "@t3tools/client-runtime/state/thread-requests";
+import type { PendingUserInputAnswer } from "@t3tools/client-runtime/state/pending-user-input";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -29,17 +19,13 @@ import { useState } from "react";
 import { ApprovalText } from "../../components/chat/ApprovalText";
 import { ComposerPendingApprovalActions } from "../../components/chat/ComposerPendingApprovalActions";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
-import {
-  derivePendingApprovals,
-  derivePendingUserInputs,
-  type PendingUserInput,
-} from "../../session-logic";
+import { derivePendingApprovals, derivePendingUserInputs } from "../../session-logic";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment, useEnvironmentThread } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { PendingQuestionCard } from "../PendingQuestionCard";
 
 interface BoardInlinePendingActionsProps {
   readonly environmentId: EnvironmentId;
@@ -206,7 +192,7 @@ export function BoardInlinePendingActions({
       ))}
 
       {pendingUserInputs.map((userInput) => (
-        <InlineUserInputCard
+        <PendingQuestionCard
           key={userInput.requestId}
           userInput={userInput}
           canRespond={canRespond && userInput.responseCapability !== "not_resumable"}
@@ -220,105 +206,6 @@ export function BoardInlinePendingActions({
           {error}
         </p>
       ) : null}
-    </div>
-  );
-}
-
-function InlineUserInputCard({
-  userInput,
-  canRespond,
-  isResponding,
-  onSubmit,
-}: {
-  readonly userInput: PendingUserInput;
-  readonly canRespond: boolean;
-  readonly isResponding: boolean;
-  readonly onSubmit: (answers: Record<string, PendingUserInputAnswer>) => Promise<void>;
-}) {
-  const t = useT();
-  const [drafts, setDrafts] = useState<Record<string, PendingUserInputDraftAnswer>>(() =>
-    seedUserInputDraftAnswers(userInput.questions, {}),
-  );
-
-  const seededDrafts = seedUserInputDraftAnswers(userInput.questions, drafts);
-  const resolvedAnswers = buildPendingUserInputAnswers(userInput.questions, seededDrafts);
-  const canSubmit = canRespond && !isResponding && resolvedAnswers !== null;
-
-  const handleSubmit = () => {
-    if (!canSubmit || resolvedAnswers === null) return;
-    void onSubmit(resolvedAnswers);
-  };
-
-  return (
-    <div className="flex flex-col gap-2.5 rounded-md border border-border/70 bg-background/90 p-2.5 text-xs">
-      {userInput.questions.map((question) => {
-        const draft = seededDrafts[question.id];
-        return (
-          <div key={question.id} className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <p className="font-medium text-foreground">{question.question}</p>
-              {question.required === false ? (
-                <span className="text-3xs text-muted-foreground">({t("Optional")})</span>
-              ) : null}
-              {question.multiSelect ? (
-                <span className="text-3xs text-muted-foreground">· {t("Select one or more")}</span>
-              ) : null}
-            </div>
-            {question.options.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {question.options.map((option) => {
-                  const optionValue = option.value ?? option.label;
-                  const selected = isPendingUserInputOptionSelected(question, draft, optionValue);
-                  return (
-                    <Button
-                      key={optionValue}
-                      size="xs"
-                      variant={selected ? "default" : "outline"}
-                      disabled={!canRespond || isResponding}
-                      onClick={() =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [question.id]: togglePendingUserInputOptionSelection(
-                            question,
-                            seedUserInputDraftAnswers(userInput.questions, current)[question.id],
-                            optionValue,
-                          ),
-                        }))
-                      }
-                    >
-                      {option.label}
-                    </Button>
-                  );
-                })}
-              </div>
-            ) : null}
-            {question.allowCustomAnswer !== false ? (
-              <Input
-                size="sm"
-                value={draft?.customAnswer ?? ""}
-                disabled={!canRespond || isResponding}
-                placeholder={t("Type your answer…")}
-                onChange={(event) => {
-                  const nextText = event.target.value;
-                  setDrafts((current) => ({
-                    ...current,
-                    [question.id]: setPendingUserInputCustomAnswer(
-                      question,
-                      seedUserInputDraftAnswers(userInput.questions, current)[question.id],
-                      nextText,
-                    ),
-                  }));
-                }}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-      <div className="flex justify-end">
-        <Button size="xs" disabled={!canSubmit} onClick={handleSubmit}>
-          {t("Submit answer")}
-        </Button>
-      </div>
     </div>
   );
 }

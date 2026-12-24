@@ -9432,6 +9432,15 @@
   "615d2fdc0a93bb24": "Reactivado",
   "3289313a9cc92802": "Hecho",
   "f932bce9e13d1a1a": "Cambiar tamaño de paneles",
+  "a9d8a3e3c50b857b": "No se pudo enviar la respuesta.",
+  "da5c18215568f19e": ["Pregunta de ", ["title"]],
+  "f47001bad96171a8": [
+    "Pregunta de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a924c0932386a3e3": ["Plan de suscripción: ", ["plan"]],
   "0f31682a17c49180": [["used"], " % usado"],
   "b7d2b3e87fd73e81": ["Queda un ", ["remaining"], "%"],
@@ -10365,6 +10374,7 @@
     }
   ],
   "1b1131295f62c44c": "El proceso del proveedor ya no existe. Interrumpe o reinicia el hilo secundario para responder.",
+  "4f24017cc3fdaeca": "Descartar sin responder",
   "9aea90dd2673afd1": "Ajustar la altura de la salida del comando",
   "410ca2b79a82f31f": [
     "No se pudo cargar la salida: ",

@@ -14,6 +14,7 @@
   "10120b5d944f12a4": ["Não foi possível codificar o catálogo de conexões local: ", ["cause"]],
   "cca73d77b4caa2c8": ["Não foi possível carregar o catálogo de conexões local: ", ["cause"]],
   "170a1b2663000416": ["Não foi possível salvar o catálogo de conexões local: ", ["cause"]],
+  "da5c18215568f19e": ["Pergunta de ", ["title"]],
   "3d57efc5e941cd4b": "Threads",
   "0d58d7191072afa1": "Selecione uma thread",
   "79dc52c991659484": "Escolha uma thread na barra lateral ou inicie uma nova thread.",
@@ -11617,6 +11618,14 @@
   ],
   "86df1eb66c363a5b": "No reading yet",
   "850228527643a9d9": "Atual",
+  "a9d8a3e3c50b857b": "Não foi possível enviar a resposta.",
+  "f47001bad96171a8": [
+    "Pergunta de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8d312dd412580772": "Reconecte-se a este ambiente e tente novamente.",
   "5cc512fd5cc02f57": "O arquivo local não está disponível.",
   "42c2b330d1501e1d": "O anexo não está disponível.",

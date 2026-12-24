@@ -10434,6 +10434,15 @@
   "615d2fdc0a93bb24": "Obudzony",
   "3289313a9cc92802": "Gotowe",
   "f932bce9e13d1a1a": "Zmień rozmiar paneli",
+  "a9d8a3e3c50b857b": "Nie udało się wysłać odpowiedzi.",
+  "da5c18215568f19e": ["Pytanie od: ", ["title"]],
+  "f47001bad96171a8": [
+    "Pytanie od: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a924c0932386a3e3": ["Subscription plan: ", ["plan"]],
   "0f31682a17c49180": [["used"], "% w użyciu"],
   "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
@@ -11413,6 +11422,7 @@
     }
   ],
   "1b1131295f62c44c": "Proces dostawcy zniknął. Przerwij albo uruchom ponownie wątek podrzędny, aby odpowiedzieć.",
+  "4f24017cc3fdaeca": "Odrzuć bez odpowiadania",
   "9aea90dd2673afd1": "Zmień wysokość danych wyjściowych polecenia",
   "410ca2b79a82f31f": [
     "Nie udało się wczytać wyjścia: ",

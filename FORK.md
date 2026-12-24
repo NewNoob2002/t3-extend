@@ -432,6 +432,14 @@ mobile（Android 和 iOS 的对话列表，Home 和平板侧栏共用）：
 - **没有保存和删除团队的 MCP 工具**：团队内容会作为指令进入以后的每个任务，只让用户在界面里改；agent 只读（`t3_crew_list`）。
 - 快照里没有 `crews` 说明主机版本旧，客户端隐藏团队入口。安卓只能选不能改，`mobile-nitro` 不支持。
 
+## 在父对话里回答子线程的提问
+
+子线程（委派的子 agent、旁聊）提问时，父对话的输入框上方直接出现问题卡片，和上游的 `ChildThreadApprovals` 并排，web、桌面、安卓和 `mobile-nitro` 都有。共用逻辑在 `packages/client-runtime/src/fork/childThreadQuestions.ts`。
+
+- **答案发给子线程自己**（它的环境和线程 id），不经过父线程。
+- **只订阅正在等用户的子线程**。`hasPendingUserInput` 在等待登录等操作时也为真，所以是否显示以详情里真正的 `userInputs` 为准。
+- 卡片不支持附件，要带附件就打开子线程回答。
+
 ## 自建连接
 
 用自己的 VPS（registry + frps + Caddy）代替 T3 Connect，电脑和手机互相连接，不经过官方 relay 和 Cloudflare。设计和每个决定的理由在 `research/self-host-device-keys.md`，不变的约束在 `docs/internals/self-hosted-devices.md`。

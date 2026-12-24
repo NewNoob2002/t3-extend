@@ -9372,6 +9372,15 @@
   "615d2fdc0a93bb24": "Väckt",
   "3289313a9cc92802": "Klar",
   "f932bce9e13d1a1a": "Ändra panelernas storlek",
+  "a9d8a3e3c50b857b": "Det gick inte att skicka svaret.",
+  "da5c18215568f19e": ["Fråga från ", ["title"]],
+  "f47001bad96171a8": [
+    "Fråga från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a924c0932386a3e3": ["Prenumerationsplan: ", ["plan"]],
   "0f31682a17c49180": [["used"], " % använt"],
   "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
@@ -10312,6 +10321,7 @@
     }
   ],
   "1b1131295f62c44c": "Leverantörsprocessen finns inte längre. Avbryt eller starta om undertråden för att svara.",
+  "4f24017cc3fdaeca": "Stäng utan att svara",
   "9aea90dd2673afd1": "Ändra höjd på kommandots utdata",
   "410ca2b79a82f31f": [
     "Kunde inte läsa in utdata: ",

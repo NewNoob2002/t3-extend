@@ -9452,6 +9452,15 @@
   "615d2fdc0a93bb24": "Despertou",
   "3289313a9cc92802": "Pronta",
   "f932bce9e13d1a1a": "Redimensionar painéis",
+  "a9d8a3e3c50b857b": "Não foi possível enviar a resposta.",
+  "da5c18215568f19e": ["Pergunta de ", ["title"]],
+  "f47001bad96171a8": [
+    "Pergunta de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a924c0932386a3e3": ["Plano de assinatura: ", ["plan"]],
   "0f31682a17c49180": [["used"], "% usado"],
   "b7d2b3e87fd73e81": [["remaining"], "% restante"],
@@ -10397,6 +10406,7 @@
     }
   ],
   "1b1131295f62c44c": "O processo do provedor não existe mais. Interrompa ou reinicie a thread filha para responder.",
+  "4f24017cc3fdaeca": "Dispensar sem responder",
   "9aea90dd2673afd1": "Ajustar a altura da saída do comando",
   "410ca2b79a82f31f": [
     "Não foi possível carregar a saída: ",

@@ -9279,6 +9279,15 @@
   "615d2fdc0a93bb24": "Woke",
   "3289313a9cc92802": "Done",
   "f932bce9e13d1a1a": "Resize panes",
+  "a9d8a3e3c50b857b": "Failed to submit the answer.",
+  "da5c18215568f19e": ["Question from ", ["title"]],
+  "f47001bad96171a8": [
+    "Question from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a924c0932386a3e3": ["Subscription plan: ", ["plan"]],
   "0f31682a17c49180": [["used"], "% used"],
   "b7d2b3e87fd73e81": [["remaining"], "% left"],
@@ -10220,6 +10229,7 @@
     }
   ],
   "1b1131295f62c44c": "Provider process is gone. Interrupt or restart the child thread to respond.",
+  "4f24017cc3fdaeca": "Dismiss without answering",
   "9aea90dd2673afd1": "Resize command output",
   "410ca2b79a82f31f": [
     "Couldn't load output: ",

@@ -9497,6 +9497,15 @@
   "615d2fdc0a93bb24": "Aufgeweckt",
   "3289313a9cc92802": "Fertig",
   "f932bce9e13d1a1a": "Bereichsgröße ändern",
+  "a9d8a3e3c50b857b": "Die Antwort konnte nicht gesendet werden.",
+  "da5c18215568f19e": ["Frage von ", ["title"]],
+  "f47001bad96171a8": [
+    "Frage von ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "a924c0932386a3e3": ["Abo-Tarif: ", ["plan"]],
   "0f31682a17c49180": [["used"], " % genutzt"],
   "b7d2b3e87fd73e81": [["remaining"], " % übrig"],
@@ -10445,6 +10454,7 @@
     }
   ],
   "1b1131295f62c44c": "Der Anbieterprozess ist beendet. Unterbrich den untergeordneten Thread oder starte ihn neu, um zu antworten.",
+  "4f24017cc3fdaeca": "Ohne Antwort schließen",
   "9aea90dd2673afd1": "Höhe der Befehlsausgabe ändern",
   "410ca2b79a82f31f": [
     "Ausgabe konnte nicht geladen werden: ",
