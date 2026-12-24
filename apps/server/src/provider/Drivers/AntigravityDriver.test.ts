@@ -1285,6 +1285,36 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         );
         expect(maintenance.update?.env?.AGY_CLI_DISABLE_AUTO_UPDATE).toBeUndefined();
 
+        // fork: instance networkProxy also applies to standalone PATH `agy update`.
+        const proxied = yield* makeHarness({
+          config: { networkProxy: "http://127.0.0.1:7890" },
+          environment: [{ name: "HOME", value: fakeHome }],
+          installState: {
+            ...outdatedManagedRuntime,
+            installedVersion: "1.5.10",
+            version: "1.5.18",
+          },
+        });
+        proxied.controls.selected = {
+          executablePath: standalonePath,
+          source: "path",
+          version: "1.5.11",
+          managedVersionDirectory: null,
+        };
+        const proxiedMaintenance = yield* proxied.instance.snapshot.resolveMaintenance();
+        expect(proxiedMaintenance.update?.env).toMatchObject({
+          HTTP_PROXY: "http://127.0.0.1:7890/",
+          HTTPS_PROXY: "http://127.0.0.1:7890/",
+          ALL_PROXY: "http://127.0.0.1:7890/",
+          http_proxy: "http://127.0.0.1:7890/",
+          https_proxy: "http://127.0.0.1:7890/",
+          all_proxy: "http://127.0.0.1:7890/",
+        });
+        expect(
+          Object.hasOwn(proxiedMaintenance.update?.env ?? {}, "AGY_CLI_DISABLE_AUTO_UPDATE"),
+        ).toBe(true);
+        expect(proxiedMaintenance.update?.env?.AGY_CLI_DISABLE_AUTO_UPDATE).toBeUndefined();
+
         // A PATH agy at the manifest version stays current even if a newer managed build pins
         // installer state.version above the manifest.
         yield* SubscriptionRef.set(h.installState, {

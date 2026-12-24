@@ -16,7 +16,8 @@ import type { ShellEnvironmentPatch } from "@t3tools/contracts";
 import * as HostProcess from "./HostProcess.ts";
 import * as Context from "effect/Context";
 import { routineSpan } from "./observability.ts";
-const SHELL_ENV_NAME_PATTERN = /^[A-Z0-9_]+$/;
+// fork: POSIX proxy variables (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`) are lowercase.
+const SHELL_ENV_NAME_PATTERN = /^[A-Za-z0-9_]+$/;
 const WINDOWS_PATH_DELIMITER = ";";
 const POSIX_PATH_DELIMITER = ":";
 const WINDOWS_SHELL_CANDIDATES = ["pwsh.exe", "powershell.exe"] as const;

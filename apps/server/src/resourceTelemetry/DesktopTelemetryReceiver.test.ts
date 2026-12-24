@@ -124,4 +124,38 @@ describe("DesktopTelemetryReceiver", () => {
         });
       }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  // fork: proxy updates pushed from desktop trigger outbound fetch proxy resync.
+  it.effect("notifies proxy callback only when shellEnvironment contains proxy keys", () =>
+    Effect.gen(function* () {
+      const synced: Array<string | undefined> = [];
+      const environment: NodeJS.ProcessEnv = {};
+      const applySnapshot = makeApplyDesktopShellEnvironmentSnapshot(
+        environment,
+        "darwin",
+        (env) => {
+          synced.push(env.http_proxy);
+        },
+      );
+
+      yield* applySnapshot({
+        version: 1,
+        type: "shellEnvironment",
+        platform: "darwin",
+        discovered: true,
+        environment: { PATH: "/opt/bin" },
+      });
+      expect(synced).toEqual([]);
+
+      yield* applySnapshot({
+        version: 1,
+        type: "shellEnvironment",
+        platform: "darwin",
+        discovered: true,
+        environment: { http_proxy: "http://127.0.0.1:10808", https_proxy: null },
+      });
+      expect(environment.http_proxy).toBe("http://127.0.0.1:10808");
+      expect(synced).toEqual(["http://127.0.0.1:10808"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

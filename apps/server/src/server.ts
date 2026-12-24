@@ -55,6 +55,7 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { claimLoopback, needsLoopbackClaim } from "./loopbackClaim.ts";
 import { fixPath } from "./os-jank.ts";
+import { syncOutboundFetchProxy } from "./outboundHttp.ts"; // fork: honor shell proxy in fetch
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1175,6 +1176,7 @@ const layerMakeServer = Layer.unwrap(
     // Before fixPath: its login shell probe inherits PATH.
     yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
+    syncOutboundFetchProxy(yield* HostProcess.Environment); // fork: honor shell proxy in fetch
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {
