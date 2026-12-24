@@ -118,6 +118,29 @@ it("counts older threads the client does not hold, once", () => {
       threads: local,
     }),
   ).toBe(0);
+
+  const botProjectId = ProjectId.make("project:fork-bot:primary");
+  const olderWithBot: OlderSettled = {
+    before,
+    beforeMs: 50 * DAY,
+    counts: new Map([
+      [project, 3],
+      [botProjectId, 7],
+    ]),
+  };
+  expect(
+    unloadedOlderSettledCount({
+      olderSettled: () => olderWithBot,
+      scopes: [{ environmentId, projectIds: null }],
+      threads: [
+        ...local,
+        {
+          source: { ...row("bot-old", { settledDay: 12 }), projectId: botProjectId },
+          environmentId,
+        },
+      ],
+    }),
+  ).toBe(1);
   // Two projects in one environment: each subtracts only its own loaded rows.
   const other = ProjectId.make("project-b");
   const twoProjects = (): OlderSettled => ({

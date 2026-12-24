@@ -14,7 +14,11 @@ import {
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  isForkBotProjectId, // fork: keep bot archived topics out of mobile archive list
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import {
   foldSearchQuery,
   projectSearchPathTerm,
@@ -95,12 +99,13 @@ function archivedGroups(input: {
     if (input.environmentId !== null && input.environmentId !== entry.environmentId) continue;
     const byProject = new Map<string, EnvironmentThreadShell[]>();
     for (const thread of entry.snapshot.threads) {
-      if (thread.archivedAt === null) continue;
+      if (thread.archivedAt === null || isForkBotProjectId(thread.projectId)) continue; // fork: hide bot archived topics
       const threads = byProject.get(thread.projectId) ?? [];
       threads.push(scopeThreadShell(entry.environmentId, thread));
       byProject.set(thread.projectId, threads);
     }
     for (const rawProject of entry.snapshot.projects) {
+      if (isForkBotProjectId(rawProject.id)) continue; // fork: hide bot workspace project
       const project = scopeProject(entry.environmentId, rawProject);
       const threads = byProject.get(project.id) ?? [];
       const groupMatches =

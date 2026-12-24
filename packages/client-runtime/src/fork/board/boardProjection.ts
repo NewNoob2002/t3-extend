@@ -1,5 +1,6 @@
 import {
   FORK_BOT_PROJECT_ID_PREFIX,
+  isForkBotProjectId,
   type EnvironmentId,
   type ForkBoardActiveStage,
   type ForkBoardEnrichmentStatus,
@@ -236,6 +237,7 @@ function isOrdinaryThreadEligible(
   }
   if (thread.delegatedFrom !== null) return false;
   if (thread.workflowRun !== null) return false;
+  if (isForkBotProjectId(thread.projectId)) return false;
   if (
     excludedBotProjects !== undefined &&
     excludedBotProjects.has(boardProjectMemberKey(thread.environmentId, thread.projectId))

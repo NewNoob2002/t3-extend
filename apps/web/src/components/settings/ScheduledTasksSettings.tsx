@@ -55,6 +55,7 @@ import {
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
 import {
+  isForkBotProjectId, // fork: omit bot tasks from business schedule counts
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
@@ -616,7 +617,8 @@ function ScheduledTaskEnvironmentList({
       connected: index >= 0,
       pending: isConfigPending(environment),
       timeZone: data?.timeZone,
-      hasAnyTask: (data?.tasks.length ?? 0) > 0,
+      hasAnyTask:
+        (data?.tasks.filter((task) => !isForkBotProjectId(task.projectId)).length ?? 0) > 0, // fork: omit bot tasks from business schedule counts
       tasks: data?.tasks.filter((task) =>
         matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
       ),
@@ -781,7 +783,8 @@ function ScheduledTaskEnvironmentSection({
   const tasks = tasksQuery.data?.tasks.filter((task) =>
     matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
   );
-  const hasAnyTask = (tasksQuery.data?.tasks.length ?? 0) > 0;
+  const hasAnyTask =
+    (tasksQuery.data?.tasks.filter((task) => !isForkBotProjectId(task.projectId)).length ?? 0) > 0; // fork: omit bot tasks from business schedule counts
   const linkedTask = tasks?.find((task) => task.id === taskId);
   return (
     <>

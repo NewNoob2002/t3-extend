@@ -1,4 +1,5 @@
 import {
+  isForkBotProjectId, // fork: omit bot workspace threads from settled shelf counts
   isListedThreadLineage,
   isOlderSettledThreadShell,
   ORCHESTRATION_V2_WS_METHODS,
@@ -94,6 +95,7 @@ function olderSettledCountKey(
   const rows: string[] = [];
   for (const thread of threads) {
     if (!isListedThreadLineage(thread.lineage)) continue;
+    if (isForkBotProjectId(thread.projectId)) continue; // fork: bot threads never enter the settled shelf
     const older = isOlderSettledThreadShell(thread, beforeMs);
     if (older || DateTime.toEpochMillis(thread.createdAt) < beforeMs) {
       rows.push(`${thread.id}:${thread.projectId}:${older ? 1 : 0}`);
@@ -172,13 +174,20 @@ export function unloadedOlderSettledCount(input: {
     const older = input.olderSettled(scope.environmentId);
     if (older === null) continue;
     if (scope.projectIds === null) {
-      for (const count of older.counts.values()) unloaded += count;
+      for (const [projectId, count] of older.counts) {
+        if (isForkBotProjectId(projectId)) continue; // fork: omit bot workspace from settled counts
+        unloaded += count;
+      }
     } else {
-      for (const projectId of scope.projectIds) unloaded += older.counts.get(projectId) ?? 0;
+      for (const projectId of scope.projectIds) {
+        if (isForkBotProjectId(projectId)) continue; // fork: omit bot workspace from settled counts
+        unloaded += older.counts.get(projectId) ?? 0;
+      }
     }
     for (const thread of input.threads) {
       if (
         thread.environmentId === scope.environmentId &&
+        !isForkBotProjectId(thread.source.projectId) && // fork: omit bot workspace from settled counts
         (scope.projectIds === null || scope.projectIds.includes(thread.source.projectId)) &&
         isOlderSettledThreadShell(thread.source, older.beforeMs)
       ) {

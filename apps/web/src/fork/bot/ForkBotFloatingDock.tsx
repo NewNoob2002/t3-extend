@@ -396,15 +396,19 @@ function ForkBotFloatingDockContent({
             >
               <BotTopicList
                 variant="drawer"
-                activeTopics={topics.activeTopics}
-                archivedTopics={topics.archivedTopics}
+                activeTopics={topics.filteredActiveTopics}
+                totalActiveCount={topics.activeTopics.length}
+                archivedTopics={topics.filteredArchivedTopics}
                 isLoadingArchived={topics.isLoadingArchived}
+                searchQuery={topics.searchQuery}
+                isSearchPending={topics.isSearchPending}
                 activeThreadId={topics.activeThreadId}
                 isDraftView={topics.isDraftView}
                 canOperate={topics.canOperate}
                 busyThreadId={topics.busyThreadId}
-                onSelectTopic={(threadId) => {
-                  topics.selectTopic(threadId);
+                onSearchQueryChange={topics.setSearchQuery}
+                onSelectTopic={(threadId, contentMatch) => {
+                  topics.selectTopic(threadId, contentMatch);
                   setHistoryOpen(false);
                 }}
                 onStartNewDraft={() => {

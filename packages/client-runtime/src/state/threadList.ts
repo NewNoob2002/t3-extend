@@ -1,4 +1,9 @@
-import { ProjectId, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import {
+  isForkBotProjectId, // fork: hide bot workspace threads from thread lists
+  ProjectId,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 
 import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
@@ -96,6 +101,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
   const listed = threads.filter(
     (thread) =>
       thread.archivedAt === null &&
+      !isForkBotProjectId(thread.projectId) && // fork: hide bot workspace threads from thread lists
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,

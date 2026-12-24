@@ -65,8 +65,8 @@ export function ThreadFindRouteScreen({ route }: Props) {
     if (navigation.canGoBack()) navigation.goBack();
   };
   const scopes = [
-    [undefined, t("Messages")],
-    ["command", t("Commands")],
+    [undefined, t("Messages", undefined, "find scope")],
+    ["command", t("Commands", undefined, "find scope")],
     ["result", t("Tool results")],
   ] as const;
   return (

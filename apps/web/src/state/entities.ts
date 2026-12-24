@@ -280,6 +280,11 @@ export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThr
   );
 }
 
+// fork: quiet thread shells including bot workspace threads, for Master Bot views and keep-awake.
+export function useAllQuietThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(environmentThreadShells.allQuietThreadShellsAtom);
+}
+
 export function useChildThreadInputs(ref: ScopedThreadRef | null) {
   return useAtomValue(
     ref === null ? EMPTY_THREAD_SHELLS_ATOM : environmentThreadShells.childThreadInputsAtom(ref),

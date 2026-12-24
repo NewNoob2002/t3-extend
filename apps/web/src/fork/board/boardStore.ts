@@ -25,6 +25,7 @@ import {
   AuthOrchestrationOperateScope,
   FORK_BOARD_WS_METHODS,
   FORK_BOT_PROJECT_ID_PREFIX,
+  isForkBotProjectId,
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
   type ForkBoardActiveStage,
@@ -45,7 +46,7 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useProjects, useQuietThreadShells } from "../../state/entities";
+import { useAllQuietThreadShells, useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -298,10 +299,6 @@ export const useBoardUiStore = create<BoardUiStoreState>()(
   ),
 );
 
-function isForkBotProjectId(projectId: ProjectId): boolean {
-  return projectId.startsWith(FORK_BOT_PROJECT_ID_PREFIX);
-}
-
 function collectExcludedBotProjects(input: {
   readonly masterEnvironmentId: EnvironmentId | null;
   readonly bots: ReadonlyArray<ForkBotRecord>;
@@ -401,7 +398,7 @@ export function useForkBotState(environmentId: EnvironmentId | null) {
 export function useBotAttentionStatus(): BotAttentionStatus {
   const masterEnvironmentId = useMasterBoardEnvironmentId();
   const { state: botState } = useForkBotState(masterEnvironmentId);
-  const threads = useQuietThreadShells();
+  const threads = useAllQuietThreadShells();
   const localLastVisitedAtByKey = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   return deriveBotAttentionStatus({

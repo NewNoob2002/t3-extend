@@ -4,10 +4,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   countHiddenAttentionTopics,
+  filterBotTopics,
+  focusBotSearchSnippet,
   normalizeBotTopicRename,
   pickNextBotTopicAfterRemoval,
   resolveActiveBotTopicId,
   selectBotTopicLists,
+  type BotTopicItem,
+  type BotTopicSearchMatch,
 } from "./botTopics.logic";
 
 const ENV_MASTER = EnvironmentId.make("env-master");
@@ -203,5 +207,85 @@ describe("botTopics.logic", () => {
       kind: "rename",
       title: "New title",
     });
+  });
+
+  it("searches active and archived Bot topics by title and merges server message matches", () => {
+    const mkTopic = (
+      id: string,
+      title: string,
+      archivedAt: string | null = null,
+    ): BotTopicItem => ({
+      threadId: ThreadId.make(id),
+      title,
+      createdAt: "2026-12-20T09:00:00.000Z",
+      updatedAt: "2026-12-20T10:00:00.000Z",
+      archivedAt,
+      needsAttention: false,
+      isWorking: false,
+      canArchive: archivedAt === null,
+      isEmpty: false,
+    });
+    const activeA = mkTopic("t-title", "线上延迟排查");
+    const activeB = mkTopic("t-msg", "每周同步");
+    const activeC = mkTopic("t-other", "发版准备");
+    const archivedA = mkTopic("t-arch-hit", "延迟复盘记录", "2026-12-19T10:00:00.000Z");
+    const archivedB = mkTopic("t-arch-miss", "旧配置备份", "2026-12-18T10:00:00.000Z");
+
+    const empty = filterBotTopics({
+      activeTopics: [activeA, activeB, activeC],
+      archivedTopics: [archivedA, archivedB],
+      query: "   ",
+    });
+    expect(empty.activeResults.map((row) => row.topic.threadId)).toEqual([
+      activeA.threadId,
+      activeB.threadId,
+      activeC.threadId,
+    ]);
+    expect(empty.archivedResults.map((topic) => topic.threadId)).toEqual([
+      archivedA.threadId,
+      archivedB.threadId,
+    ]);
+
+    const msgMatch: BotTopicSearchMatch = {
+      source: "assistant",
+      snippet: "数据库主从延迟飙升到 3s",
+      query: "延迟",
+    };
+    const contentMatchByThreadId = new Map<ThreadId, BotTopicSearchMatch>([
+      [activeB.threadId, msgMatch],
+    ]);
+    const filtered = filterBotTopics({
+      activeTopics: [activeA, activeB, activeC],
+      archivedTopics: [archivedA, archivedB],
+      query: "延迟",
+      contentMatchByThreadId,
+    });
+    expect(filtered.activeResults).toEqual([
+      { topic: activeA, contentMatch: null },
+      { topic: activeB, contentMatch: msgMatch },
+    ]);
+    expect(filtered.archivedResults).toEqual([archivedA]);
+  });
+
+  it("focuses long search snippets around the first match without duplicating ellipses", () => {
+    expect(
+      focusBotSearchSnippet(
+        "这是一条用于全文检索验收的正文：量子缓存雪崩定位-K77",
+        "量子缓存雪崩定位",
+      ),
+    ).toBe("…的正文：量子缓存雪崩定位-K77");
+
+    expect(focusBotSearchSnippet("BOT独有测试话题-Alpha", "Alpha")).toBe("BOT独有测试话题-Alpha");
+
+    expect(focusBotSearchSnippet("prefix superlongword stampede end", "stampede")).toBe(
+      "…stampede end",
+    );
+
+    expect(
+      focusBotSearchSnippet(
+        "…前面还有很长的一段铺垫说明文字然后命中量子缓存雪崩定位结果",
+        "量子缓存雪崩定位",
+      ),
+    ).toBe("…然后命中量子缓存雪崩定位结果");
   });
 });

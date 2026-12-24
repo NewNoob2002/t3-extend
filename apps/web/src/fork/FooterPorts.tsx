@@ -21,7 +21,7 @@ import { useT } from "../hooks/useT";
 import { readLocalApi } from "../localApi";
 import { previewEnvironment } from "../state/preview";
 import { useEnvironmentQuery } from "../state/query";
-import { useQuietThreadShells } from "../state/entities";
+import { useAllQuietThreadShells } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { FooterChip, FooterPanelHeader } from "./FooterChip";
@@ -57,7 +57,7 @@ export function useFooterPorts(input: {
       : null,
   );
   const servers = (live.data ?? background.data)?.servers ?? null;
-  const threads = useQuietThreadShells();
+  const threads = useAllQuietThreadShells();
   const rows = useHeldValue(
     environmentId,
     environmentId === null || servers === null

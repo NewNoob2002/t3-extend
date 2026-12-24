@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  isForkBotProjectId, // fork: hide bot workspace threads from search
   isListedThreadLineage,
   OrchestrationSearchThreadsInput,
   ProjectId,
@@ -182,6 +183,7 @@ export function threadTitleMatchesQuery(title: string, query: string): boolean {
  */
 export function filterSearchableThreads<
   T extends Pick<EnvironmentThreadShell, "archivedAt" | "lineage"> & {
+    readonly projectId?: string | undefined; // fork: hide bot workspace threads from search
     readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined;
     readonly handoff?: EnvironmentThreadShell["handoff"] | undefined;
   },
@@ -189,6 +191,7 @@ export function filterSearchableThreads<
   return threads.filter(
     (thread) =>
       thread.archivedAt === null &&
+      !isForkBotProjectId(thread.projectId) && // fork: hide bot workspace threads from search
       thread.handoff?.state !== "departed" &&
       thread.delegatedFrom == null &&
       isListedThreadLineage(thread.lineage),

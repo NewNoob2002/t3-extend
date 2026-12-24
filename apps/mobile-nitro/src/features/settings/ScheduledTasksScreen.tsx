@@ -29,6 +29,7 @@ import {
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  isForkBotProjectId, // fork: keep bot scheduled tasks out of business schedule settings
   managedRuntimeModeDenial,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
@@ -163,7 +164,9 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
   const result = useAtomValue(tasksAtom(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const data = AsyncResult.getOrElse(result, () => null);
-  const tasks = data?.tasks ?? [];
+  const tasks = (data?.tasks ?? []).filter(
+    (task) => !isForkBotProjectId(task.projectId), // fork: keep bot scheduled tasks out of business schedule settings
+  );
   const status =
     result._tag === "Failure"
       ? Cause.hasInterruptsOnly(result.cause)

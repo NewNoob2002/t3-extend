@@ -89,7 +89,14 @@ describe("scheduled task settings scope", () => {
   ])("lists only matching tasks for $search", ({ search, expected }) => {
     const scope = resolveSettingsScope(search, groups, environments);
     expect(
-      tasks
+      [
+        ...tasks,
+        {
+          id: "task-bot",
+          environmentId: laptopId,
+          projectId: ProjectId.make("project:fork-bot:primary"),
+        },
+      ]
         .filter((task) => matchesScheduledTaskScope(scope, task.environmentId, task.projectId))
         .map((task) => task.id),
     ).toEqual(expected);

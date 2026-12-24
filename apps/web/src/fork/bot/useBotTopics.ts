@@ -1,13 +1,14 @@
 // fork: shared Master Bot topics state & lifecycle actions (draft, switch, rename, archive, restore, delete).
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ThreadId } from "@t3tools/contracts";
+import { isForkBotProjectId, type ThreadId } from "@t3tools/contracts";
 import { useState } from "react";
 
+import { findForMessageMatch, openThreadFindOnQuery } from "../../components/chat/threadFindStore";
 import { toastManager } from "../../components/ui/toast";
 import { useT } from "../../hooks/useT";
 import { useThreadActions } from "../../hooks/useThreadActions";
@@ -15,7 +16,8 @@ import {
   refreshArchivedThreadsForEnvironment,
   useArchivedThreadSnapshots,
 } from "../../lib/archivedThreadsState";
-import { useQuietThreadShells } from "../../state/entities";
+import { useAllQuietThreadShells } from "../../state/entities";
+import { useThreadSearch } from "../../state/queries";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -31,11 +33,13 @@ import {
 } from "../board/boardStore";
 import {
   countHiddenAttentionTopics,
+  filterBotTopics,
   normalizeBotTopicRename,
   pickNextBotTopicAfterRemoval,
   resolveActiveBotTopicId,
   selectBotTopicLists,
   type BotTopicItem,
+  type BotTopicSearchMatch,
 } from "./botTopics.logic";
 
 function toastFailure(
@@ -58,7 +62,7 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
   const canOperate = useCanOperateBoard();
   const { state: botState } = useForkBotState(masterEnvironmentId);
   const botAttention = useBotAttentionStatus();
-  const liveThreads = useQuietThreadShells();
+  const liveThreads = useAllQuietThreadShells();
 
   const selectedTopicId = useBoardUiStore((state) => state.botSelectedTopicId);
   const setSelectedTopicId = useBoardUiStore((state) => state.setBotSelectedTopicId);
@@ -66,8 +70,13 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
   const setDraftMode = useBoardUiStore((state) => state.setBotDraftMode);
   const setMasterEnvironmentId = useBoardUiStore((state) => state.setMasterEnvironmentId);
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const isSearching = searchQuery.trim().length > 0;
+
   const archivedQueryEnvs =
-    options.loadArchived && masterEnvironmentId !== null ? [masterEnvironmentId] : [];
+    (options.loadArchived || isSearching) && masterEnvironmentId !== null
+      ? [masterEnvironmentId]
+      : [];
   const { snapshots: archivedSnapshots, isLoading: isLoadingArchived } =
     useArchivedThreadSnapshots(archivedQueryEnvs);
 
@@ -84,11 +93,29 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
 
   const bot = botState?.bot ?? null;
   const botProjectId = bot?.projectId ?? null;
+  const searchProjectId =
+    botProjectId ??
+    (masterEnvironmentId === null
+      ? null
+      : (liveThreads.find(
+          (thread) =>
+            thread.environmentId === masterEnvironmentId && isForkBotProjectId(thread.projectId),
+        )?.projectId ?? null));
   const masterEnv =
     masterEnvironmentId === null
       ? null
       : (environments.find((env) => env.environmentId === masterEnvironmentId) ?? null);
   const botDisplayName = !bot?.name || bot.name === "主 Bot" ? t("Bot") : bot.name;
+
+  const messageSearch = useThreadSearch(
+    masterEnvironmentId !== null && searchProjectId !== null && isSearching
+      ? [masterEnvironmentId]
+      : [],
+    searchQuery,
+    masterEnvironmentId !== null && searchProjectId !== null
+      ? { projectIdsByEnvironment: { [masterEnvironmentId]: [searchProjectId] } }
+      : {},
+  );
 
   const archivedThreads =
     masterEnvironmentId === null
@@ -107,6 +134,29 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
     attentionThreadIds: botAttention.attentionThreadIds,
   });
 
+  const contentMatchByThreadId = new Map<ThreadId, BotTopicSearchMatch>();
+  if (isSearching && masterEnvironmentId !== null) {
+    for (const match of messageSearch.matches) {
+      if (match.environmentId !== masterEnvironmentId) continue;
+      if (contentMatchByThreadId.has(match.threadId)) continue;
+      contentMatchByThreadId.set(match.threadId, {
+        source: match.source,
+        snippet: match.snippet,
+        query: messageSearch.query,
+        ...(match.messageId !== undefined ? { messageId: match.messageId } : {}),
+        ...(match.quality !== undefined ? { quality: match.quality } : {}),
+      });
+    }
+  }
+
+  const { activeResults: filteredActiveTopics, archivedResults: filteredArchivedTopics } =
+    filterBotTopics({
+      activeTopics,
+      archivedTopics,
+      query: searchQuery,
+      contentMatchByThreadId,
+    });
+
   const activeThreadId = resolveActiveBotTopicId({
     draftMode,
     selectedTopicId,
@@ -122,9 +172,15 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
   const isDraftView = draftMode || activeThreadId === null;
   const hiddenAttentionCount = countHiddenAttentionTopics(activeTopics, activeThreadId);
 
-  const selectTopic = (threadId: ThreadId) => {
+  const selectTopic = (threadId: ThreadId, contentMatch?: BotTopicSearchMatch | null) => {
     setPendingTopicId(null);
     setSelectedTopicId(threadId);
+    if (masterEnvironmentId !== null && contentMatch != null) {
+      openThreadFindOnQuery(
+        scopedThreadKey(scopeThreadRef(masterEnvironmentId, threadId)),
+        findForMessageMatch(contentMatch, contentMatch.query),
+      );
+    }
   };
 
   const startNewDraft = () => {
@@ -134,6 +190,7 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
 
   const selectMasterHost = (environmentId: typeof masterEnvironmentId) => {
     setPendingTopicId(null);
+    setSearchQuery("");
     setMasterEnvironmentId(environmentId);
     setSelectedTopicId(null);
     setDraftMode(false);
@@ -290,6 +347,12 @@ export function useBotTopics(options: { readonly loadArchived: boolean }) {
     botDisplayName,
     activeTopics,
     archivedTopics,
+    filteredActiveTopics,
+    filteredArchivedTopics,
+    searchQuery,
+    setSearchQuery,
+    isSearching,
+    isSearchPending: isSearching && messageSearch.isPending,
     isLoadingArchived,
     activeThreadId,
     activeTopic,

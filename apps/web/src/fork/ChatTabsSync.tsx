@@ -9,7 +9,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useQuietThreadShells } from "../state/entities";
+import { useAllQuietThreadShells } from "../state/entities";
 import { environmentShell } from "../state/shell";
 import { retireChatTabs } from "./chatTabsActions";
 import { registerChatTabCommands } from "./chatTabsShortcuts";
@@ -71,7 +71,7 @@ export function ChatTabsSync() {
   );
 
   const tabs = useChatTabsStore((state) => state.tabs);
-  const shells = useQuietThreadShells();
+  const shells = useAllQuietThreadShells();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   // Per tab, in tab order: whether its draft is still live, or the thread it was promoted to.
   const draftStates = useComposerDraftStore(

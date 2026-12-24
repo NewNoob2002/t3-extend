@@ -53,12 +53,19 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const gt = useGT();
   const t = useT();
-  const scope =
+  // fork: compact 2-char Chinese labels in the scope trigger keep room for the search input.
+  const scopeTriggerLabel =
+    props.toolSource === "command"
+      ? t("Commands", undefined, "find scope")
+      : props.toolSource === "result"
+        ? t("Tool results", undefined, "find scope")
+        : t("Messages", undefined, "find scope");
+  const scopeLabel =
     props.toolSource === "command"
       ? t("Commands")
       : props.toolSource === "result"
         ? t("Tool results")
-        : t("Messages");
+        : t("Messages", undefined, "find scope");
   const needsSubmit = !!props.toolSource && !props.submitted;
   useImperativeHandle(props.open ? props.stepRef : null, () => props.onStep, [props.onStep]);
 
@@ -123,9 +130,9 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
             <Menu>
               <MenuTrigger
                 render={<Button variant="ghost" size="xs" />}
-                aria-label={t("Search in {source}", { source: scope })}
+                aria-label={t("Search in {source}", { source: scopeLabel })}
               >
-                <span className="max-w-20 truncate">{scope}</span>
+                <span className="max-w-20 truncate">{scopeTriggerLabel}</span>
                 <ChevronDownIcon />
               </MenuTrigger>
               <MenuPopup align="start" finalFocus={inputRef}>
@@ -138,7 +145,7 @@ export function ThreadFindBar(props: ThreadFindBarProps) {
                   }
                 >
                   <MenuRadioItem value="message" closeOnClick>
-                    {t("Messages")}
+                    {t("Messages", undefined, "find scope")}
                   </MenuRadioItem>
                   <MenuRadioItem value="command" closeOnClick>
                     {t("Commands")}

@@ -1,5 +1,8 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { ContextMenuSource } from "@t3tools/contracts";
+import {
+  isForkBotProjectId, // fork: bot archived topics live in Bot history
+  type ContextMenuSource,
+} from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
@@ -125,8 +128,9 @@ export function ArchivedThreadsPanel() {
         snapshot.projects
           .filter(
             (project) =>
-              selectedProjectKeys === null ||
-              selectedProjectKeys.has(`${environmentId}:${project.id}`),
+              !isForkBotProjectId(project.id) && // fork: bot archived topics live in Bot history
+              (selectedProjectKeys === null ||
+                selectedProjectKeys.has(`${environmentId}:${project.id}`)),
           )
           .map(
             (project) =>
