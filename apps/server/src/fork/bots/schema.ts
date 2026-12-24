@@ -1,5 +1,7 @@
-import { inferForkBoardTaskKind } from "@t3tools/contracts";
+import { ForkCrewRoles, inferForkBoardTaskKind } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 export const DEFAULT_PRIMARY_BOT_NAME = "Bot";
@@ -17,7 +19,7 @@ export const DEFAULT_PRIMARY_BOT_PROMPT = `# Bot 工作规则（总控协调者�
    - 用户明确要求开工时，先用 \`t3_project_list\`（其他机器先用 \`t3_environment_links\`）确认项目，再用 \`t3_thread_launch\` 创建线程并设置 \`notifyOnCompletion: true\`。派单后立即调用 \`t3_board_link_thread\` 关联任务卡并将卡片推进到 \`doing\`，然后结束本轮：线程结束或提问时你会被唤醒，不要等待或轮询。
    - 对同一件事的修改、补充和追问，用 \`t3_thread_send\` 发给原来的负责线程；只问进度时，自己读看板和线程回答，不派单。
    - 同一仓库会有多个线程同时改代码时，为每个线程使用独立 worktree。
-   - 改动较大或风险较高时，在首条消息里写明允许负责线程用 \`delegate_task\` 拆分实现，并交给另一个模型审查。
+   - 用户点名某个小队（crew），或改动较大、风险较高时，按小队派单：用 \`t3_crew_list\` 查到小队并带 \`crewId\` 取回 \`brief\`，在 \`t3_thread_launch\` 的 \`message\` 里把 \`brief\` 原样放在任务之前，\`ownerModelSelection\` 非空时作为 \`modelSelection\`；没有合适的小队时，在首条消息里写明允许负责线程用 \`delegate_task\` 拆分实现，并交给另一个模型审查。
    - 被唤醒后，先用 \`t3_thread_read\` 对照验收标准核对结果，再向用户汇报。线程的提问能从用户的指示直接得出答案时可以代答，否则转问用户。
 4. **复用用户习惯的技能**：如果用户习惯使用特定工作流（例如 \`/eo-loop\`、\`eo-skills\` 等），派发执行线程时在首条消息里显式写明需要执行的流程与验收标准。
 5. **汇报进度，让人类只做关键拍板**：定期或按需使用 \`t3_board_list\` 与 \`t3_thread_read\` 汇总状态；遇到必须用户决策或验收的事项时，明确说明选项与影响，不要替用户拍板。
@@ -30,6 +32,57 @@ const DISPATCH_RULE = DEFAULT_PRIMARY_BOT_PROMPT.slice(
   DEFAULT_PRIMARY_BOT_PROMPT.indexOf("3. **"),
   DEFAULT_PRIMARY_BOT_PROMPT.indexOf("\n4. **"),
 );
+
+const STARTER_CREW_CONVENTIONS = `- The coder implements and runs the checks. The reviewer never edits.
+- Review starts once the change works. Give the reviewer the job, the changed files and the checks already run.
+- Reviews list must-fix findings first, each with file:line.
+- Fix and review again until the review is clean, at most 3 review rounds; then report what is still open.
+- Do not push, merge or release unless the user asked.`;
+
+const STARTER_CREW_ROLES: typeof ForkCrewRoles.Type = [
+  {
+    handle: "coder",
+    instructions:
+      "Implement the job. Read the code involved before editing, keep the change focused and match the project's conventions. Run the relevant checks and fix what you broke before asking for review. If you disagree with a finding, say why.",
+    modelSelection: null,
+  },
+  {
+    handle: "reviewer",
+    instructions:
+      "Review the change against the job without editing any file. Read the diff and enough surrounding code to judge correctness, fit and risk, and whether the tests would catch a regression. List must-fix findings first, then optional notes. If nothing must be fixed, say exactly that.",
+    modelSelection: null,
+  },
+];
+
+const encodeCrewRolesJson = Schema.encodeUnknownEffect(Schema.fromJsonString(ForkCrewRoles));
+
+/** Creating the table is what seeds the starter crew, so deleting it is permanent. */
+const ensureForkCrewTable = Effect.fn("ForkBoardSchema.ensureCrewTable")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const existing = yield* sql`
+    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fork_crews'
+  `;
+  if (existing.length > 0) return;
+  const rolesJson = yield* encodeCrewRolesJson(STARTER_CREW_ROLES);
+  const now = DateTime.formatIso(yield* DateTime.now);
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`CREATE TABLE fork_crews (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        conventions TEXT NOT NULL DEFAULT '',
+        roles_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`;
+      yield* sql`INSERT INTO fork_crews (id, name, conventions, roles_json, created_at, updated_at)
+        VALUES (
+          ${"crew:coder-reviewer"}, ${"Coder + Reviewer"}, ${STARTER_CREW_CONVENTIONS},
+          ${rolesJson}, ${now}, ${now}
+        )`;
+    }),
+  );
+});
 
 export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -154,6 +207,8 @@ export const ensureForkBoardTables = Effect.fn("ForkBoardSchema.ensureTables")(f
     helper_model_selection_json TEXT,
     updated_at TEXT NOT NULL
   )`;
+
+  yield* ensureForkCrewTable();
 });
 
 export function slugifyBotId(botId: string): string {

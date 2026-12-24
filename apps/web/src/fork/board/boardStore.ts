@@ -112,6 +112,16 @@ export const forkBoardCommands = {
     tag: FORK_BOARD_WS_METHODS.boardUpdateIntakeSettings,
     concurrency: serial,
   }),
+  saveCrew: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:save-crew",
+    tag: FORK_BOARD_WS_METHODS.crewSave,
+    concurrency: serial,
+  }),
+  deleteCrew: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:fork-board:delete-crew",
+    tag: FORK_BOARD_WS_METHODS.crewDelete,
+    concurrency: serial,
+  }),
   updateTask: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:fork-board:update-task",
     tag: FORK_BOARD_WS_METHODS.boardUpdateTask,

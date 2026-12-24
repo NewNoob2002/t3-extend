@@ -50,11 +50,11 @@ import {
   isCandidateDuplicateOfTask,
   matchKnownProjectFromText,
 } from "./forkBoardIntakeLogic.ts";
-import { deriveProjectCodePrefix } from "./schema.ts";
+import { deriveProjectCodePrefix, ensureForkBoardTables } from "./schema.ts";
 
 const makeBoardLayer = () =>
   ForkBoardService.layer.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         NodeSqliteClient.layer({ filename: ":memory:" }),
         ServerConfig.layerTest(process.cwd(), { prefix: "t3x-fork-board-test-" }),
@@ -76,6 +76,32 @@ it("advertises valid JSON schemas for every ForkBoard MCP tool", () => {
     expect(schema, tool.name).toMatchObject({ type: "object" });
   }
 });
+
+it.effect("round-trips saved crews and never reseeds a deleted starter", () =>
+  Effect.gen(function* () {
+    const board = yield* ForkBoardService.ForkBoardService;
+    const sql = yield* SqlClient.SqlClient;
+    const crewNames = Effect.map(board.snapshot, ({ crews }) => crews?.map((crew) => crew.name));
+    const [starter] = (yield* board.snapshot).crews ?? [];
+    expect(starter?.roles.map((role) => role.handle)).toEqual(["coder", "reviewer"]);
+
+    const draft = {
+      name: "Solo",
+      conventions: "",
+      roles: [{ handle: "coder", instructions: "Ship it.", modelSelection: null }],
+    };
+    const saved = yield* board.saveCrew(draft);
+    yield* board.saveCrew({ ...draft, id: saved.id, name: "Solo 2" });
+    expect(yield* crewNames).toEqual(["Coder + Reviewer", "Solo 2"]);
+
+    yield* board.deleteCrew(saved.id);
+    yield* board.deleteCrew(starter!.id);
+    expect(yield* crewNames).toEqual([]);
+
+    yield* ensureForkBoardTables();
+    expect(yield* sql`SELECT id FROM fork_crews`).toEqual([]);
+  }).pipe(Effect.provide(makeBoardLayer())),
+);
 
 it.effect(
   "persists tasks, allocates monotonic codes, links multi-env threads, and streams updates",

@@ -9,6 +9,7 @@ import {
   ForkBoardStage,
   ForkBoardTask,
   ForkBoardTaskKind,
+  ModelSelection,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ThreadId,
@@ -52,6 +53,29 @@ export const ForkBoardToolkit = Toolkit.make(
     }),
     success: Schema.Struct({
       tasks: Schema.Array(ForkBoardTask),
+    }),
+    failure: ForkBoardToolError,
+    failureMode: "return" as const,
+    dependencies,
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
+  Tool.make("t3_crew_list", {
+    description: "List saved crews. With crewId, also its brief and owner model for launching.",
+    parameters: Schema.Struct({
+      environmentId: OrchestratorMcpEnvironmentTarget,
+      crewId: Schema.optional(TrimmedNonEmptyString),
+    }),
+    success: Schema.Struct({
+      crews: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          name: Schema.String,
+          roles: Schema.Array(Schema.String),
+        }),
+      ),
+      brief: Schema.optional(Schema.String),
+      ownerModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
     }),
     failure: ForkBoardToolError,
     failureMode: "return" as const,

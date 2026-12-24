@@ -1,4 +1,5 @@
-import { FORK_BOT_PROJECT_ID_PREFIX } from "@t3tools/contracts";
+import { FORK_BOT_PROJECT_ID_PREFIX, ForkBoardError } from "@t3tools/contracts";
+import { buildCrewBrief, resolveCrewOwnerModel } from "@t3tools/shared/forkCrew";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -26,6 +27,31 @@ const make = Effect.gen(function* () {
             : { includeArchived: input.includeArchived }),
         });
         return { tasks };
+      }),
+    ),
+    t3_crew_list: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        yield* readCaller();
+        const all = (yield* board.snapshot).crews ?? [];
+        const crew = all.find((candidate) => candidate.id === input.crewId);
+        if (input.crewId !== undefined && crew === undefined) {
+          return yield* new ForkBoardError({
+            reason: "not_found",
+            message: `Crew ${input.crewId} was not found.`,
+          });
+        }
+        const crews = (crew ? [crew] : all).map(({ id, name, roles }) => ({
+          id,
+          name,
+          roles: roles.map((role) => role.handle),
+        }));
+        return crew
+          ? {
+              crews,
+              brief: buildCrewBrief(crew),
+              ownerModelSelection: resolveCrewOwnerModel(crew),
+            }
+          : { crews };
       }),
     ),
     t3_board_create_task: McpToolAccess.writes((input) =>

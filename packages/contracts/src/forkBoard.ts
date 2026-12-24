@@ -48,6 +48,8 @@ export const FORK_BOARD_WS_METHODS = {
   boardRetryEnrichment: "forkBoard.retryEnrichment",
   boardExtractFromThread: "forkBoard.extractFromThread",
   boardUpdateIntakeSettings: "forkBoard.updateIntakeSettings",
+  crewSave: "forkBoard.crewSave",
+  crewDelete: "forkBoard.crewDelete",
 } as const;
 
 export const ForkBotKind = Schema.Literals(["primary", "staff", "specialist"]);
@@ -237,12 +239,61 @@ export const ForkBoardEnrichmentStatus = Schema.Struct({
 });
 export type ForkBoardEnrichmentStatus = typeof ForkBoardEnrichmentStatus.Type;
 
+const FORK_CREW_MAX_ROLES = 6;
+
+export const ForkCrewRole = Schema.Struct({
+  handle: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/)),
+  instructions: Schema.String.check(Schema.isMaxLength(8_000)),
+  /** null is "Automatic": the owner gets the default model, a member a different provider. */
+  modelSelection: Schema.NullOr(ModelSelection),
+});
+export type ForkCrewRole = typeof ForkCrewRole.Type;
+
+/** The first role owns the job; the others are members it brings in. */
+export const ForkCrewRoles = Schema.Array(ForkCrewRole).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(FORK_CREW_MAX_ROLES),
+  Schema.makeFilter(
+    (roles: ReadonlyArray<ForkCrewRole>) =>
+      new Set(roles.map((role) => role.handle)).size === roles.length ||
+      "Crew role handles must be unique.",
+  ),
+);
+
+const forkCrewFields = {
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  conventions: Schema.String.check(Schema.isMaxLength(12_000)),
+  roles: ForkCrewRoles,
+};
+
+export const ForkCrew = Schema.Struct({
+  id: Schema.String,
+  ...forkCrewFields,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type ForkCrew = typeof ForkCrew.Type;
+
+export const ForkCrewSaveInput = Schema.Struct({
+  /** Absent creates a crew. */
+  id: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ...forkCrewFields,
+});
+export type ForkCrewSaveInput = typeof ForkCrewSaveInput.Type;
+
+export const ForkCrewIdInput = Schema.Struct({
+  crewId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type ForkCrewIdInput = typeof ForkCrewIdInput.Type;
+
 export const ForkBoardSnapshot = Schema.Struct({
   revision: Schema.Number,
   tasks: Schema.Array(ForkBoardTask),
   bots: Schema.Array(ForkBotRecord),
   intakeSettings: Schema.optionalKey(ForkBoardIntakeSettings),
   enrichmentStatuses: Schema.optionalKey(Schema.Array(ForkBoardEnrichmentStatus)),
+  /** Absent from hosts without saved crews; clients hide crews then. */
+  crews: Schema.optionalKey(Schema.Array(ForkCrew)),
 });
 export type ForkBoardSnapshot = typeof ForkBoardSnapshot.Type;
 
@@ -566,6 +617,17 @@ const WsForkBoardUpdateIntakeSettingsRpc = Rpc.make(
   },
 );
 
+const WsForkCrewSaveRpc = Rpc.make(FORK_BOARD_WS_METHODS.crewSave, {
+  payload: ForkCrewSaveInput,
+  success: ForkCrew,
+  error: ForkBoardRpcError,
+});
+const WsForkCrewDeleteRpc = Rpc.make(FORK_BOARD_WS_METHODS.crewDelete, {
+  payload: ForkCrewIdInput,
+  success: Schema.Struct({}),
+  error: ForkBoardRpcError,
+});
+
 export const FORK_BOARD_RPCS = [
   WsForkBotGetStateRpc,
   WsForkBotUpdateProfileRpc,
@@ -587,6 +649,8 @@ export const FORK_BOARD_RPCS = [
   WsForkBoardRetryEnrichmentRpc,
   WsForkBoardExtractFromThreadRpc,
   WsForkBoardUpdateIntakeSettingsRpc,
+  WsForkCrewSaveRpc,
+  WsForkCrewDeleteRpc,
 ] as const;
 
 export const FORK_BOARD_GUARDED_RPC_SCOPES = {
@@ -607,6 +671,8 @@ export const FORK_BOARD_GUARDED_RPC_SCOPES = {
   [FORK_BOARD_WS_METHODS.boardRetryEnrichment]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardExtractFromThread]: AuthOrchestrationOperateScope,
   [FORK_BOARD_WS_METHODS.boardUpdateIntakeSettings]: AuthOrchestrationOperateScope,
+  [FORK_BOARD_WS_METHODS.crewSave]: AuthOrchestrationOperateScope,
+  [FORK_BOARD_WS_METHODS.crewDelete]: AuthOrchestrationOperateScope,
 } as const;
 
 export const FORK_BOARD_READ_RPC_SCOPES = {

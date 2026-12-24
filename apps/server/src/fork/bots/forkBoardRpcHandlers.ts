@@ -17,6 +17,8 @@ import {
   type ForkBotGetStateInput,
   type ForkBotNewTopicInput,
   type ForkBotUpdateProfileInput,
+  type ForkCrewIdInput,
+  type ForkCrewSaveInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
@@ -57,5 +59,7 @@ export const makeForkBoardRpcHandlers = Effect.fn("makeForkBoardRpcHandlers")(fu
       intake.extractFromThread(input),
     [M.boardUpdateIntakeSettings]: (input: ForkBoardUpdateIntakeSettingsInput) =>
       board.updateIntakeSettings(input),
+    [M.crewSave]: (input: ForkCrewSaveInput) => board.saveCrew(input),
+    [M.crewDelete]: (input: ForkCrewIdInput) => board.deleteCrew(input.crewId).pipe(Effect.as({})),
   };
 });

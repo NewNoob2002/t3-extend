@@ -7,6 +7,8 @@ import {
   ForkBoardAcceptanceItem,
   ForkBoardAttachment,
   ForkBoardError,
+  ForkCrew,
+  ForkCrewRoles,
   inferForkBoardTaskKind,
   isProviderSendTurnSupportedImageMimeType,
   ModelSelection,
@@ -32,6 +34,7 @@ import {
   type ForkBoardUpdateTaskInput,
   type ForkBotKind,
   type ForkBotRecord,
+  type ForkCrewSaveInput,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { isSvgAttachment } from "@t3tools/shared/image";
@@ -40,6 +43,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -124,6 +128,15 @@ interface IntakeSettingsRow {
   readonly updated_at: string;
 }
 
+interface CrewRow {
+  readonly id: string;
+  readonly name: string;
+  readonly conventions: string;
+  readonly roles_json: string;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
 export interface BotRowPatch {
   readonly name?: string | undefined;
   readonly description?: string | undefined;
@@ -147,6 +160,11 @@ const encodeAttachmentsListJson = Schema.encodeUnknownEffect(AttachmentsListJson
 const decodeModelSelectionJson = Schema.decodeUnknownOption(ModelSelectionJson);
 const encodeModelSelectionJson = Schema.encodeUnknownEffect(ModelSelectionJson);
 const encodeEventPayloadJson = Schema.encodeUnknownEffect(EventPayloadJson);
+
+const CrewRolesJson = Schema.fromJsonString(ForkCrewRoles);
+const decodeCrewRolesJson = Schema.decodeUnknownOption(CrewRolesJson);
+const encodeCrewRolesJson = Schema.encodeUnknownEffect(CrewRolesJson);
+const decodeCrew = Schema.decodeUnknownOption(ForkCrew);
 
 const VALID_TASK_KINDS = new Set<string>(FORK_BOARD_TASK_KINDS);
 
@@ -292,6 +310,8 @@ export class ForkBoardService extends Context.Service<
       inputs: ReadonlyArray<ForkBoardCreateTaskInput>,
       actorBotId?: string,
     ) => Effect.Effect<ReadonlyArray<ForkBoardTask>, ForkBoardError>;
+    readonly saveCrew: (input: ForkCrewSaveInput) => Effect.Effect<ForkCrew, ForkBoardError>;
+    readonly deleteCrew: (crewId: string) => Effect.Effect<void, ForkBoardError>;
     readonly getIntakeSettings: Effect.Effect<ForkBoardIntakeSettings, ForkBoardError>;
     readonly updateIntakeSettings: (
       input: ForkBoardUpdateIntakeSettingsInput,
@@ -466,13 +486,34 @@ export const layer = Layer.effect(
       } satisfies ForkBoardIntakeSettings;
     });
 
+    const readAllCrews = Effect.fn("ForkBoardService.readAllCrews")(function* () {
+      const rows = yield* sql<CrewRow>`
+        SELECT * FROM fork_crews ORDER BY created_at ASC, rowid ASC
+      `.pipe(Effect.mapError((error) => storageError("read crews", error)));
+      const crews: Array<ForkCrew> = [];
+      for (const row of rows) {
+        const crew = decodeCrew({
+          id: row.id,
+          name: row.name,
+          conventions: row.conventions,
+          roles: Option.getOrUndefined(decodeCrewRolesJson(row.roles_json)),
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        });
+        if (Option.isSome(crew)) crews.push(crew.value);
+        else yield* Effect.logWarning("Skipping an unreadable crew row", { crewId: row.id });
+      }
+      return crews;
+    });
+
     const readSnapshot = Effect.fn("ForkBoardService.readSnapshot")(function* (
       targetRevision: number,
     ) {
-      const [tasks, bots, intakeSettings] = yield* Effect.all([
+      const [tasks, bots, intakeSettings, crews] = yield* Effect.all([
         readAllTasks(),
         readAllBots(),
         readIntakeSettings(),
+        readAllCrews(),
       ]);
       return {
         revision: targetRevision,
@@ -480,6 +521,7 @@ export const layer = Layer.effect(
         bots,
         intakeSettings,
         enrichmentStatuses: [...enrichmentStatuses.values()],
+        crews,
       } satisfies ForkBoardSnapshot;
     });
 
@@ -880,6 +922,77 @@ export const layer = Layer.effect(
           );
         },
       ),
+      saveCrew: Effect.fn("ForkBoardService.saveCrew")(function* (input) {
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            const saved = yield* inTransaction(
+              "save crew",
+              Effect.gen(function* () {
+                const now = yield* nowIso();
+                const id = input.id ?? `crew:${yield* randomUuidV4}`;
+                let createdAt = now;
+                if (input.id !== undefined) {
+                  const rows = yield* sql<CrewRow>`
+                    SELECT * FROM fork_crews WHERE id = ${id} LIMIT 1
+                  `.pipe(Effect.mapError((error) => storageError("read crew", error)));
+                  if (rows.length === 0) {
+                    return yield* new ForkBoardError({
+                      reason: "not_found",
+                      message: `Crew ${id} was not found.`,
+                    });
+                  }
+                  createdAt = rows[0]!.created_at;
+                }
+                const rolesJson = yield* encodeCrewRolesJson(input.roles).pipe(
+                  Effect.mapError((error) => storageError("encode crew roles", error)),
+                );
+                yield* sql`
+                  INSERT INTO fork_crews (id, name, conventions, roles_json, created_at, updated_at)
+                  VALUES (
+                    ${id}, ${input.name}, ${input.conventions}, ${rolesJson}, ${createdAt}, ${now}
+                  )
+                  ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    conventions = excluded.conventions,
+                    roles_json = excluded.roles_json,
+                    updated_at = excluded.updated_at
+                `.pipe(Effect.mapError((error) => storageError("save crew", error)));
+                return {
+                  id,
+                  name: input.name,
+                  conventions: input.conventions,
+                  roles: input.roles,
+                  createdAt,
+                  updatedAt: now,
+                } satisfies ForkCrew;
+              }),
+            );
+            yield* publishSnapshot();
+            return saved;
+          }),
+        );
+      }),
+      deleteCrew: Effect.fn("ForkBoardService.deleteCrew")(function* (crewId) {
+        return yield* writeLock.withPermits(1)(
+          Effect.gen(function* () {
+            yield* inTransaction(
+              "delete crew",
+              Effect.gen(function* () {
+                const rows = yield* sql`
+                  DELETE FROM fork_crews WHERE id = ${crewId} RETURNING id
+                `.pipe(Effect.mapError((error) => storageError("delete crew", error)));
+                if (rows.length === 0) {
+                  return yield* new ForkBoardError({
+                    reason: "not_found",
+                    message: `Crew ${crewId} was not found.`,
+                  });
+                }
+              }),
+            );
+            yield* publishSnapshot();
+          }),
+        );
+      }),
       getIntakeSettings: readIntakeSettings(),
       updateIntakeSettings: Effect.fn("ForkBoardService.updateIntakeSettings")(function* (input) {
         return yield* writeLock.withPermits(1)(

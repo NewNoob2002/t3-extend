@@ -390,6 +390,10 @@
       "types": "./src/fork/antigravityQuotaGroups.ts",
       "import": "./src/fork/antigravityQuotaGroups.ts"
     },
+    "./forkCrew": {
+      "types": "./src/forkCrew.ts",
+      "import": "./src/forkCrew.ts"
+    },
     "./forkNotices": {
       "types": "./src/forkNotices.ts",
       "import": "./src/forkNotices.ts"

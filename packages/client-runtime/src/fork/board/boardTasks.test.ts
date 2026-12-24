@@ -5,6 +5,7 @@ import type { EnvironmentProject } from "../../state/models.ts";
 import type { ProjectGroupingSettings } from "../../state/projectGrouping.ts";
 import {
   collectExcludedBotProjects,
+  formatBoardTaskMessage,
   groupBoardProjects,
   resolveBoardTaskProject,
 } from "./boardTasks.ts";
@@ -62,4 +63,24 @@ describe("board projects", () => {
     expect(resolve([laptop, desktop])).toBe(desktop);
     expect(resolve([laptop])).toBe(laptop);
   });
+});
+
+it("puts a crew brief before the task and leaves the message alone without one", () => {
+  const task = {
+    code: "TE-1",
+    title: "Ship it",
+    description: "",
+    rawInput: "",
+    confirmedScope: "",
+    constraints: "",
+    acceptance: [],
+    taskKind: null,
+  };
+  const crew = {
+    name: "Solo",
+    conventions: "",
+    roles: [{ handle: "coder", instructions: "", modelSelection: null }],
+  };
+  expect(formatBoardTaskMessage(task, "Go", crew)).toMatch(/^# Crew brief[\s\S]+Go[\s\S]+TE-1/);
+  expect(formatBoardTaskMessage(task, "Go", null)).toBe("Go\n\n---\n### TE-1 · Ship it");
 });

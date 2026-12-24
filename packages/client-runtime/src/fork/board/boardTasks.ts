@@ -7,6 +7,7 @@ import {
   type ProjectId,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
+import { buildCrewBrief, type ForkCrewBriefInput } from "@t3tools/shared/forkCrew";
 
 import { scopeProjectRef } from "../../environment/scoped.ts";
 import type { EnvironmentProject } from "../../state/models.ts";
@@ -133,12 +134,17 @@ export function buildBoardTaskBriefMarkdown(task: BoardTaskBrief): string {
   return sections.join("\n\n");
 }
 
-/** What the agent gets: the card, after whatever the user wrote. */
-export function formatBoardTaskMessage(task: BoardTaskBrief, userMessageText: string): string {
+/** What the agent gets: the crew brief if one was picked, then the card after what the user wrote. */
+export function formatBoardTaskMessage(
+  task: BoardTaskBrief,
+  userMessageText: string,
+  crew?: ForkCrewBriefInput | null,
+): string {
   const brief = buildBoardTaskBriefMarkdown(task);
   const trimmedUser = userMessageText.trim();
-  if (trimmedUser.length === 0) {
-    return `${brief}\n\n请基于以上任务卡内容协助推进。`;
-  }
-  return `${trimmedUser}\n\n---\n${brief}`;
+  const job =
+    trimmedUser.length === 0
+      ? `${brief}\n\n请基于以上任务卡内容协助推进。`
+      : `${trimmedUser}\n\n---\n${brief}`;
+  return crew ? `${buildCrewBrief(crew)}\n\n---\n${job}` : job;
 }
