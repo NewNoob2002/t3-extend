@@ -1,8 +1,8 @@
 #!/bin/sh
-# Installs the T3 Extend CLI (`t3x`) from a GitHub Release archive of SimpleEve/t3-extend. Needs only
+# Installs the T3 Extend CLI (`t3x`) from a GitHub Release archive of NewNoob2002/t3-extend. Needs only
 # sh, tar, sha256sum or shasum, and curl or wget; no Node, npm, or compiler.
 #
-#   curl -fsSL https://raw.githubusercontent.com/SimpleEve/t3-extend/main/scripts/install-t3x.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/NewNoob2002/t3-extend/main/scripts/install-t3x.sh | sh
 #
 # Environment:
 #   T3X_VERSION           exact version to install (default: the latest release)
@@ -18,7 +18,7 @@
 # server's T3CODE_* ones on purpose: an exported T3CODE_HOME for the official app must not redirect it.
 set -eu
 
-repo="SimpleEve/t3-extend"
+repo="NewNoob2002/t3-extend"
 base_url="${T3X_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
 latest_url="${T3X_LATEST_URL:-https://github.com/${repo}/releases/latest}"
 t3x_home="${T3X_HOME:-$HOME/.t3extend}"

@@ -128,6 +128,18 @@ in the app, so you do not have to download it. Installs of 0.1.11-1.6 and earlie
 have no updater: install the newer `.exe` over the old one once, and later
 versions update themselves.
 
+### T3 Extend on Linux
+
+<!-- fork: T3 Extend only. Not part of upstream T3 Code. -->
+
+The [releases page](https://github.com/NewNoob2002/t3-extend/releases) has an x64
+AppImage and `.deb`. The app is named `t3extend` and has its own launcher, icon,
+`t3extend://` links and SnapShots helper, so it installs beside official T3 Code.
+
+- **AppImage** (any distribution, including Arch): run
+  `chmod +x T3-Extend-*.AppImage`, then start it. It updates itself.
+- **Debian and Ubuntu**: `sudo apt install ./T3-Extend-*.deb`.
+
 ### T3 Extend command line
 
 <!-- fork: T3 Extend only. Not part of upstream T3 Code. -->
@@ -139,7 +151,7 @@ release archive, checks it against `SHA256SUMS`, and installs it into
 so the two can sit on one machine.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SimpleEve/t3-extend/main/scripts/install-t3x.sh | sh
+curl -fsSL https://raw.githubusercontent.com/NewNoob2002/t3-extend/main/scripts/install-t3x.sh | sh
 ```
 
 If `~/.local/bin` is not on your `PATH`, the script prints the line to add. Then

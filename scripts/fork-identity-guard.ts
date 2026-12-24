@@ -6,6 +6,11 @@ import * as NodePath from "node:path";
 // an upstream merge. Values the fork uses live in packages/shared/src/forkIdentity.ts.
 const OFFICIAL_IDENTITY: ReadonlyArray<RegExp> = [
   /com\.t3tools\.t3code/u,
+  // Linux desktop: app id, packaged binary name and GNOME extension.
+  /com\.t3tools\.T3Code/u,
+  /executableName: "t3code"/u,
+  /snap-shot@t3\.codes/u,
+  /Extensions[./]T3SnapShot/u,
   /\b6787819824\b/u, // fork: official App Store Connect app
   /\bt3code-v2\b/u,
   /\bt3code-dev\b/u,
@@ -39,6 +44,7 @@ const ROOTS = [
   "apps/web/vite.config.ts",
   "apps/desktop/src",
   "apps/desktop/scripts",
+  "apps/desktop/gnome-extension",
   "apps/desktop/package.json",
   "apps/mobile/src",
   "apps/mobile/scripts",
@@ -194,11 +200,6 @@ const ALLOWED: ReadonlyArray<Allowed> = [
   {
     path: "packages/contracts/src/environmentHttp.ts",
     reason: "Links to upstream T3 Connect troubleshooting documentation.",
-  },
-  {
-    path: "scripts/build-desktop-artifact.ts",
-    line: "metainfo.xml",
-    reason: "Linux packaging metadata; Linux identity is out of scope until the fork ships Linux.",
   },
   {
     path: "scripts/install.sh",
@@ -584,19 +585,9 @@ const ALLOWED_BRAND: ReadonlyArray<Allowed> = [
     reason: "Name of the built-in theme preset.",
   },
   {
-    path: "apps/web/src/components/settings/SnapShotSetupDialog.tsx",
-    line: "T3 Code ",
-    reason: "Quotes the GNOME extension's name from apps/desktop/gnome-extension/metadata.json.",
-  },
-  {
     path: "apps/desktop/src/snapShot/GnomeCaptureSetup.ts",
     line: "T3 Code extension",
     reason: "Quotes the GNOME extension's name from apps/desktop/gnome-extension/metadata.json.",
-  },
-  {
-    path: "apps/desktop/src/snapShot/KdeSnapShot.ts",
-    line: "Name=T3 Code SnapShots",
-    reason: "Desktop entry name that the KDE helper registers; Linux identity is out of scope.",
   },
   {
     path: "apps/desktop/src/snapShot/SnapShotTransition.ts",

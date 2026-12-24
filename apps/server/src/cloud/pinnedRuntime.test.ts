@@ -444,7 +444,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       assert.instanceOf(error, PinnedRuntimeInstallError);
       assert.equal(error.step, "downloading the t3 release checksums");
       assert.deepEqual(requests, [
-        `https://github.com/SimpleEve/t3-extend/releases/download/v${version}/SHA256SUMS`,
+        `https://github.com/NewNoob2002/t3-extend/releases/download/v${version}/SHA256SUMS`,
       ]);
       assert.deepEqual(commands, []);
       assert.equal(yield* fs.readFileString(installed.entryPath), "#!/bin/sh\n");

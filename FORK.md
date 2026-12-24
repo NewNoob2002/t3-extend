@@ -1,6 +1,6 @@
 # T3 Extend
 
-T3 Extend 是 [T3 Code](https://github.com/pingdotgg/t3code) 的二开 fork（`SimpleEve/t3-extend`）。它的 macOS 桌面版（开发版和打包版）、Windows x64 安装包、server / CLI 和 Android 应用，都可以和本机安装的官方 T3 Code 同时运行，互不改写对方的数据、命令、服务和更新。Linux 打包还没有隔离，见下文"例外和限制"。
+T3 Extend 是 [T3 Code](https://github.com/pingdotgg/t3code) 的二开 fork（`SimpleEve/t3-extend`）。它的 macOS 桌面版（开发版和打包版）、Windows x64 安装包、server / CLI 和 Android 应用，都可以和本机安装的官方 T3 Code 同时运行，互不改写对方的数据、命令、服务和更新。Linux 桌面包也已隔离（`FORK.linuxExecutableName`、`FORK.linuxAppId`）。
 
 ## 身份
 
@@ -60,7 +60,7 @@ Tailscale 的默认端口走 `FORK.tailscaleServePort`：`packages/tailscale` �
 - SSH 远程主机默认装的是同版本的官方 server 归档（`OFFICIAL_CLI_RELEASE_DOWNLOAD_URL`），不影响本机的 fork。
 - 没有官方 `.env`，所以 T3 Connect、guest link、passkey 默认都不可用；Android 的移动推送改走自建的 UnifiedPush，见下文。Clerk 回跳绑定的是官方 scheme，即使自己提供 `.env`，Connect 登录也可能失败。
 - 非桌面版的 `t3x service install`（安装脚本、npm 等）下载的是 fork 自己的 release 归档，安装脚本装过的版本会被直接复用；可以用 `T3CODE_RELEASE_BASE_URL` 指向自己的发布镜像。macOS 打包版从 app 自带的 `t3x` 运行时不下载，见"后台运行（桌面版）"。
-- Linux 打包身份（`executableName`、`StartupWMClass`、metainfo、`.desktop` 名称）还没有改，fork 的 deb / AppImage 会和官方包冲突。不要在同一台 Linux 机器上同时安装两者。
+- Linux 打包身份在 `FORK.linuxExecutableName`（`t3extend`：可执行文件、图标、`.desktop`）、`FORK.linuxAppId`（窗口类、链接处理入口、门户和截图的 D-Bus 名）和 `FORK.linuxMaintainer`；metainfo 是单独的 `com.simpleeve.t3extend.metainfo.xml`，GNOME 扩展是 `snap-shot@t3extend`，KDE / Hyprland 截图助手装在 `~/.local/share/t3extend`。deb / AppImage 可以和官方包同时安装。
 - `scripts/install.sh`、`scripts/install.ps1`、`scripts/npm-launcher/` 是官方的安装器，默认把官方 `t3` 装进 `~/.t3`。只有上游的 release workflow 会用到它们，而这个 workflow 限定在 `pingdotgg/t3code` 仓库运行。fork 不要用它们安装；没有桌面版的机器用 fork 自己的 `scripts/install-t3x.sh`（见“打包与签名”）。
 - 远程 model manifest 仍然读上游的 `raw.githubusercontent.com/pingdotgg/t3code`，它是只读数据。
 
@@ -85,7 +85,7 @@ Tailscale 的默认端口走 `FORK.tailscaleServePort`：`packages/tailscale` �
 | macOS 权限（屏幕录制、辅助功能、相机、麦克风）和 Keychain 项                                             | 无冲突，但 fork 要重新授权                                                                 | 按 bundle id 和应用名分开，不用处理                                                                                                                                                                                                                                                                                               |
 | 单实例锁、URL scheme、登录项、通知                                                                       | 无                                                                                         | 单实例锁跟 userData 走，scheme 和 AUMID 在 `FORK` 里，没有 login item，开机服务 label 已分开                                                                                                                                                                                                                                      |
 | 其他端口                                                                                                 | 无                                                                                         | server 默认 3873，占用时顺延；OAuth 回调、预览浏览器、MCP 都是随机端口或挂在主端口下；`T3CODE_DESKTOP_REMOTE_DEBUGGING_PORT` 是用户显式设置才开                                                                                                                                                                                   |
-| Linux：`/etc/t3code/policy.json`、AppArmor profile 路径、`.desktop` 名称、systemd scope `t3code-*.scope` | 共用                                                                                       | 列出：Linux 打包本来就没有隔离；scope 只停自己记录的 unit                                                                                                                                                                                                                                                                         |
+| Linux：`/etc/t3code/policy.json`、AppArmor profile 路径、`.desktop` 名称、systemd scope `t3code-*.scope` | 共用                                                                                       | 列出：`.desktop` 名称已分开，其余没改；scope 只停自己记录的 unit                                                                                                                                                                                                                                                                  |
 
 用户文档在 `docs/user/install.md` 的 "Running next to official T3 Code"，Tailscale 部分在 `docs/user/remote-access.md`。
 
@@ -764,9 +764,9 @@ vp run fork:icons   # scripts/fork-brand-icons.ts && scripts/export-android-icon
 上游是 MIT（见 `LICENSE`，Copyright (c) 2026 T3 Tools Inc.）。fork 可以随意修改和分发，代价只有两条：副本里保留版权和许可声明；MIT 不给商标，所以不能用上游的字标和标识让人以为这是官方产品。名字继续叫 T3 Extend、提到上游时只做陈述（"a fork of T3 Code"）都行，视觉标记必须换成 fork 自己的。
 
 - `NOTICE` 写明 fork 来自哪里、上游是 MIT，以及随包第三方里需要额外注意的两项：`heic-to`（LGPL-3.0-or-later，web 客户端解码 HEIC 用，未修改地打进 web 和桌面包）、KaTeX 字体与 Carlito（OFL-1.1）。
-- 二进制里也必须带上声明：`DESKTOP_EXTRA_RESOURCES`（`scripts/build-desktop-artifact.ts`）把 `LICENSE` 和 `NOTICE` 放进 mac / win 应用的 Resources；Linux deb 另外把 `LICENSE` 装到 `/usr/share/doc/t3code/copyright`。
+- 二进制里也必须带上声明：`DESKTOP_EXTRA_RESOURCES`（`scripts/build-desktop-artifact.ts`）把 `LICENSE` 和 `NOTICE` 放进 mac / win 应用的 Resources；Linux deb 另外把 `LICENSE` 装到 `/usr/share/doc/t3extend/copyright`。
 - 应用内的 "Open source licenses" 页（web / desktop / mobile 都有）读构建期生成的 `third-party-licenses.json`。`third-party-licenses.config.json` 的第一条 customNotice 就是 `NOTICE`，所以 fork 和上游的 MIT 声明在界面上也看得到。
-- 打包出的应用元数据（同一个脚本里的 stage package）写的是 fork 的 author / homepage / description；提到上游名字时只走 `OFFICIAL_APP_NAME`，`fork:guard` 会拦住新的硬编码。Linux 打包身份（`executableName`、metainfo、maintainer）仍然写的是上游，见"例外和限制"。
+- 打包出的应用元数据（同一个脚本里的 stage package）写的是 fork 的 author / homepage / description；提到上游名字时只走 `OFFICIAL_APP_NAME`，`fork:guard` 会拦住新的硬编码。Linux 打包身份（`executableName`、metainfo、maintainer）也是 fork 自己的。
 - 上游代码里的云服务（Clerk / T3 Connect / EAS / PostHog）用的是 T3 Tools 自己的账号，服务本身不在 MIT 授权范围；fork 默认全部关闭。
 
 ## 同步上游

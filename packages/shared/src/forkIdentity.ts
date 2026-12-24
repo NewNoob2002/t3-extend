@@ -22,7 +22,13 @@ export const FORK = {
   tailscaleServePort: 8443,
   /** First segment of the branch and ref names the fork writes into user repos; official T3 Code uses `t3` and `t3code`. */
   gitNamespace: "t3x",
-  releaseRepository: "SimpleEve/t3-extend",
+  releaseRepository: "NewNoob2002/t3-extend",
+  /** Binary, icon and `.desktop` name of the Linux packages; official T3 Code uses `t3code`. */
+  linuxExecutableName: "t3extend",
+  /** Linux app id: window class, URL-handler entry, portal and SnapShot names. Official: `com.t3tools.T3Code`. */
+  linuxAppId: "com.simpleeve.T3Extend",
+  /** Maintainer field of the Linux packages. */
+  linuxMaintainer: "T3 Extend <NewNoob2002@users.noreply.github.com>",
 } as const;
 
 /** Official T3 Code's HTTPS port on the tailnet name. The fork never publishes or removes a route on it. */

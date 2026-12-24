@@ -87,7 +87,7 @@ Download from [Releases](https://github.com/SimpleEve/t3-extend/releases):
 - **A computer without the desktop app** (macOS on Apple silicon, Linux x64 or arm64): install the `t3x` command. It downloads the release archive, checks it against `SHA256SUMS`, and installs into `~/.t3extend`:
 
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/SimpleEve/t3-extend/main/scripts/install-t3x.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/NewNoob2002/t3-extend/main/scripts/install-t3x.sh | sh
   ```
 
   `t3x update` keeps it current and `t3x service install` runs it in the background.

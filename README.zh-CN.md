@@ -87,7 +87,7 @@ T3 Extend 当前基于上游 T3 Code 正式版 **v0.1.13**。上游每个正式�
 - **没装桌面版的电脑**（Apple silicon 的 macOS，Linux x64 或 arm64）：安装 `t3x` 命令。它会下载 release 归档，按 `SHA256SUMS` 校验，装进 `~/.t3extend`：
 
   ```sh
-  curl -fsSL https://raw.githubusercontent.com/SimpleEve/t3-extend/main/scripts/install-t3x.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/NewNoob2002/t3-extend/main/scripts/install-t3x.sh | sh
   ```
 
   之后用 `t3x update` 更新，用 `t3x service install` 让它在后台运行。
