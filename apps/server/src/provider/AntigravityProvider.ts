@@ -281,6 +281,8 @@ interface AntigravityProviderOptions {
   readonly auth?: { readonly type: string; readonly label: string };
   // fork: the accounts an instance with several saved sign-ins offers, read each time a snapshot is built.
   readonly accounts?: Effect.Effect<ReadonlyArray<ServerProviderAccount>>;
+  // fork: agy runs on the CLI's own login instead of one kept in this instance.
+  readonly sharedLogin?: boolean;
   /** Modes the last session advertised, saved because initialize alone does not report them. */
   readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
@@ -425,7 +427,16 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       Effect.flatMap((accounts) =>
         options.stampIdentity(
           withNoticeCode(
-            accounts.length === 0 ? draft : { ...draft, auth: { ...draft.auth, accounts } },
+            accounts.length === 0 && !options.sharedLogin
+              ? draft
+              : {
+                  ...draft,
+                  auth: {
+                    ...draft.auth,
+                    ...(accounts.length === 0 ? {} : { accounts }),
+                    ...(options.sharedLogin ? { sharedLogin: true } : {}),
+                  },
+                },
           ),
         ),
       ),

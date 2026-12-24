@@ -1529,7 +1529,7 @@ export const AntigravityDriver: ProviderDriver<
       // fork: the health check never spawns the agent, so the stored token is its only sign-in signal.
       // A shared CLI login has no token here, so the agent is asked now and then instead.
       ...(sharedLogin
-        ? { silentSignIn: Effect.suspend(() => silentSignIn) }
+        ? { silentSignIn: Effect.suspend(() => silentSignIn), sharedLogin: true }
         : antigravityAuthUsesBrowser(auth.authMethod)
           ? {
               storedSignIn: antigravityProfileTokenExists(profileDirectory, true).pipe(

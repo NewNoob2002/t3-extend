@@ -178,6 +178,43 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect("publishes the download's bytes and current speed with every report", () => {
+    const harness = makeHarness();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* nextPublishedState(() => harness.emit("update-available", { version: "1.2.4" }));
+        const report = (transferred: number, delta: number) =>
+          nextPublishedState(() =>
+            harness.emit("download-progress", {
+              percent: transferred / 10,
+              transferred,
+              total: 1_000,
+              delta,
+              bytesPerSecond: 40,
+            }),
+          );
+
+        const first = yield* report(40, 40);
+        assert.deepEqual(first.downloadProgress, {
+          transferredBytes: 40,
+          totalBytes: 1_000,
+          bytesPerSecond: 40,
+        });
+
+        // Still 4%, so only the bytes changed; the speed is this report's, not the average.
+        yield* TestClock.adjust("2 seconds");
+        const second = yield* report(48, 8);
+        assert.deepEqual(second.downloadProgress, {
+          transferredBytes: 48,
+          totalBytes: 1_000,
+          bytesPerSecond: 4,
+        });
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("preserves a queued installer when the feed has no update", () => {
     const harness = makeHarness();
 

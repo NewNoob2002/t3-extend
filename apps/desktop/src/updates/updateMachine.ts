@@ -159,6 +159,7 @@ export function reduceDesktopUpdateStateOnDownloadStart(
     ...withoutTrackMismatch(state),
     status: "downloading",
     downloadPercent: 0,
+    downloadProgress: undefined, // fork: an earlier attempt's numbers
     message: null,
     errorContext: null,
     canRetry: false,
@@ -182,11 +183,13 @@ export function reduceDesktopUpdateStateOnDownloadFailure(
 export function reduceDesktopUpdateStateOnDownloadProgress(
   state: DesktopUpdateState,
   percent: number,
+  progress?: DesktopUpdateState["downloadProgress"], // fork:
 ): DesktopUpdateState {
   return {
     ...withoutTrackMismatch(state),
     status: "downloading",
     downloadPercent: percent,
+    ...(progress === undefined ? {} : { downloadProgress: progress }), // fork:
     message: null,
     errorContext: null,
     canRetry: false,

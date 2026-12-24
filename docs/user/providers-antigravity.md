@@ -66,6 +66,9 @@ Add a separate Antigravity instance in **Settings → Providers** for each Googl
 
 ### Keep several Google accounts in one instance
 
+The default instance uses the `agy` CLI's sign-in on that machine, which holds one account. Choose
+**Use separate sign-in** in the instance's settings first, then sign in with each account.
+
 An instance that signs in on its own (**Login source** set to **Separate sign-in**, Google account
 method) can keep more than one Google account. Choose **Add account** and finish the Google
 sign-in: the new account is only saved, and the account in use stays the one new turns run on.

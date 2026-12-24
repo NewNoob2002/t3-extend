@@ -5,6 +5,12 @@ export default {
     "找不到自定义 Antigravity 可执行文件，或该文件无执行权限，或不是 agy CLI。",
   "Antigravity {version} no longer works with this T3 Extend release. Update it in Antigravity setup.":
     "Antigravity {version} 与当前 T3 Extend 版本不兼容。请在 Antigravity 设置中更新。",
+  "Multiple accounts": "多个账号",
+  "This instance uses the agy CLI's sign-in on this machine, which holds one account. Use a separate sign-in to choose another account or save several.":
+    "此实例使用本机 agy 命令行的登录，只能有一个账号。改用单独登录后，可以换成其他账号，或保存多个账号。",
+  "Use a separate sign-in? Running threads on this instance stop, and you sign in to Google again here. The agy CLI keeps its own sign-in.":
+    "改用单独登录？此实例正在运行的对话会停止，你需要在这里重新登录 Google 账号。agy 命令行自己的登录不受影响。",
+  "Use separate sign-in": "改用单独登录",
   "Saved accounts": "已保存的账号",
   "Add account saves another Google account without switching to it, and the account in use runs new turns. Gemini and Claude & GPT have separate quotas: when one runs out, the next account in this list that still has it takes over. Drag to change the order.":
     "添加账号会再保存一个 Google 账号，但不会切换过去，新的回合仍使用正在使用的账号。Gemini 和「Claude 与 GPT」两组的额度分开计算：其中一组用完时，按列表顺序换到下一个这一组还有额度的账号。拖动可以调整顺序。",

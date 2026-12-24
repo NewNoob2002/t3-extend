@@ -313,7 +313,12 @@ export function ProviderAuthenticationSection({
               >
                 <T>Cancel</T>
               </Button>
-            ) : !active && !needsExternalSetup && provider.setup?.canAuthenticate !== false ? (
+            ) : !active &&
+              !needsExternalSetup &&
+              provider.setup?.canAuthenticate !== false &&
+              !(
+                signedIn && provider.auth.sharedLogin
+              ) /* fork: it would sign the same account in */ ? (
               <Button
                 size="sm"
                 variant="outline"

@@ -288,6 +288,10 @@ export default {
   "Uses custom intervals. Shared policy: {profile}.": "使用自定义间隔。共享策略：{profile}。",
   "This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse.":
     "Git 刷新和 provider 状态检测等后台任务达到各自间隔后，是否运行由此共享策略决定。",
+  // fork: the desktop update's download
+  "Update download": "更新下载进度",
+  "{count} s left": "剩余 {count} 秒",
+  "about {count} min left": "剩余约 {count} 分钟",
   "Background activity profile": "后台活动模式",
   Mixed: "各不相同",
   "Configure advanced background activity": "配置高级后台活动",

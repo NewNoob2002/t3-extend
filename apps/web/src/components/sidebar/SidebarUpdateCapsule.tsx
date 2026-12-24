@@ -1,3 +1,4 @@
+import { formatBytes } from "~/lib/formatBytes"; // fork:
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useSyncExternalStore } from "react";
@@ -69,9 +70,12 @@ function localStatusLabel(
   if (seconds !== null) return resolve(msg`restarts in ${{ seconds }}s`);
   if (run.phase === "installing") return resolve(msg("restarting"));
   if (local?.status === "downloading") {
+    // fork: the speed follows the percentage.
+    const speed =
+      local.bytesPerSecond === undefined ? "" : ` · ${formatBytes(local.bytesPerSecond)}/s`;
     return local.percent === null
       ? resolve(msg("downloading"))
-      : resolve(msg`downloading ${{ percent: Math.floor(local.percent) }}%`);
+      : resolve(msg`downloading ${{ percent: Math.floor(local.percent) }}%`) + speed;
   }
   return resolve(msg("restarts after the servers"));
 }

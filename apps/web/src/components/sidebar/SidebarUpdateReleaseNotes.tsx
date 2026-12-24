@@ -1,3 +1,4 @@
+import { DesktopUpdateProgress } from "../../fork/DesktopUpdateProgress"; // fork:
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
@@ -77,6 +78,7 @@ export function SidebarUpdateReleaseNotes({
     <div className="flex max-h-[calc(var(--available-height)-0.5rem)] min-h-0 w-fit max-w-[min(24rem,calc(100vw-2rem))] flex-col text-left text-pretty">
       <div className="shrink-0 px-1">
         <div className="text-sm leading-5 font-medium">{getDesktopUpdateCardTitle(state, m)}</div>
+        <DesktopUpdateProgress state={state} />
         {version ? (
           <div className="mt-0.5 text-xs leading-4 text-muted-foreground">
             {releasedAt ? `${version} · ${formatReleaseAge(releasedAt, m)}` : version}

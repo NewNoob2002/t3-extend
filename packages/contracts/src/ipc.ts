@@ -293,6 +293,14 @@ export interface DesktopUpdateState {
   releaseNotes: ReadonlyArray<DesktopUpdateReleaseNote>;
   omittedReleaseCount: number;
   downloadPercent: number | null;
+  /** fork: bytes and current speed of the running download; absent in builds that report only a percentage. */
+  downloadProgress?:
+    | {
+        readonly transferredBytes: number;
+        readonly totalBytes: number;
+        readonly bytesPerSecond: number;
+      }
+    | undefined;
   checkedAt: string | null;
   message: string | null;
   errorContext: "check" | "download" | "install" | null;

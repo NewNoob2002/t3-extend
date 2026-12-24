@@ -156,7 +156,12 @@ function ProviderAccount(props: {
     !signedIn &&
     (provider.setup?.canAuthenticate === false ||
       (provider.driver === "acpRegistry" && state?.methods?.length === 0));
-  const canSignIn = !active && !needsExternalSetup && provider.enabled && provider.installed;
+  const canSignIn =
+    !active &&
+    !needsExternalSetup &&
+    !(signedIn && provider.auth.sharedLogin) && // fork: it would sign the same account in
+    provider.enabled &&
+    provider.installed;
   const canSignOut =
     !active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) === true;
   const disabled = pending || authError !== null || discovering || state === null;

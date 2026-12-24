@@ -2598,8 +2598,12 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect((yield* h.instance.snapshot.getSnapshot).models.length).toBeGreaterThan(0);
         expect(yield* h.fs.exists(catalogPath(h))).toBe(true);
 
+        // Clients offer the way out of the CLI's one account only while it is in use.
+        expect((yield* h.instance.snapshot.getSnapshot).auth.sharedLogin).toBe(true);
+
         // The file says it belongs to the CLI login; this instance signs in on its own.
         const own = yield* h.createInstance({ loginSource: "profile" });
+        expect((yield* own.snapshot.getSnapshot).auth.sharedLogin).toBeUndefined();
         expect((yield* own.snapshot.getSnapshot).models).toEqual([]);
         expect(yield* h.fs.exists(catalogPath(h))).toBe(false);
 

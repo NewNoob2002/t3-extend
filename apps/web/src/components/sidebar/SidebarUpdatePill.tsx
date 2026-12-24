@@ -1,3 +1,4 @@
+import { DesktopUpdateProgress } from "../../fork/DesktopUpdateProgress"; // fork:
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
@@ -535,7 +536,11 @@ function SidebarUpdateControl() {
         run.localVersion === null
           ? null
           : state?.status === "downloading"
-            ? { status: "downloading", percent: state.downloadPercent }
+            ? {
+                status: "downloading",
+                percent: state.downloadPercent,
+                bytesPerSecond: state.downloadProgress?.bytesPerSecond, // fork:
+              }
             : { status: "waiting" };
       control = (
         <SidebarMenuItem
@@ -670,7 +675,11 @@ function SidebarUpdateControl() {
                       <div className="text-muted-foreground">{idleTooltip.detail}</div>
                     </div>
                   ) : (
-                    <span className="whitespace-pre-line">{tooltip}</span>
+                    <>
+                      <span className="whitespace-pre-line">{tooltip}</span>
+                      {state ? <DesktopUpdateProgress state={state} /> : null}
+                      {/* fork: ^ bytes and speed */}
+                    </>
                   )}
                 </TooltipPopup>
               ) : null}

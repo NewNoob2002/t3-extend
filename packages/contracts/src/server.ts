@@ -124,6 +124,8 @@ export const ServerProviderAuth = Schema.Struct({
   endpoint: Schema.optional(TrimmedNonEmptyString),
   /** fork: the accounts saved in this instance, in the order they take over. */
   accounts: Schema.optional(Schema.Array(ServerProviderAccount)),
+  /** fork: signs in with the provider CLI's own login, so signing in here cannot change the account. */
+  sharedLogin: Schema.optional(Schema.Boolean),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 

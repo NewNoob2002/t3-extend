@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -98,6 +99,11 @@ const UpdateInfo = Schema.Struct({
 
 const DownloadProgressInfo = Schema.Struct({
   percent: Schema.Number,
+  // fork: electron-updater reports these about once a second.
+  transferred: Schema.optional(Schema.Number),
+  total: Schema.optional(Schema.Number),
+  delta: Schema.optional(Schema.Number),
+  bytesPerSecond: Schema.optional(Schema.Number),
 });
 export const DESKTOP_UPDATE_INSTALL_RECORD_FILE = "desktop-update-install.json";
 const DesktopUpdateInstallRecord = Schema.fromJsonString(
@@ -353,6 +359,24 @@ function isOffered(state: DesktopUpdateState): boolean {
   return state.status === "available" || state.status === "manual" || state.status === "downloaded";
 }
 
+// fork: null `elapsedMs` is a download's first report. Longer than a few seconds is a new download or a stall.
+export function downloadProgressBytes(
+  progress: typeof DownloadProgressInfo.Type,
+  elapsedMs: number | null,
+): DesktopUpdateState["downloadProgress"] {
+  const { transferred, total, delta, bytesPerSecond } = progress;
+  if (transferred === undefined || total === undefined || total <= 0) return undefined;
+  const current =
+    delta !== undefined && elapsedMs !== null && elapsedMs >= 500 && elapsedMs <= 5_000
+      ? (delta * 1_000) / elapsedMs
+      : (bytesPerSecond ?? 0);
+  return {
+    transferredBytes: transferred,
+    totalBytes: total,
+    bytesPerSecond: Number.isFinite(current) ? Math.round(current) : 0,
+  };
+}
+
 function shouldBroadcastDownloadProgress(
   currentState: DesktopUpdateState,
   nextPercent: number,
@@ -443,6 +467,7 @@ export const make = Effect.gen(function* () {
   const updaterConfiguredRef = yield* Ref.make(false);
   const lastCheckFailedRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
+  const lastDownloadProgressAtRef = yield* Ref.make<number | null>(null); // fork:
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
   let previousInstallTarget: string | undefined;
   const downloadedFileRef = yield* Ref.make(Option.none<string>());
@@ -1467,6 +1492,13 @@ export const make = Effect.gen(function* () {
       Effect.flatMap(
         Effect.fn("desktop.updates.applyDownloadProgress")(function* (progress) {
           const percent = Math.floor(progress.percent);
+          // fork: `bytesPerSecond` is the average since the start; `delta` gives the current speed.
+          const now = yield* Clock.currentTimeMillis;
+          const previousAt = yield* Ref.getAndSet(lastDownloadProgressAtRef, now);
+          const bytes = downloadProgressBytes(
+            progress,
+            previousAt === null ? null : now - previousAt,
+          );
           const outcome = yield* stateMutex.withPermits(1)(
             Effect.gen(function* () {
               const state = yield* Ref.get(updateStateRef);
@@ -1474,12 +1506,17 @@ export const make = Effect.gen(function* () {
                 return "ignored" as const;
               }
               if (
+                bytes === undefined && // fork: a byte count is worth showing every second
                 !shouldBroadcastDownloadProgress(state, progress.percent) &&
                 state.message === null
               ) {
                 return "unchanged" as const;
               }
-              const nextState = reduceDesktopUpdateStateOnDownloadProgress(state, progress.percent);
+              const nextState = reduceDesktopUpdateStateOnDownloadProgress(
+                state,
+                progress.percent,
+                bytes, // fork:
+              );
               yield* Ref.set(updateStateRef, nextState);
               yield* PubSub.publish(stateChanges, nextState);
               return "updated" as const;

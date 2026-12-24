@@ -38,6 +38,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { AntigravityAccounts } from "../../fork/AntigravityAccounts"; // fork:
+import { AntigravitySeparateSignIn } from "../../fork/AntigravitySeparateSignIn"; // fork:
 import { antigravityAccountRows } from "@t3tools/client-runtime/fork/antigravityAccounts/accounts"; // fork:
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
@@ -265,6 +266,7 @@ function ProviderAccount({
     !active &&
     !needsExternalSetup &&
     provider.setup?.canAuthenticate !== false &&
+    !(signedIn && provider.auth.sharedLogin) && // fork: it would sign the same account in
     provider.enabled &&
     provider.installed;
   const signInDisabled = disabled || state === null;
@@ -575,6 +577,7 @@ function ProviderAccount({
         />
       ) : null}
       {/* fork: the saved accounts of a separate Antigravity sign-in */}
+      <AntigravitySeparateSignIn environment={environment} provider={provider} />
       <AntigravityAccounts environmentId={environmentId} provider={provider} />
     </View>
   );

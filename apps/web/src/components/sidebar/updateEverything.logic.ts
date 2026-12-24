@@ -688,7 +688,12 @@ export interface UpdateRunMachineView {
 }
 
 export type UpdateRunLocalState =
-  | { readonly status: "downloading"; readonly percent: number | null }
+  | {
+      readonly status: "downloading";
+      readonly percent: number | null;
+      /** fork: current speed, when the updater reports bytes. */
+      readonly bytesPerSecond?: number | undefined;
+    }
   | { readonly status: "waiting" }
   | null;
 

@@ -109,6 +109,10 @@ import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { AntigravityAccounts } from "../../fork/AntigravityAccounts"; // fork:
+import {
+  AntigravitySeparateSignIn,
+  withSeparateAntigravitySignIn,
+} from "../../fork/AntigravitySeparateSignIn"; // fork:
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
@@ -1433,6 +1437,19 @@ function ProviderInstanceRow({
               displayName={driverOption?.label ?? "Antigravity"}
               managedRuntime
             />
+            {/* fork: the way out of the CLI's login, which holds one account */}
+            {liveProvider?.auth.sharedLogin ? (
+              <AntigravitySeparateSignIn
+                readOnly={readOnly}
+                onConfirm={() =>
+                  actions.updateInstance(
+                    instanceId,
+                    instance,
+                    withSeparateAntigravitySignIn(instance),
+                  )
+                }
+              />
+            ) : null}
             {/* fork: the saved accounts of a separate Antigravity sign-in */}
             {liveProvider ? (
               <AntigravityAccounts

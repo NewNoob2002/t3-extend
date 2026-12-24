@@ -1,3 +1,4 @@
+import { DesktopUpdateProgress } from "../../fork/DesktopUpdateProgress"; // fork:
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -323,6 +324,8 @@ function AboutVersionSection() {
           <T>Open downloads</T>
         </Button>
       </>
+    ) : updateState?.status === "downloading" ? (
+      <DesktopUpdateProgress state={updateState} /> // fork:
     ) : updateState?.enabled === false && disabledReason === null ? (
       messages(manualUpdateGuidance)
     ) : action === "download" || action === "install" ? (
