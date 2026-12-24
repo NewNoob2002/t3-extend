@@ -1,5 +1,8 @@
 // fork: restrained Linear-style board card with hover-only icon actions and zero decorative clutter.
-import type { BoardCard as BoardCardModel } from "@t3tools/client-runtime/fork/board/boardProjection";
+import {
+  boardCardAsk,
+  type BoardCard as BoardCardModel,
+} from "@t3tools/client-runtime/fork/board/boardProjection";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   ArrowUpRightIcon,
@@ -63,6 +66,7 @@ export function BoardCard({
           ?.find((provider) => provider.instanceId === card.providerInstanceId) ?? null)
       : null;
 
+  const ask = boardCardAsk(card);
   const hostSummary =
     card.hostShortLabels.length === 0
       ? null
@@ -301,6 +305,9 @@ export function BoardCard({
           <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground/85">
             {card.description}
           </p>
+        ) : null}
+        {ask !== null ? (
+          <p className="line-clamp-2 text-xs leading-relaxed text-foreground">{ask}</p>
         ) : null}
       </div>
 

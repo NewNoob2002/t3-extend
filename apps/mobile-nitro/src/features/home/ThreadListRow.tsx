@@ -822,6 +822,21 @@ function threadCardError(
     : null;
 }
 
+/** fork: one line of what the thread asks. */
+function threadCardAsk(
+  thread: EnvironmentThreadShell,
+  project: CardContext["project"],
+  tone: ThreadRowTone,
+) {
+  return thread.pendingAsk ? (
+    <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
+      <Text fontSize={13} color={tone.muted} numberOfLines={1} ellipsizeMode="tail">
+        {thread.pendingAsk}
+      </Text>
+    </View>
+  ) : null;
+}
+
 /**
  * The card in a customized layout, as apps/mobile's ThreadRowLines draws every card. The Thread
  * rows preview draws its samples with it. A function, not a component: a row stays one fiber and
@@ -942,7 +957,9 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       }
       error={threadCardError(thread, card.status, theme, tone)}
       belowTitle={
-        context.searchMatch === undefined ? undefined : (
+        context.searchMatch === undefined ? (
+          threadCardAsk(thread, project, tone) // fork:
+        ) : (
           <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
             <SearchMatchExcerpt
               match={context.searchMatch}
@@ -1106,7 +1123,9 @@ function defaultThreadCard(
           })}
         </View>
       </View>
-      {context.searchMatch === undefined ? null : (
+      {context.searchMatch === undefined ? (
+        threadCardAsk(thread, project, tone) // fork:
+      ) : (
         <View layout={project === null ? SEARCH_FLUSH_LAYOUT : SEARCH_INSET_LAYOUT}>
           <SearchMatchExcerpt
             match={context.searchMatch}

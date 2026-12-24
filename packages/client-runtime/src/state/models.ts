@@ -225,6 +225,8 @@ export interface EnvironmentThreadShell {
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
+  /** fork: one line of what the thread's own pending request asks. Null from older servers. */
+  readonly pendingAsk?: string | null;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
@@ -415,6 +417,7 @@ export function presentThreadShell(
     // wait on work only the user can finish; that has no card, and its own end wakes the agent.
     hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input" || waitsOnUserAction,
     pendingUserInputAt,
+    pendingAsk: thread.pendingRuntimeRequest?.ask ?? null, // fork:
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     hasActionableProposedPlan: thread.hasActionableProposedPlan,

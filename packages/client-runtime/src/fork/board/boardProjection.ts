@@ -338,7 +338,7 @@ function collectBlockers(
         kind: "approval",
         environmentId: linked.environmentId,
         threadId: linked.threadId,
-        reason: null,
+        reason: linked.thread?.pendingAsk ?? null,
       });
     }
     if (linked.hasPendingUserInput) {
@@ -346,7 +346,7 @@ function collectBlockers(
         kind: "user_input",
         environmentId: linked.environmentId,
         threadId: linked.threadId,
-        reason: null,
+        reason: linked.thread?.pendingAsk ?? null,
       });
     }
     if (linked.hasPendingSubagentRequest) {
@@ -396,6 +396,16 @@ function hasFormalTaskAwaitingReview(
     }
   }
   return false;
+}
+
+/** What the card's first waiting chat asks, in one line. */
+export function boardCardAsk(card: Pick<BoardCard, "blockers">): string | null {
+  return (
+    card.blockers.find(
+      (blocker) =>
+        (blocker.kind === "approval" || blocker.kind === "user_input") && blocker.reason !== null,
+    )?.reason ?? null
+  );
 }
 
 function deriveBlockerStatus(blockers: ReadonlyArray<BoardBlocker>): BoardCardRunStatus | null {

@@ -133,6 +133,7 @@ import {
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import { requestAskLine, turnItemAskText } from "../fork/requestAsk.ts"; // fork:
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -1711,6 +1712,7 @@ type ShellThreadRow = {
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly pending_request_ask: string | null; // fork:
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
@@ -2275,13 +2277,16 @@ function buildVisibleTurnItems(input: {
 
 function pendingRuntimeRequestSummary(
   request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,
+  askText: string | null | undefined, // fork: shown in thread rows
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
   if (request === null) return null;
+  const ask = requestAskLine(askText); // fork:
   return {
     id: request.id,
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...(ask === undefined ? {} : { ask }), // fork:
   };
 }
 
@@ -2290,12 +2295,14 @@ function secretRequestAsPendingInput(
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
   if ((item?.type !== "secret_request" && item?.type !== "link_request") || item.nodeId === null)
     return null;
+  const ask = requestAskLine(turnItemAskText(item)); // fork:
   return {
     id: RuntimeRequestId.make(item.id),
     kind: "user_input",
     createdAt: item.startedAt ?? item.updatedAt,
     blocking: true,
     userOnly: true,
+    ...(ask === undefined ? {} : { ask }), // fork:
   };
 }
 
@@ -2361,14 +2368,24 @@ export function threadShellFromProjection(
         null)
       : null;
   const runlessWorkStatus = runlessWorkActivityStatus(runlessWork?.status ?? null);
-  let pendingRuntimeRequest = pendingRuntimeRequestSummary(
+  const pendingRequest =
     projection.runtimeRequests
       .filter((request) => request.status === "pending")
       .toSorted(
         (left, right) =>
           Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
           DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-      )[0] ?? null,
+      )[0] ?? null;
+  let pendingRuntimeRequest = pendingRuntimeRequestSummary(
+    pendingRequest,
+    // fork: the question's text is on its turn item, not on the request.
+    turnItemAskText(
+      projection.turnItems.find(
+        (item) =>
+          (item.type === "user_input_request" || item.type === "approval_request") &&
+          item.requestId === pendingRequest?.id,
+      ),
+    ),
   );
 
   const userMessages = projection.messages
@@ -12386,6 +12403,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
+              -- fork: the question's text is on its turn item. A request and its item share a node.
+              (
+                SELECT COALESCE(
+                  json_extract(ask.payload_json, '$.questions[0].question'),
+                  json_extract(ask.payload_json, '$.prompt'),
+                  json_extract(ask.payload_json, '$.reason')
+                )
+                FROM orchestration_v2_projection_turn_items ask
+                  INDEXED BY orchestration_v2_projection_turn_items_node_ordinal_idx
+                WHERE ask.node_id = (
+                    SELECT request.node_id
+                    FROM orchestration_v2_projection_runtime_requests request
+                    WHERE request.thread_id = t.thread_id
+                      AND request.status = 'pending'
+                    ORDER BY (request.kind = 'user_input') ASC,
+                      request.created_at DESC, request.runtime_request_id DESC
+                    LIMIT 1
+                  )
+                  AND ask.thread_id = t.thread_id
+                  AND ask.type IN ('user_input_request', 'approval_request')
+                ORDER BY ask.ordinal DESC
+                LIMIT 1
+              ) AS pending_request_ask,
               (
                 SELECT secret.payload_json
                 -- Keep runs outermost and read only live items, so a running run's settled
@@ -13096,6 +13136,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           row.pending_request_payload_json !== null
             ? pendingRuntimeRequestSummary(
                 yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+                row.pending_request_ask,
               )
             : null;
         if (

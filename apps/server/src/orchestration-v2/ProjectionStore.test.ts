@@ -9956,6 +9956,42 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.isNull(shell?.latestRunCompletedAt);
 
       const requestId = RuntimeRequestId.make("request:projection-shell-question");
+      // fork: the shell carries one plain line of the question, read from its turn item.
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-shell-question:item"),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        nodeId: rootNodeId,
+        driver,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("item:projection-shell-question"),
+          threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "user_input_request",
+          requestId,
+          questions: [
+            {
+              id: "db",
+              header: "Database",
+              question: "\n## Which **database**?\nMore detail",
+              options: [],
+            },
+          ],
+        },
+      });
       for (const [responseCapability, blocking] of [
         [{ type: "message" }, false],
         [{ type: "live", providerSessionId: ProviderSessionId.make("session:question") }, true],
@@ -9994,6 +10030,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             kind: "user_input",
             createdAt: now,
             blocking,
+            ask: "Which database?",
           });
         }
       }

@@ -1,6 +1,10 @@
 // fork: the project board on the phone: jot a task down, see each lane, open a card.
 import { useNavigation } from "@react-navigation/native";
-import type { BoardCard, BoardLaneId } from "@t3tools/client-runtime/fork/board/boardProjection";
+import {
+  boardCardAsk,
+  type BoardCard,
+  type BoardLaneId,
+} from "@t3tools/client-runtime/fork/board/boardProjection";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { useState } from "react";
 import { Keyboard, Pressable, ScrollView, View } from "react-native";
@@ -157,6 +161,7 @@ function BoardCardRow({
       : card.enrichmentStatus?.state === "failed"
         ? t("Auto-organize failed")
         : boardRunStatusLabel(t, card.runStatus);
+  const ask = boardCardAsk(card);
   const meta = [
     card.code,
     card.taskKind ? boardTaskKindLabel(t, card.taskKind) : null,
@@ -165,7 +170,7 @@ function BoardCardRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[card.title, ...meta, status].filter(Boolean).join(", ")}
+      accessibilityLabel={[card.title, ...meta, status, ask].filter(Boolean).join(", ")}
       onPress={onPress}
       className="gap-1.5 rounded-2xl bg-secondary p-4 active:opacity-70"
     >
@@ -183,6 +188,11 @@ function BoardCardRow({
       {status ? (
         <Text textRole="caption" className="font-t3-medium text-foreground-secondary">
           {status}
+        </Text>
+      ) : null}
+      {ask !== null ? (
+        <Text textRole="footnote" numberOfLines={2}>
+          {ask}
         </Text>
       ) : null}
     </Pressable>

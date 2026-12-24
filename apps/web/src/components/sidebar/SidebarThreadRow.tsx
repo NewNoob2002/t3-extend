@@ -388,6 +388,12 @@ function SidebarThreadTooltip({
           ) : null
         }
       >
+        {/* fork: what the thread asks */}
+        {thread.pendingAsk ? (
+          <div className="line-clamp-3 text-foreground" dir={textDirection(thread.pendingAsk)}>
+            {thread.pendingAsk}
+          </div>
+        ) : null}
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -610,12 +616,15 @@ export function sidebarCardHeightRem(input: {
   bottomFolds: boolean;
   titleLine: Exclude<SidebarRowLine, "hidden">;
   reservesWrappedTitle: boolean;
+  /** fork: the line with what the thread asks. */
+  showsAsk?: boolean;
 }): number {
   return (
     (16 +
       20 +
       (input.middleFolds ? 0 : 24) +
       (input.bottomFolds ? 0 : input.titleLine === "bottom" ? 22 : 18) +
+      (input.showsAsk ? 18 : 0) + // fork:
       (input.reservesWrappedTitle ? 20 : 0)) /
     16
   );
@@ -1878,6 +1887,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     bottomFolds,
     titleLine,
     reservesWrappedTitle: titleWraps && !titleGrows,
+    showsAsk: Boolean(thread.pendingAsk), // fork:
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
@@ -2374,6 +2384,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {titleLineItems}
             </div>
           )}
+          {/* fork: what the thread asks */}
+          {thread.pendingAsk ? (
+            <div
+              className="mt-0.5 h-4 truncate text-foreground/75 text-xs"
+              dir={textDirection(thread.pendingAsk)}
+            >
+              {thread.pendingAsk}
+            </div>
+          ) : null}
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>

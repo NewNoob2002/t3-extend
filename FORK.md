@@ -440,6 +440,14 @@ mobile（Android 和 iOS 的对话列表，Home 和平板侧栏共用）：
 - **只订阅正在等用户的子线程**。`hasPendingUserInput` 在等待登录等操作时也为真，所以是否显示以详情里真正的 `userInputs` 为准。
 - 卡片不支持附件，要带附件就打开子线程回答。
 
+## 侧边栏和看板直接显示在问什么
+
+线程在等审批或回答时，侧边栏的行和看板卡片多一行，写出它实际在问什么，web、桌面和安卓都有（`mobile-nitro` 没有看板，只有列表行）。
+
+- **由服务端截成一行放进线程 shell**（`apps/server/src/fork/requestAsk.ts`，字段 `ask`，最多 160 字符）。客户端不为每一行订阅线程详情，那样列表一长流量就上去了。
+- 旧服务端没有这个字段，客户端就不显示这一行。
+- 子线程的提问在父线程的行上仍然只显示类型，不显示内容。
+
 ## 自建连接
 
 用自己的 VPS（registry + frps + Caddy）代替 T3 Connect，电脑和手机互相连接，不经过官方 relay 和 Cloudflare。设计和每个决定的理由在 `research/self-host-device-keys.md`，不变的约束在 `docs/internals/self-hosted-devices.md`。
