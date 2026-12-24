@@ -1,6 +1,6 @@
 # 发布自己的版本
 
-本仓库（`NewNoob2002/t3-extend`）是 `SimpleEve/t3-extend` 的 fork，用 `.github/workflows/own-release.yml` 发布 Linux x64 的 AppImage、deb 和 `t3x` 命令行。SimpleEve 的 `fork-release.yml` 保持原样：它的每个 job 只在他的仓库里运行，不改它，同步时就不会冲突。
+本仓库（`NewNoob2002/t3-extend`）是 `SimpleEve/t3-extend` 的 fork，用 `.github/workflows/own-release.yml` 发布 Linux x64 的 AppImage、deb、`t3x` 命令行，以及 Android arm64 的 APK。SimpleEve 的 `fork-release.yml` 保持原样：它的每个 job 只在他的仓库里运行，不改它，同步时就不会冲突。
 
 ## 和两个上游的边界
 
@@ -41,4 +41,22 @@ git push origin main
 2. 写更新说明：`vp run fork:changelog --version 0.1.17-2.0`，补完中英文后提交到 `main`。
 3. 推送标签：`git tag v0.1.17-2.0 && git push origin v0.1.17-2.0`。只推这一个标签，不要用 `git push --tags`。
 
-macOS、Windows、Android 和 iOS 不在这条流程里：它们需要各自的签名证书和密钥。
+macOS、Windows 和 iOS 不在这条流程里：它们需要各自的签名证书和密钥。
+
+## Android 签名
+
+APK 用本仓库自己的密钥签名，和 SimpleEve 的 APK 不能互相覆盖安装。
+
+- 密钥：`~/.config/t3extend-signing/android-release.jks`（alias `t3extend`）。不要放进 `~/.config/t3extend`，那是桌面应用的数据目录。
+- 密码：系统密钥环里 `service=t3extend-android-release` 的条目，`secret-tool lookup service t3extend-android-release` 会把它打印出来。
+- **两样都要离线备份。** 丢了任何一样，以后的 APK 都不能覆盖安装，用户只能卸载重装。
+- CI 用两个仓库 Secrets：`T3EXTEND_ANDROID_KEYSTORE_BASE64` 和 `T3EXTEND_ANDROID_KEYSTORE_PASSWORD`。
+
+本机构建（Android 的 `versionCode` 是 `主×1000+次`，要和版本号一致，否则下次装不上）：
+
+```sh
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=~/Android/Sdk T3_NATIVE_CLIENT_CACHE=off
+T3EXTEND_RELEASE_FORK=2.2 T3EXTEND_ANDROID_VERSION_CODE=2002 vp run fork:dist:android
+```
+
+需要的 SDK 组件：`platforms;android-37.0`、`platforms;android-36`、`build-tools;37.0.0`、`ndk;27.1.12297006`、`cmake;3.22.1`。产物在 `release/fork-android/`。

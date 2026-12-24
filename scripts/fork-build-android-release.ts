@@ -3,9 +3,9 @@
 // injected through Gradle properties, so build.gradle, app.config.ts and the native fingerprint
 // stay untouched. See FORK.md "打包与签名".
 //
-// The store password lives in the macOS Keychain, or in T3EXTEND_ANDROID_KEYSTORE_PASSWORD on CI
-// (fork-release.yml). It never goes on a command line (which `ps` shows) or to stdout: keytool and
-// Gradle read it from the environment, `security` from stdin.
+// The store password lives in the macOS Keychain or the Linux Secret Service (GNOME Keyring, KWallet),
+// or in T3EXTEND_ANDROID_KEYSTORE_PASSWORD on CI. It never goes on a command line (which `ps` shows) or to stdout: keytool and
+// Gradle read it from the environment, `security` and `secret-tool` from stdin.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -14,6 +14,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { FORK } from "@t3tools/shared/forkIdentity";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { ANDROID_KEYSTORE_PASSWORD_ENV, resolveStorePassword } from "./lib/fork-android-signing.ts";
 
@@ -24,6 +25,7 @@ const log = (message: string): void => {
 const repoRoot = NodePath.resolve(import.meta.dirname, "..");
 const mobileRoot = NodePath.join(repoRoot, "apps/mobile");
 const androidRoot = NodePath.join(mobileRoot, "android");
+const isLinux = HostProcess.Platform.defaultValue() === "linux";
 
 const { values: flags } = NodeUtil.parseArgs({
   options: {
@@ -31,7 +33,13 @@ const { values: flags } = NodeUtil.parseArgs({
       type: "string",
       default:
         process.env.T3EXTEND_ANDROID_KEYSTORE ??
-        NodePath.join(NodeOS.homedir(), ".config", FORK.userDataDir, "android-release.jks"),
+        // On Linux ~/.config/t3extend is the desktop app's profile, which users clear.
+        NodePath.join(
+          NodeOS.homedir(),
+          ".config",
+          isLinux ? `${FORK.userDataDir}-signing` : FORK.userDataDir,
+          "android-release.jks",
+        ),
     },
     alias: { type: "string", default: FORK.userDataDir },
     "keychain-service": { type: "string", default: `${FORK.userDataDir}-android-release` },
@@ -79,15 +87,43 @@ function capture(command: string, args: ReadonlyArray<string>, env?: NodeJS.Proc
 }
 
 function readKeychainPassword(): string | undefined {
-  const result = NodeChildProcess.spawnSync(
-    "security",
-    ["find-generic-password", "-a", keychainService, "-s", keychainService, "-w"],
-    { encoding: "utf8" },
-  );
+  const [command, args] = isLinux
+    ? (["secret-tool", ["lookup", "service", keychainService]] as const)
+    : ([
+        "security",
+        ["find-generic-password", "-a", keychainService, "-s", keychainService, "-w"],
+      ] as const);
+  const result = NodeChildProcess.spawnSync(command, args, { encoding: "utf8" });
   return result.status === 0 ? result.stdout.trimEnd() : undefined;
 }
 
+/** The password goes in on stdin; output is dropped because an error message could echo it back. */
+function storeKeychainPassword(password: string): void {
+  const [command, args, input] = isLinux
+    ? ([
+        "secret-tool",
+        ["store", `--label=${FORK.appBaseName} Android signing key`, "service", keychainService],
+        password,
+      ] as const)
+    : ([
+        "security",
+        ["-i"],
+        `add-generic-password -a ${keychainService} -s ${keychainService} -w ${password}\n`,
+      ] as const);
+  const stored = NodeChildProcess.spawnSync(command, args, {
+    input,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  if (stored.status !== 0) throw new Error(`${command} could not store the password.`);
+}
+
 function deleteKeychainItem(): void {
+  if (isLinux) {
+    NodeChildProcess.spawnSync("secret-tool", ["clear", "service", keychainService], {
+      stdio: "ignore",
+    });
+    return;
+  }
   NodeChildProcess.spawnSync(
     "security",
     ["delete-generic-password", "-a", keychainService, "-s", keychainService],
@@ -135,7 +171,7 @@ function createKeystore(): void {
         "-validity",
         "10000",
         "-dname",
-        `CN=${FORK.appBaseName}, O=SimpleEve`,
+        `CN=${FORK.appBaseName}, O=${FORK.releaseRepository.split("/")[0]}`,
         "-storepass:env",
         "T3EXTEND_STORE_PASSWORD",
         "-keypass:env",
@@ -144,14 +180,8 @@ function createKeystore(): void {
       { env: { ...process.env, T3EXTEND_STORE_PASSWORD: password } },
     );
     NodeFS.chmodSync(pendingPath, 0o600);
-    // `security -i` reads its command from stdin, which keeps the password out of argv. Its
-    // output is dropped because an error message could echo the command back.
     keychainAttempted = true;
-    const stored = NodeChildProcess.spawnSync("security", ["-i"], {
-      input: `add-generic-password -a ${keychainService} -s ${keychainService} -w ${password}\n`,
-      stdio: ["pipe", "ignore", "ignore"],
-    });
-    if (stored.status !== 0) throw new Error("security add-generic-password failed.");
+    storeKeychainPassword(password);
     if (readKeychainPassword() !== password) {
       throw new Error(`Keychain item "${keychainService}" does not read back the new password.`);
     }
