@@ -10,7 +10,9 @@ export function isAppModalPage(pathname: string) {
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
     pathname === "/usage" ||
-    pathname === "/usage/"
+    pathname === "/usage/" ||
+    pathname === "/runtime" || // fork: Workspaces & Runtime opens as an AppRouteModal
+    pathname === "/runtime/" // fork:
   );
 }
 

@@ -16,10 +16,18 @@ export interface RuntimeEnvironmentMeta {
   readonly isLocal: boolean;
 }
 
+export interface RuntimeProjectMeta {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly title: string;
+  readonly workspaceRoot: string;
+}
+
 export interface ScopedRuntimeWorktree extends ForkRuntimeWorktreeEntry {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly isLocalEnvironment: boolean;
+  readonly projectKey: string;
   readonly selectionKey: string;
 }
 
@@ -27,6 +35,7 @@ export interface ScopedRuntimeBranch extends ForkRuntimeOrphanBranchEntry {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly isLocalEnvironment: boolean;
+  readonly projectKey: string;
   readonly selectionKey: string;
 }
 
@@ -35,6 +44,7 @@ export interface ScopedRuntimeBrowser extends ForkRuntimeHeadlessBrowserEntry {
   readonly environmentLabel: string;
   readonly isLocalEnvironment: boolean;
   readonly key: string;
+  readonly selectionKey: string;
 }
 
 export interface RuntimePortThreadInfo {
@@ -52,6 +62,9 @@ export interface ScopedRuntimePort {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly isLocalEnvironment: boolean;
+  readonly projectKey: string;
+  readonly projectId: string;
+  readonly projectName: string | null;
   readonly port: number;
   readonly pid: number | null;
   readonly processName: string | null;
@@ -64,13 +77,31 @@ export interface ScopedRuntimePort {
   readonly worktreeName: string | null;
 }
 
+export interface RuntimeProjectSummary {
+  readonly key: string;
+  readonly name: string;
+  readonly repositoryPath: string | null;
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly isLocalEnvironment: boolean;
+  readonly worktreeCount: number;
+  readonly safeWorktreeCount: number;
+  readonly orphanBranchCount: number;
+  readonly reclaimableCount: number;
+  readonly portCount: number;
+  readonly totalBytes: number;
+  readonly reclaimableBytes: number;
+}
+
 export interface RuntimeProjectWorktreeGroup {
   readonly key: string;
   readonly projectName: string;
+  readonly repositoryPath: string;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly isLocalEnvironment: boolean;
   readonly totalBytes: number;
+  readonly safeCount: number;
   readonly items: readonly ScopedRuntimeWorktree[];
 }
 
@@ -103,6 +134,18 @@ export const RUNTIME_AGENT_SOURCE_LABEL = "Agent" as const;
 const folderName = (path: string): string =>
   path.split(/[\\/]/).findLast((segment) => segment.length > 0) ?? path;
 
+export function shortenHomePath(rawPath: string): string {
+  return rawPath.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+}
+
+function makeProjectKey(
+  environmentId: EnvironmentId,
+  projectId: string | null,
+  fallbackPath: string,
+): string {
+  return `${environmentId}:${projectId ?? fallbackPath}`;
+}
+
 function makeWorktreeSelectionKey(environmentId: EnvironmentId, worktreePath: string): string {
   return `wt:${environmentId}:${worktreePath}`;
 }
@@ -113,6 +156,10 @@ function makeBranchSelectionKey(
   branch: string,
 ): string {
   return `br:${environmentId}:${repositoryPath}\0${branch}`;
+}
+
+function makeBrowserSelectionKey(environmentId: EnvironmentId, pid: number): string {
+  return `hb:${environmentId}:${pid}`;
 }
 
 export function collectRuntimeItems(input: {
@@ -141,6 +188,7 @@ export function collectRuntimeItems(input: {
         environmentId: env.environmentId,
         environmentLabel: env.label,
         isLocalEnvironment: env.isLocal,
+        projectKey: makeProjectKey(env.environmentId, wt.projectId, wt.repositoryPath),
         selectionKey: makeWorktreeSelectionKey(env.environmentId, wt.worktreePath),
       });
     }
@@ -150,6 +198,7 @@ export function collectRuntimeItems(input: {
         environmentId: env.environmentId,
         environmentLabel: env.label,
         isLocalEnvironment: env.isLocal,
+        projectKey: makeProjectKey(env.environmentId, br.projectId, br.repositoryPath),
         selectionKey: makeBranchSelectionKey(env.environmentId, br.repositoryPath, br.branch),
       });
     }
@@ -160,6 +209,7 @@ export function collectRuntimeItems(input: {
         environmentLabel: env.label,
         isLocalEnvironment: env.isLocal,
         key: `${env.environmentId}:${browser.pid}`,
+        selectionKey: makeBrowserSelectionKey(env.environmentId, browser.pid),
       });
     }
   }
@@ -187,10 +237,15 @@ export function selectScopedRuntimePorts(input: {
   readonly environments: readonly RuntimeEnvironmentMeta[];
   readonly serversByEnvironment: ReadonlyMap<EnvironmentId, readonly DiscoveredLocalServer[]>;
   readonly threads: readonly RuntimePortThreadInfo[];
+  readonly projects?: readonly RuntimeProjectMeta[];
   readonly filterEnvironmentId: EnvironmentId | null;
   readonly projectRefs?: readonly ScopedProjectRef[];
 }): readonly ScopedRuntimePort[] {
   const projectRefs = input.projectRefs ?? [];
+  const projectsByKey = new Map<string, RuntimeProjectMeta>();
+  for (const proj of input.projects ?? []) {
+    projectsByKey.set(`${proj.environmentId}:${proj.id}`, proj);
+  }
   const results: ScopedRuntimePort[] = [];
 
   for (const env of input.environments) {
@@ -230,12 +285,17 @@ export function selectScopedRuntimePorts(input: {
       seenPorts.add(server.port);
       const orphan = thread.archivedAt !== null && thread.archivedAt !== undefined;
       const source: ScopedRuntimePort["source"] = server.terminal !== null ? "terminal" : "agent";
+      const projectKey = `${env.environmentId}:${thread.projectId}`;
+      const projectMeta = projectsByKey.get(projectKey);
 
       results.push({
         key: `${env.environmentId}:${server.pid ?? "nopid"}:${server.port}`,
         environmentId: env.environmentId,
         environmentLabel: env.label,
         isLocalEnvironment: env.isLocal,
+        projectKey,
+        projectId: thread.projectId,
+        projectName: projectMeta?.title ?? null,
         port: server.port,
         pid: server.pid,
         processName: server.processName,
@@ -259,6 +319,123 @@ export function selectScopedRuntimePorts(input: {
   });
 }
 
+export function collectRuntimeProjects(input: {
+  readonly worktrees: readonly ScopedRuntimeWorktree[];
+  readonly orphanBranches: readonly ScopedRuntimeBranch[];
+  readonly ports: readonly ScopedRuntimePort[];
+  readonly projects?: readonly RuntimeProjectMeta[];
+}): readonly RuntimeProjectSummary[] {
+  const projectMetaByKey = new Map<string, RuntimeProjectMeta>();
+  for (const proj of input.projects ?? []) {
+    projectMetaByKey.set(`${proj.environmentId}:${proj.id}`, proj);
+  }
+
+  const map = new Map<
+    string,
+    {
+      readonly key: string;
+      name: string;
+      repositoryPath: string | null;
+      readonly environmentId: EnvironmentId;
+      readonly environmentLabel: string;
+      readonly isLocalEnvironment: boolean;
+      worktreeCount: number;
+      safeWorktreeCount: number;
+      orphanBranchCount: number;
+      portCount: number;
+      totalBytes: number;
+      reclaimableBytes: number;
+    }
+  >();
+
+  const ensure = (entry: {
+    readonly projectKey: string;
+    readonly name: string;
+    readonly repositoryPath: string | null;
+    readonly environmentId: EnvironmentId;
+    readonly environmentLabel: string;
+    readonly isLocalEnvironment: boolean;
+  }) => {
+    let existing = map.get(entry.projectKey);
+    if (!existing) {
+      const meta = projectMetaByKey.get(entry.projectKey);
+      existing = {
+        key: entry.projectKey,
+        name: entry.name || meta?.title || folderName(entry.repositoryPath ?? entry.projectKey),
+        repositoryPath: entry.repositoryPath ?? meta?.workspaceRoot ?? null,
+        environmentId: entry.environmentId,
+        environmentLabel: entry.environmentLabel,
+        isLocalEnvironment: entry.isLocalEnvironment,
+        worktreeCount: 0,
+        safeWorktreeCount: 0,
+        orphanBranchCount: 0,
+        portCount: 0,
+        totalBytes: 0,
+        reclaimableBytes: 0,
+      };
+      map.set(entry.projectKey, existing);
+    } else if (existing.repositoryPath === null && entry.repositoryPath !== null) {
+      existing.repositoryPath = entry.repositoryPath;
+    }
+    return existing;
+  };
+
+  for (const wt of input.worktrees) {
+    const item = ensure({
+      projectKey: wt.projectKey,
+      name: wt.projectName,
+      repositoryPath: wt.repositoryPath,
+      environmentId: wt.environmentId,
+      environmentLabel: wt.environmentLabel,
+      isLocalEnvironment: wt.isLocalEnvironment,
+    });
+    const bytes = wt.bytes ?? 0;
+    item.worktreeCount++;
+    item.totalBytes += bytes;
+    if (wt.status === "safe") {
+      item.safeWorktreeCount++;
+      item.reclaimableBytes += bytes;
+    }
+  }
+
+  for (const br of input.orphanBranches) {
+    const item = ensure({
+      projectKey: br.projectKey,
+      name: br.projectName,
+      repositoryPath: br.repositoryPath,
+      environmentId: br.environmentId,
+      environmentLabel: br.environmentLabel,
+      isLocalEnvironment: br.isLocalEnvironment,
+    });
+    item.orphanBranchCount++;
+  }
+
+  for (const port of input.ports) {
+    const meta = projectMetaByKey.get(port.projectKey);
+    const item = ensure({
+      projectKey: port.projectKey,
+      name: port.projectName ?? meta?.title ?? port.projectId,
+      repositoryPath: meta?.workspaceRoot ?? null,
+      environmentId: port.environmentId,
+      environmentLabel: port.environmentLabel,
+      isLocalEnvironment: port.isLocalEnvironment,
+    });
+    item.portCount++;
+  }
+
+  return [...map.values()]
+    .map((item): RuntimeProjectSummary => ({
+      ...item,
+      reclaimableCount: item.safeWorktreeCount + item.orphanBranchCount,
+    }))
+    .sort((a, b) => {
+      if (b.totalBytes !== a.totalBytes) return b.totalBytes - a.totalBytes;
+      if (b.reclaimableCount !== a.reclaimableCount) return b.reclaimableCount - a.reclaimableCount;
+      if (b.portCount !== a.portCount) return b.portCount - a.portCount;
+      return a.name.localeCompare(b.name);
+    });
+}
+
 export function groupWorktreesByProject(
   worktrees: readonly ScopedRuntimeWorktree[],
   filter: "all" | "safe" | "locked",
@@ -274,30 +451,35 @@ export function groupWorktreesByProject(
     {
       readonly key: string;
       readonly projectName: string;
+      readonly repositoryPath: string;
       readonly environmentId: EnvironmentId;
       readonly environmentLabel: string;
       readonly isLocalEnvironment: boolean;
       totalBytes: number;
+      safeCount: number;
       items: ScopedRuntimeWorktree[];
     }
   >();
 
   for (const wt of filtered) {
-    const key = `${wt.environmentId}:${wt.projectId ?? wt.repositoryPath}`;
+    const key = wt.projectKey;
     let group = groups.get(key);
     if (!group) {
       group = {
         key,
         projectName: wt.projectName,
+        repositoryPath: wt.repositoryPath,
         environmentId: wt.environmentId,
         environmentLabel: wt.environmentLabel,
         isLocalEnvironment: wt.isLocalEnvironment,
         totalBytes: 0,
+        safeCount: 0,
         items: [],
       };
       groups.set(key, group);
     }
     group.totalBytes += wt.bytes ?? 0;
+    if (wt.status === "safe") group.safeCount++;
     group.items.push(wt);
   }
 

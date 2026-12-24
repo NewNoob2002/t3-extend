@@ -632,7 +632,7 @@ function ResourcesPanel(props: {
             onClick={() =>
               void navigate({
                 to: "/runtime",
-                search: { tab: "worktrees", env: activeEnvironmentId },
+                search: { tab: "quick", env: activeEnvironmentId },
               })
             }
             render={

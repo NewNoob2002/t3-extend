@@ -10,9 +10,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   collectRuntimeItems,
+  collectRuntimeProjects,
   formatCompactDuration,
   groupWorktreesByProject,
   selectScopedRuntimePorts,
+  shortenHomePath,
   summarizeRuntimeOverview,
 } from "./summary.ts";
 
@@ -162,6 +164,14 @@ describe("fork runtime summary", () => {
     const ports = selectScopedRuntimePorts({
       environments: envs,
       serversByEnvironment: new Map([[ENV_LOCAL, servers]]),
+      projects: [
+        {
+          environmentId: ENV_LOCAL,
+          id: "proj-1",
+          title: "t3-extend",
+          workspaceRoot: "/Users/alice/projects/t3-extend",
+        },
+      ],
       threads: [
         {
           environmentId: ENV_LOCAL,
@@ -186,10 +196,25 @@ describe("fork runtime summary", () => {
     });
 
     // Foreign thread IDs (official T3 Code, another dev server, inherited apps) are excluded.
-    expect(ports.map((p) => [p.port, p.orphan])).toEqual([
-      [3001, true],
-      [5173, false],
+    expect(ports.map((p) => [p.port, p.orphan, p.projectName])).toEqual([
+      [3001, true, "t3-extend"],
+      [5173, false, "t3-extend"],
     ]);
+
+    const projects = collectRuntimeProjects({
+      worktrees: items.worktrees,
+      orphanBranches: items.orphanBranches,
+      ports,
+    });
+    expect(projects).toHaveLength(1);
+    expect(projects[0]?.name).toBe("t3-extend");
+    expect(projects[0]?.worktreeCount).toBe(2);
+    expect(projects[0]?.safeWorktreeCount).toBe(1);
+    expect(projects[0]?.orphanBranchCount).toBe(1);
+    expect(projects[0]?.reclaimableCount).toBe(2);
+    expect(projects[0]?.portCount).toBe(2);
+    expect(projects[0]?.totalBytes).toBe(3_000_000);
+    expect(shortenHomePath("/Users/alice/projects/t3-extend")).toBe("~/projects/t3-extend");
 
     const overview = summarizeRuntimeOverview({
       worktrees: items.worktrees,

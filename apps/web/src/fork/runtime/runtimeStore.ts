@@ -2,10 +2,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   collectRuntimeItems,
+  collectRuntimeProjects,
   selectScopedRuntimePorts,
   summarizeRuntimeOverview,
   type RuntimeEnvironmentMeta,
   type RuntimeOverviewStats,
+  type RuntimeProjectMeta,
+  type RuntimeProjectSummary,
   type ScopedRuntimeBranch,
   type ScopedRuntimeBrowser,
   type ScopedRuntimePort,
@@ -26,7 +29,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useAllQuietThreadShells } from "../../state/entities";
+import { useAllQuietThreadShells, useProjects } from "../../state/entities";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { useEnvironments } from "../../state/environments";
 import { previewEnvironment } from "../../state/preview";
@@ -148,6 +151,7 @@ export function useRuntimeAttentionCounts(): {
 
 export interface MultiEnvironmentRuntimeView {
   readonly environments: readonly RuntimeEnvironmentMeta[];
+  readonly projects: readonly RuntimeProjectSummary[];
   readonly worktrees: readonly ScopedRuntimeWorktree[];
   readonly orphanBranches: readonly ScopedRuntimeBranch[];
   readonly headlessBrowsers: readonly ScopedRuntimeBrowser[];
@@ -171,6 +175,7 @@ export function useMultiEnvironmentRuntime(
   const snapshotResults = useAtomValue(runtimeSnapshotsListAtom(key));
   const portResults = useAtomValue(runtimePortsListAtom(key));
   const threads = useAllQuietThreadShells();
+  const allProjects = useProjects();
 
   const envMetas: RuntimeEnvironmentMeta[] = connected.map((env) => ({
     environmentId: env.environmentId,
@@ -219,6 +224,13 @@ export function useMultiEnvironmentRuntime(
     }
   }
 
+  const projectMetas: RuntimeProjectMeta[] = allProjects.map((project) => ({
+    environmentId: project.environmentId,
+    id: project.id,
+    title: project.title,
+    workspaceRoot: project.workspaceRoot,
+  }));
+
   const { worktrees, orphanBranches, headlessBrowsers } = collectRuntimeItems({
     environments: envMetas,
     snapshotsByEnvironment,
@@ -229,7 +241,15 @@ export function useMultiEnvironmentRuntime(
     environments: envMetas,
     serversByEnvironment,
     threads,
+    projects: projectMetas,
     filterEnvironmentId,
+  });
+
+  const projects = collectRuntimeProjects({
+    worktrees,
+    orphanBranches,
+    ports,
+    projects: projectMetas,
   });
 
   const overview = summarizeRuntimeOverview({
@@ -245,6 +265,7 @@ export function useMultiEnvironmentRuntime(
 
   return {
     environments: envMetas,
+    projects,
     worktrees,
     orphanBranches,
     headlessBrowsers,
