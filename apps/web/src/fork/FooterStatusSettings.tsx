@@ -50,6 +50,11 @@ export function FooterStatusSettings() {
         title={t("Servers")}
         description={t("Show the local servers that threads of the shown projects started.")}
       />
+      <ToggleRow
+        toggle="runtimeUtility"
+        title={t("Workspaces & Runtime button")}
+        description={t("Show the Workspaces & Runtime shortcut icon in the sidebar footer.")}
+      />
     </SettingsSection>
   );
 }

@@ -23,6 +23,7 @@ import outputs from "./outputs.ts"; // fork: outputs
 import pet from "./pet.ts"; // fork: desktop pet
 import pullRequest from "./pullRequest.ts";
 import rightPanelSplit from "./rightPanelSplit.ts"; // fork: split right panel
+import runtime from "./runtime.ts"; // fork: worktree and runtime manager
 import settings from "./settings.ts";
 import settingsPanels from "./settingsPanels.ts";
 import sharing from "./sharing.ts";
@@ -63,6 +64,7 @@ export const ZH_HANS_AREAS: Readonly<Record<string, Catalog>> = {
   pet, // fork: desktop pet
   pullRequest,
   rightPanelSplit, // fork: split right panel
+  runtime, // fork: worktree and runtime manager
   settings,
   settingsPanels,
   sharing,

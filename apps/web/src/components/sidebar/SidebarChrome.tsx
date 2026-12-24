@@ -24,6 +24,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts"; // fork: footer stat
 import { SidebarFooterStatus } from "../../fork/SidebarFooterStatus"; // fork: footer status chips
 import { sameScopedProjectRefs } from "../../fork/footerScope.logic"; // fork: footer status chips
 import { ForkSidebarBoardUtilityItem } from "../../fork/board/ForkSidebarBoardUtilityItem"; // fork: project board footer button
+import { ForkSidebarRuntimeUtilityItem } from "../../fork/runtime/ForkSidebarRuntimeUtilityItem"; // fork: worktree and runtime manager
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -340,6 +341,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             />
           ) : null}
           <ForkSidebarBoardUtilityItem /> {/* fork: project board footer button */}
+          <ForkSidebarRuntimeUtilityItem /> {/* fork: worktree and runtime manager */}
         </>
       )}
       <SidebarThreadUndoNotice />

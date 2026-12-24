@@ -928,6 +928,10 @@
       "types": "./src/fork/hostResources/*.ts",
       "default": "./src/fork/hostResources/*.ts"
     },
+    "./fork/runtime/*": {
+      "types": "./src/fork/runtime/*.ts",
+      "default": "./src/fork/runtime/*.ts"
+    },
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
