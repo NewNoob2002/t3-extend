@@ -87,6 +87,12 @@ jobs:
             --dispatch-version "${DISPATCH_VERSION:-}" \
             --run-number "$GITHUB_RUN_NUMBER"
 
+      # A draft changelog starts at the last release tag. Until this repository has its own, that is one of
+      # SimpleEve's, which only exist there; they are fetched into this checkout and never pushed.
+      - name: Fetch the base release tags for a draft changelog
+        if: steps.release.outputs.publish != 'true'
+        run: git fetch --no-tags https://github.com/SimpleEve/t3-extend.git 'refs/tags/v*:refs/tags/v*'
+
       - name: Prepare the changelog
         env:
           VERSION: ${{ steps.release.outputs.version }}
