@@ -1,4 +1,8 @@
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
+import { readModelLimit } from "@t3tools/client-runtime/fork/modelLimits";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useEnvironmentProviders } from "~/state/environments";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -379,6 +383,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
+  // fork: remaining limits beside each model
+  const limitNow = Date.parse(`${useNowMinute()}:00Z`);
+  const limitShowUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const providersByEnvironment = useEnvironmentProviders();
+  const limitProviders =
+    (props.environmentId ? providersByEnvironment.get(props.environmentId) : undefined) ?? [];
   const {
     searchInputRef,
     keybindings: providedKeybindings,
@@ -1229,6 +1239,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
+                const limit = readModelLimit({
+                  instanceId: model.instanceId,
+                  model: model.slug,
+                  providers: limitProviders,
+                  now: limitNow,
+                  showUsed: limitShowUsed,
+                });
                 return (
                   <ModelListRow
                     key={modelKey}
@@ -1255,6 +1272,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
+                    limitPercent={limit?.displayed ?? null}
+                    limitTone={limit?.tone ?? null}
+                    limitShowUsed={limitShowUsed}
                     onToggleFavorite={toggleFavorite}
                   />
                 );

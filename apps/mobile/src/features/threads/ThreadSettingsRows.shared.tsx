@@ -5,6 +5,7 @@ import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIco
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
+import type { ModelLimitReading } from "@t3tools/client-runtime/fork/modelLimits";
 import type { ModelOption } from "../../lib/modelOptions";
 
 export type ModelRowProps = {
@@ -15,6 +16,9 @@ export type ModelRowProps = {
   readonly favoritesLoaded: boolean;
   readonly onToggleFavorite: () => void;
   readonly showProvider?: boolean;
+  // fork: what is left of the account's limits for this model
+  readonly limit?: ModelLimitReading | null;
+  readonly limitShowUsed?: boolean;
 };
 
 type RowSelectionProps = {
@@ -34,6 +38,11 @@ export function ModelRowContent(
   const disabled =
     props.option.isUnavailable === true || (props.option.isHidden === true && !props.selected);
   const providerNameLabel = props.showProvider && badge?.showBadge ? badge.displayName : null;
+  const limitLabel = props.limit
+    ? props.limitShowUsed
+      ? gt`${{ used: props.limit.displayed }}% used`
+      : gt`${{ remaining: props.limit.displayed }}% left`
+    : null;
   const subtitle = [providerNameLabel, props.option.subtitle].filter(Boolean).join(" · ");
   return (
     <View
@@ -48,6 +57,7 @@ export function ModelRowContent(
           props.option.label,
           props.showProvider ? props.option.providerLabel : null,
           props.option.subtitle,
+          limitLabel,
         ]
           .filter(Boolean)
           .join(", ")}
@@ -128,6 +138,17 @@ export function ModelRowContent(
             </Text>
           ) : null}
         </View>
+        {limitLabel ? (
+          <Text
+            className={cn(
+              "shrink-0 text-xs text-foreground-muted",
+              props.limit?.tone === "warning" && "text-warning-foreground",
+              props.limit?.tone === "error" && "text-danger-foreground",
+            )}
+          >
+            {limitLabel}
+          </Text>
+        ) : null}
         {props.trailingSelection}
       </Pressable>
       <Pressable

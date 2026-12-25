@@ -1,5 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
+import { minuteTick } from "@t3tools/client-runtime/clock";
+import { type ModelLimitReading, readModelLimit } from "@t3tools/client-runtime/fork/modelLimits";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -35,6 +37,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ListDataSource,
@@ -55,6 +58,7 @@ import {
   defaultNewThreadRuntimeMode,
   newChatDraftAtom,
 } from "../../state/newChat.ts";
+import { preferencesAtom } from "../../state/preferences.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import {
   type ComposerSettings,
@@ -188,6 +192,9 @@ type MainRowMap = {
     readonly selected: boolean;
     readonly favorite: boolean;
     readonly showProvider: boolean;
+    // fork: what is left of the account's limits for this model
+    readonly limit: ModelLimitReading | null;
+    readonly limitShowUsed: boolean;
   };
   legacyToggle: {
     readonly providerKey: string;
@@ -360,6 +367,23 @@ function ModelRowView(props: MainRowMap["model"]) {
             </View>
           ) : null}
           <View layout={{ flexGrow: 1 }} />
+          {props.limit ? (
+            <Text
+              fontSize={12}
+              numberOfLines={1}
+              color={
+                props.limit.tone === "error"
+                  ? theme.danger
+                  : props.limit.tone === "warning"
+                    ? theme.warningForeground
+                    : theme.muted
+              }
+            >
+              {props.limitShowUsed
+                ? m(msg`${{ used: props.limit.displayed }}% used`)
+                : m(msg`${{ remaining: props.limit.displayed }}% left`)}
+            </Text>
+          ) : null}
           {props.selected ? <Icon name="checkmark" size={17} color={theme.icon} /> : null}
         </Pressable>
         <Pressable
@@ -649,6 +673,16 @@ function ModelPickerContent() {
 
   const favorites = resolveModelPreferences(config?.settings ?? DEFAULT_SERVER_SETTINGS).favorites;
   const providers = config?.providers ?? [];
+  // fork: remaining limits beside each model
+  const limitMinute = useSyncExternalStore(
+    minuteTick.subscribe,
+    minuteTick.getSnapshot,
+    minuteTick.getSnapshot,
+  );
+  const limitShowUsed = useAtomValue(
+    preferencesAtom,
+    (preferences) => preferences.usageLimitsShowUsed,
+  );
   // A favorite saved under an alias sits on its catalog row.
   const favoriteKeys = new Set(
     favorites.map(
@@ -910,6 +944,14 @@ function ModelPickerContent() {
           selected: option.key === current?.key,
           favorite: favoriteKeys.has(option.key),
           showProvider: showProviderOnRow,
+          limit: readModelLimit({
+            instanceId: option.selection.instanceId,
+            model: option.selection.model,
+            providers,
+            now: Date.parse(`${limitMinute}:00Z`),
+            showUsed: limitShowUsed,
+          }),
+          limitShowUsed,
         },
       });
     }

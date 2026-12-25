@@ -448,6 +448,14 @@ mobile（Android 和 iOS 的对话列表，Home 和平板侧栏共用）：
 - 旧服务端没有这个字段，客户端就不显示这一行。
 - 子线程的提问在父线程的行上仍然只显示类型，不显示内容。
 
+## 选模型时显示剩余额度
+
+选模型的列表里，每个模型右侧显示账号还剩多少额度（剩 20% 以下变警告色，10% 以下变红），web、桌面、`apps/mobile` 和 `apps/mobile-nitro` 都有。团队编辑器和设置里的模型选择用的是同一个列表，所以也有。
+
+- **显示的是最先会挡住这个模型的那个窗口**。`packages/client-runtime/src/fork/modelLimits.ts` 不自己判断哪个窗口管哪个模型，而是问 `exhaustedUsageWindow`（额度用完时真正拦截的那条规则），所以两边不会说法不一。
+- 数字跟随「显示已用额度」设置。数据来自已经推送的 provider 快照，不多发请求。
+- 自己没有额度读数的实例（例如走 hub 的）不显示，hub 的合并额度也不显示在这里。
+
 ## 自建连接
 
 用自己的 VPS（registry + frps + Caddy）代替 T3 Connect，电脑和手机互相连接，不经过官方 relay 和 Cloudflare。设计和每个决定的理由在 `research/self-host-device-keys.md`，不变的约束在 `docs/internals/self-hosted-devices.md`。

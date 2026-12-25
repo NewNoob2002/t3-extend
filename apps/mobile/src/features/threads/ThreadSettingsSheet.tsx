@@ -98,7 +98,9 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, usageLimitsShowUsedAtom } from "../../state/preferences";
+import { readModelLimit } from "@t3tools/client-runtime/fork/modelLimits";
+import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -680,6 +682,20 @@ function ThreadSettingsModelListRow(props: {
 }) {
   const session = useThreadSettingsSession();
   const onPress = () => session.pressModel(props.option);
+  // fork: remaining limits beside each model
+  const now = useNowMinuteMs();
+  const showUsed = useAtomValue(usageLimitsShowUsedAtom);
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const limit =
+    showUsed === null || !session.environmentId
+      ? null
+      : readModelLimit({
+          instanceId: props.option.selection.instanceId,
+          model: props.option.selection.model,
+          providers: configs.get(session.environmentId)?.providers ?? [],
+          now,
+          showUsed,
+        });
 
   return (
     <ModelRow
@@ -690,6 +706,8 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
+      limit={limit}
+      limitShowUsed={showUsed === true}
     />
   );
 }

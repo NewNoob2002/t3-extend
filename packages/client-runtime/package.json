@@ -916,6 +916,10 @@
       "types": "./src/fork/childThreadQuestions.ts",
       "default": "./src/fork/childThreadQuestions.ts"
     },
+    "./fork/modelLimits": {
+      "types": "./src/fork/modelLimits.ts",
+      "default": "./src/fork/modelLimits.ts"
+    },
     "./fork/threadMarkdown": {
       "types": "./src/fork/threadMarkdown.ts",
       "default": "./src/fork/threadMarkdown.ts"

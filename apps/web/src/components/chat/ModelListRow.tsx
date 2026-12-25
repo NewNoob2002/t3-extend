@@ -34,6 +34,10 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  // fork: what is left of the account's limits for this model, as primitives so memo holds.
+  limitPercent?: number | null;
+  limitTone?: "error" | "warning" | null;
+  limitShowUsed?: boolean;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
   const gt = useGT();
@@ -105,6 +109,20 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {/* fork: remaining limits */}
+        {props.limitPercent == null ? null : (
+          <span
+            className={cn(
+              "text-xs tabular-nums text-muted-foreground/70",
+              props.limitTone === "warning" && "text-warning-foreground",
+              props.limitTone === "error" && "text-destructive-foreground",
+            )}
+          >
+            {props.limitShowUsed
+              ? gt`${{ used: props.limitPercent }}% used`
+              : gt`${{ remaining: props.limitPercent }}% left`}
+          </span>
+        )}
         <SharedTooltipTrigger
           render={
             <Button
