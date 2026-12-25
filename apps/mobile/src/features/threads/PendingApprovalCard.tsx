@@ -16,7 +16,7 @@ import {
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useGT, useMessages, plural, part as gtPart } from "gt-react-native";
-import { type ComponentRef, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -28,6 +28,7 @@ export interface PendingApprovalCardProps {
   readonly environmentId: EnvironmentId;
   readonly canOperateThread: boolean;
   readonly approval: PendingApproval;
+  readonly heading?: ReactNode; // fork: names the subagent inside the card
   readonly respondingApprovalId: RuntimeRequestId | null;
   readonly onRespond: (
     requestId: RuntimeRequestId,
@@ -58,6 +59,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
+      {props.heading}
       <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
         <T>Approval needed</T>
       </Text>

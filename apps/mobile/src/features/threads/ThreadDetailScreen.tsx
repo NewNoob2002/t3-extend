@@ -1362,6 +1362,20 @@ function ThreadDetailBody(
       composerOverlapHeight,
     }),
   );
+  // fork: with the keyboard open there is no room for both subagent cards.
+  const childCardsKeyboardOpen = useDerivedValue(
+    () => keyboardStickyEnabled && keyboardTranslation.value < 0,
+  );
+  // fork: a subagent's approval also leaves room for the floating control above it.
+  const childApprovalMaxHeight = useDerivedValue(() =>
+    derivePendingUserInputMaxHeight({
+      windowHeight: screenAreaHeight,
+      keyboardHeight: keyboardStickyEnabled ? -keyboardTranslation.value : 0,
+      navigationHeaderHeight,
+      composerOverlapHeight:
+        composerOverlapHeight + (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
+    }),
+  );
   // The usage panel stacks with the composer and any approval card, so it gets
   // whatever room they leave below the header. Measured only while it is open
   // so typing in the composer does not re-render the screen.
@@ -2087,11 +2101,13 @@ function ThreadDetailBody(
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
+                      keyboardOpen={childCardsKeyboardOpen} // fork:
+                      maxHeight={childApprovalMaxHeight} // fork: was pendingUserInputMaxHeight
                     />
                     {/* fork: */}
                     <ChildThreadQuestions
                       threadRef={props.selectedThreadDetailRef}
+                      keyboardOpen={childCardsKeyboardOpen}
                       maxHeight={childQuestionMaxHeight}
                     />
                     <ThreadGuestShareBar

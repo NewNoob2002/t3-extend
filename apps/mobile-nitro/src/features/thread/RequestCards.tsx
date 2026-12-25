@@ -176,6 +176,7 @@ export function PendingApprovalCard(props: {
   readonly threadRef: ScopedThreadRef;
   readonly approval: ThreadPendingApproval;
   readonly canOperate: boolean;
+  readonly heading?: React.ReactNode; // fork: names the subagent inside the card
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -203,6 +204,7 @@ export function PendingApprovalCard(props: {
     parts.map((part) => part.text).join("");
   return (
     <Card>
+      {props.heading}
       <Eyebrow>{m(msg("Approval needed"))}</Eyebrow>
       <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
         {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : (approval.appName ?? approval.requestKind)}
@@ -332,6 +334,8 @@ export function PendingUserInputCard(props: {
   readonly canOperate: boolean;
   readonly onStop: (() => void) | null;
   readonly composerShowsStop: boolean;
+  // fork: a subagent's question names its thread inside the card and shares the room.
+  readonly heading?: React.ReactNode;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -404,6 +408,7 @@ export function PendingUserInputCard(props: {
 
   return (
     <ScreenBoundCard>
+      {props.heading}
       {canRespond ? null : (
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(NO_LONGER_AVAILABLE)}
@@ -584,7 +589,8 @@ function ScreenBoundCard(props: { readonly children: React.ReactNode }) {
   const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - COMPOSER_RESERVE);
   return (
     <View
-      layout={{ gap: 10, padding: 16, borderWidth: 1, maxHeight }}
+      // fork: flexShrink, so the card gives way when ComposerColumn is short of room.
+      layout={{ gap: 10, padding: 16, borderWidth: 1, maxHeight, flexShrink: 1 }}
       style={{ background: theme.cardAlt, cornerRadius: 20, borderColor: theme.border }}
     >
       {props.children}

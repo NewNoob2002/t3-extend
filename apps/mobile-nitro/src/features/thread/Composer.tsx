@@ -165,6 +165,7 @@ import { openAttachment } from "../files/openAttachment.ts";
 import { AttachButton, AttachmentStrip, CompactAttachments } from "./AttachmentStrip.tsx";
 import { confirmSecurePaste, storePastedKeys } from "./composerSecret.ts";
 import { openComposerSecretSheet } from "./ComposerSecretSheet.tsx";
+import { ComposerColumn } from "../../fork/ComposerColumn.tsx"; // fork:
 import { fillPendingSecretRequest } from "./AgentRequestCards.tsx";
 import {
   pastedSecretReferenceFiles,
@@ -1788,7 +1789,8 @@ export const Composer = memo(function Composer(props: {
     [expanded, hasCompactAttachments, editorHeight, rowPadding],
   );
   return (
-    <View
+    // fork: ComposerColumn
+    <ComposerColumn
       ref={(view) => {
         if (view === null) return;
         draftLoaders.set(composerKey, { replace: replaceDraft, selection, editor });
@@ -2090,6 +2092,6 @@ export const Composer = memo(function Composer(props: {
           {m(msg("This connection cannot control this task. You can still edit your draft."))}
         </Text>
       ) : null}
-    </View>
+    </ComposerColumn>
   );
 });

@@ -11,7 +11,11 @@ import { useEnvironmentScope } from "../../state/session";
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
-import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import {
+  childThreadApprovalsAtom,
+  childThreadQuestionsAtom, // fork: shares the room
+  threadEnvironment,
+} from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 
@@ -23,12 +27,15 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <View className="mx-3.5 my-2 gap-2">
-      <AppText className="font-t3-bold text-sm text-foreground">
-        <T>
-          Approval from <Var>{entry.title}</Var>
-        </T>
-      </AppText>
       <PendingApprovalCard
+        heading={
+          // fork: outside the card, chat text showed through it.
+          <AppText className="font-t3-bold text-sm text-foreground">
+            <T>
+              Approval from <Var>{entry.title}</Var>
+            </T>
+          </AppText>
+        }
         environmentId={entry.thread.environmentId}
         canOperateThread={canRespond}
         approval={entry.approval}
@@ -67,12 +74,20 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
 export function ChildThreadApprovals({
   threadRef,
   maxHeight,
+  keyboardOpen,
 }: {
   threadRef: ScopedThreadRef | null;
   maxHeight: DerivedValue<number>;
+  keyboardOpen: DerivedValue<boolean>; // fork:
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
+  // fork: half the room hid the buttons behind the keyboard, so halve it only beside a question.
+  // Both do not fit above the keyboard; the question may hold the focused field, so it stays.
+  const besideQuestion = useAtomValue(childThreadQuestionsAtom(threadRef)).length > 0;
+  const heightStyle = useAnimatedStyle(() => ({
+    display: besideQuestion && keyboardOpen.value ? "none" : "flex",
+    maxHeight: besideQuestion ? Math.min(320, maxHeight.value / 2) : Math.min(420, maxHeight.value),
+  }));
   if (approvals.length === 0) return null;
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">

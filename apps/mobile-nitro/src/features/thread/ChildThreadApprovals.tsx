@@ -2,11 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
+import { ScrollView, ScrollViewContent, Text, useKeyboardInset } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
-import { childThreadApprovalsAtom } from "../../state/threads.ts";
+import { childThreadApprovalsAtom, childThreadQuestionsAtom } from "../../state/threads.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { PendingApprovalCard } from "./RequestCards.tsx";
 
@@ -15,17 +15,18 @@ function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
   const m = useMessages();
   const { entry } = props;
   const canOperate = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
+  // fork: the title sits inside the card; above it, chat text showed through.
   return (
-    <View layout={{ gap: 6 }}>
-      <Text fontSize={13} fontWeight="bold" color={theme.foreground} layout={{ paddingLeft: 4 }}>
-        {m(msg`Approval from ${{ title: entry.title }}`)}
-      </Text>
-      <PendingApprovalCard
-        threadRef={entry.thread}
-        approval={entry.approval}
-        canOperate={canOperate}
-      />
-    </View>
+    <PendingApprovalCard
+      threadRef={entry.thread}
+      approval={entry.approval}
+      canOperate={canOperate}
+      heading={
+        <Text fontSize={13} fontWeight="bold" color={theme.foreground} numberOfLines={1}>
+          {m(msg`Approval from ${{ title: entry.title }}`)}
+        </Text>
+      }
+    />
   );
 }
 
@@ -36,18 +37,26 @@ function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
 export function ChildThreadApprovals(props: { readonly threadRef: ScopedThreadRef }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(props.threadRef));
   if (approvals.length === 0) return null;
-  if (approvals.length === 1) {
-    const only = approvals[0]!;
-    return <ChildApproval entry={only} />;
-  }
+  return <ApprovalScroll threadRef={props.threadRef} approvals={approvals} />;
+}
+
+// fork: one approval scrolls too, and shrinks with ComposerColumn instead of a fixed height.
+function ApprovalScroll(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly approvals: ReadonlyArray<ChildThreadApproval>;
+}) {
+  const besideQuestion = useAtomValue(childThreadQuestionsAtom(props.threadRef)).length > 0;
+  const keyboardOpen = useKeyboardInset() > 0;
+  // Both cards do not fit above the keyboard; the question may hold the focused field, so it stays.
+  if (besideQuestion && keyboardOpen) return null;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="never"
       isNestedScrollingEnabled
-      layout={{ maxHeight: 280 }}
+      layout={{ flex: undefined, flexShrink: 1 }}
     >
       <ScrollViewContent layout={{ gap: 10 }}>
-        {approvals.map((entry) => (
+        {props.approvals.map((entry) => (
           <ChildApproval
             key={`${entry.thread.environmentId}:${entry.thread.threadId}:${entry.approval.requestId}`}
             entry={entry}

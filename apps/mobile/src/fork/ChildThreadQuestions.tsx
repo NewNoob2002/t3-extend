@@ -24,7 +24,11 @@ import { AppText, AppTextInput } from "../components/ui/AppText";
 import { Button } from "../components/ui/Button";
 import { ListSection } from "../components/ui/ListSection";
 import { useEnvironmentScope } from "../state/session";
-import { childThreadQuestionsAtom, threadEnvironment } from "../state/threads";
+import {
+  childThreadApprovalsAtom,
+  childThreadQuestionsAtom,
+  threadEnvironment,
+} from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 
 function questionKey(entry: ChildThreadQuestion): string {
@@ -231,13 +235,20 @@ function ChildQuestion({
 export function ChildThreadQuestions({
   threadRef,
   maxHeight,
+  keyboardOpen,
 }: {
   threadRef: ScopedThreadRef | null;
   maxHeight: DerivedValue<number>;
+  keyboardOpen: DerivedValue<boolean>;
 }) {
   const questions = useAtomValue(childThreadQuestionsAtom(threadRef));
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(420, maxHeight.value) }));
+  // ChildThreadApprovals hides itself while the keyboard is open, leaving all the room here.
+  const besideApproval = useAtomValue(childThreadApprovalsAtom(threadRef)).length > 0;
+  const heightStyle = useAnimatedStyle(() => ({
+    maxHeight:
+      besideApproval && !keyboardOpen.value ? maxHeight.value / 2 : Math.min(420, maxHeight.value),
+  }));
   if (questions.length === 0) return null;
   const activeIndex = Math.max(
     0,
