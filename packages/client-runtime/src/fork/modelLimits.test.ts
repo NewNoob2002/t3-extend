@@ -62,6 +62,18 @@ describe("readModelLimit", () => {
     expect(read(provider([{ ...session, usedPercent: 92 }]))?.tone).toBe("error");
   });
 
+  it("has nothing for another company's model listed under Codex", () => {
+    expect(
+      readModelLimit({
+        instanceId,
+        model: "workbuddy/deepseek-v4.1-flash",
+        providers: [provider([session, weekly])],
+        now,
+        showUsed: false,
+      }),
+    ).toBeNull();
+  });
+
   it("has nothing for an instance without a reading", () => {
     expect(read(provider(null))).toBeNull();
     expect(

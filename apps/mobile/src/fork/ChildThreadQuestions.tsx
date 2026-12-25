@@ -27,7 +27,27 @@ import { useEnvironmentScope } from "../state/session";
 import { childThreadQuestionsAtom, threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 
-function ChildQuestion({ entry }: { entry: ChildThreadQuestion }) {
+function questionKey(entry: ChildThreadQuestion): string {
+  return JSON.stringify([
+    entry.thread.environmentId,
+    entry.thread.threadId,
+    entry.request.requestId,
+  ]);
+}
+
+function ChildQuestion({
+  entry,
+  active,
+  position,
+  count,
+  onNext,
+}: {
+  entry: ChildThreadQuestion;
+  active: boolean;
+  position: number;
+  count: number;
+  onNext: () => void;
+}) {
   const gt = useGT();
   const { request, thread } = entry;
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
@@ -54,97 +74,116 @@ function ChildQuestion({ entry }: { entry: ChildThreadQuestion }) {
     setResponding(false);
   };
 
+  // Stays mounted while another question shows, so switching keeps a half-written answer.
+  if (!active) return null;
   return (
-    <View className="mx-3.5 my-2 gap-2">
-      <AppText className="font-t3-bold text-sm text-foreground">
-        <T>
-          Question from <Var>{entry.title}</Var>
-        </T>
-      </AppText>
-      <View className="gap-3 rounded-[20px] border border-border bg-card-alt p-4">
-        {request.questions.map((question) => {
-          const draft = drafts[question.id];
-          return (
-            <View key={question.id} className="gap-2">
-              <AppText className="font-t3-medium text-base text-foreground">
-                {question.question}
-              </AppText>
-              {question.multiSelect ? (
-                <AppText className="font-sans text-xs text-foreground-muted">
-                  <T>Select all that apply</T>
+    <View className="mx-3.5 my-2 shrink gap-2">
+      <View className="flex-row items-center gap-2">
+        <AppText numberOfLines={1} className="flex-1 font-t3-bold text-sm text-foreground">
+          <T>
+            Question from <Var>{entry.title}</Var>
+          </T>
+        </AppText>
+        {count > 1 ? (
+          <>
+            <AppText className="font-sans text-sm text-foreground-muted">
+              {`${position}/${count}`}
+            </AppText>
+            <Button label={gt`Next`} tone="text" onPress={onNext} />
+          </>
+        ) : null}
+      </View>
+      <View className="shrink gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          contentContainerStyle={{ gap: 12 }}
+        >
+          {request.questions.map((question) => {
+            const draft = drafts[question.id];
+            return (
+              <View key={question.id} className="gap-2">
+                <AppText className="font-t3-medium text-base text-foreground">
+                  {question.question}
                 </AppText>
-              ) : null}
-              {question.options.length > 0 ? (
-                <ListSection>
-                  {question.options.map((option, index) => {
-                    const value = option.value ?? option.label.trim();
-                    const selected = isPendingUserInputOptionSelected(question, draft, value);
-                    return (
-                      <Pressable
-                        key={value}
-                        accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-                        accessibilityState={{ checked: selected, disabled }}
-                        disabled={disabled}
-                        className={
-                          index === 0
-                            ? "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle"
-                            : "min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3 active:bg-subtle"
-                        }
-                        onPress={() =>
-                          setEdits((current) => ({
-                            ...current,
-                            [question.id]: togglePendingUserInputOptionSelection(
-                              question,
-                              seedUserInputDraftAnswers(request.questions, current)[question.id],
-                              value,
-                            ),
-                          }))
-                        }
-                      >
-                        <View className="min-w-0 flex-1">
-                          <AppText className="font-sans text-base text-foreground">
-                            {option.label}
-                          </AppText>
-                          {option.description && option.description !== option.label ? (
-                            <AppText className="font-sans text-sm text-foreground-muted">
-                              {option.description}
+                {question.multiSelect ? (
+                  <AppText className="font-sans text-xs text-foreground-muted">
+                    <T>Select all that apply</T>
+                  </AppText>
+                ) : null}
+                {question.options.length > 0 ? (
+                  <ListSection>
+                    {question.options.map((option, index) => {
+                      const value = option.value ?? option.label.trim();
+                      const selected = isPendingUserInputOptionSelected(question, draft, value);
+                      return (
+                        <Pressable
+                          key={value}
+                          accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
+                          accessibilityState={{ checked: selected, disabled }}
+                          disabled={disabled}
+                          className={
+                            index === 0
+                              ? "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle"
+                              : "min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3 active:bg-subtle"
+                          }
+                          onPress={() =>
+                            setEdits((current) => ({
+                              ...current,
+                              [question.id]: togglePendingUserInputOptionSelection(
+                                question,
+                                seedUserInputDraftAnswers(request.questions, current)[question.id],
+                                value,
+                              ),
+                            }))
+                          }
+                        >
+                          <View className="min-w-0 flex-1">
+                            <AppText className="font-sans text-base text-foreground">
+                              {option.label}
                             </AppText>
+                            {option.description && option.description !== option.label ? (
+                              <AppText className="font-sans text-sm text-foreground-muted">
+                                {option.description}
+                              </AppText>
+                            ) : null}
+                          </View>
+                          {selected ? (
+                            <SymbolView
+                              name="checkmark"
+                              size={18}
+                              tintColorClassName="accent-primary-text"
+                            />
                           ) : null}
-                        </View>
-                        {selected ? (
-                          <SymbolView
-                            name="checkmark"
-                            size={18}
-                            tintColorClassName="accent-primary-text"
-                          />
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
-                </ListSection>
-              ) : null}
-              {question.allowCustomAnswer === false ? null : (
-                <AppTextInput
-                  accessibilityLabel={question.question}
-                  value={draft?.customAnswer ?? ""}
-                  editable={!disabled}
-                  multiline
-                  placeholder={gt`Or type a custom answer`}
-                  onChangeText={(text) =>
-                    setEdits((current) => ({
-                      ...current,
-                      [question.id]: setPendingUserInputCustomAnswer(
-                        question,
-                        seedUserInputDraftAnswers(request.questions, current)[question.id],
-                        text,
-                      ),
-                    }))
-                  }
-                />
-              )}
-            </View>
-          );
-        })}
+                        </Pressable>
+                      );
+                    })}
+                  </ListSection>
+                ) : null}
+                {question.allowCustomAnswer === false ? null : (
+                  <AppTextInput
+                    accessibilityLabel={question.question}
+                    value={draft?.customAnswer ?? ""}
+                    editable={!disabled}
+                    multiline
+                    placeholder={gt`Or type a custom answer`}
+                    onChangeText={(text) =>
+                      setEdits((current) => ({
+                        ...current,
+                        [question.id]: setPendingUserInputCustomAnswer(
+                          question,
+                          seedUserInputDraftAnswers(request.questions, current)[question.id],
+                          text,
+                        ),
+                      }))
+                    }
+                  />
+                )}
+              </View>
+            );
+          })}
+        </ScrollView>
         {resumable ? null : (
           <AppText className="font-sans text-sm text-foreground-muted">
             <T>
@@ -197,22 +236,26 @@ export function ChildThreadQuestions({
   maxHeight: DerivedValue<number>;
 }) {
   const questions = useAtomValue(childThreadQuestionsAtom(threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(360, maxHeight.value / 2) }));
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(420, maxHeight.value) }));
   if (questions.length === 0) return null;
+  const activeIndex = Math.max(
+    0,
+    questions.findIndex((entry) => questionKey(entry) === selectedKey),
+  );
+  const next = questions[(activeIndex + 1) % questions.length]!;
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
-      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
-        {questions.map((entry) => (
-          <ChildQuestion
-            key={JSON.stringify([
-              entry.thread.environmentId,
-              entry.thread.threadId,
-              entry.request.requestId,
-            ])}
-            entry={entry}
-          />
-        ))}
-      </ScrollView>
+      {questions.map((entry, index) => (
+        <ChildQuestion
+          key={questionKey(entry)}
+          entry={entry}
+          active={index === activeIndex}
+          position={index + 1}
+          count={questions.length}
+          onNext={() => setSelectedKey(questionKey(next))}
+        />
+      ))}
     </Animated.View>
   );
 }

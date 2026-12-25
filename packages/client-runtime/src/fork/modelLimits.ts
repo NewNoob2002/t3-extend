@@ -30,6 +30,8 @@ export function readModelLimit(input: {
   const provider = input.providers.find((entry) => entry.instanceId === input.instanceId);
   const limits = provider?.usageLimits;
   if (!provider || !limits || limitsNotice(limits) !== null) return null;
+  // Codex lists models served by other companies as `vendor/model`; its own limits do not cover them.
+  if (provider.driver === "codex" && input.model.includes("/")) return null;
 
   const blocksFrom = (usedPercent: number) =>
     exhaustedUsageWindow(
