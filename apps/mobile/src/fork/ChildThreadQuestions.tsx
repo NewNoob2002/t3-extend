@@ -78,22 +78,22 @@ function ChildQuestion({
   if (!active) return null;
   return (
     <View className="mx-3.5 my-2 shrink gap-2">
-      <View className="flex-row items-center gap-2">
-        <AppText numberOfLines={1} className="flex-1 font-t3-bold text-sm text-foreground">
-          <T>
-            Question from <Var>{entry.title}</Var>
-          </T>
-        </AppText>
-        {count > 1 ? (
-          <>
-            <AppText className="font-sans text-sm text-foreground-muted">
-              {`${position}/${count}`}
-            </AppText>
-            <Button label={gt`Next`} tone="text" onPress={onNext} />
-          </>
-        ) : null}
-      </View>
       <View className="shrink gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+        <View className="flex-row items-center gap-2">
+          <AppText numberOfLines={1} className="flex-1 font-t3-bold text-sm text-foreground">
+            <T>
+              Question from <Var>{entry.title}</Var>
+            </T>
+          </AppText>
+          {count > 1 ? (
+            <>
+              <AppText className="font-sans text-sm text-foreground-muted">
+                {`${position}/${count}`}
+              </AppText>
+              <Button label={gt`Next`} tone="text" onPress={onNext} />
+            </>
+          ) : null}
+        </View>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
