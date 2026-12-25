@@ -2602,6 +2602,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                 query={props.searchQuery ?? ""}
                 selected={selected}
               />
+            ) : thread.pendingAsk ? ( // fork: what the thread asks
+              <Text
+                className={cn(
+                  "text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : "text-foreground-secondary",
+                )}
+                numberOfLines={1}
+              >
+                {thread.pendingAsk}
+              </Text>
             ) : null}
           </View>
           {pinnedRow ? (

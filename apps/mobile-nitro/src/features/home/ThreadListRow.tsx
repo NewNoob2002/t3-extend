@@ -1785,14 +1785,18 @@ function ThreadListRowView(props: ThreadRowData) {
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             />
           )}
-          {context.searchMatch === undefined ? null : (
+          {context.searchMatch !== undefined ? (
             <SearchMatchExcerpt
               match={context.searchMatch}
               query={context.searchQuery}
               fontSize={13}
               tone={tone}
             />
-          )}
+          ) : thread.pendingAsk ? ( // fork: what the thread asks
+            <Text fontSize={13} color={tone.muted} numberOfLines={1} ellipsizeMode="tail">
+              {thread.pendingAsk}
+            </Text>
+          ) : null}
         </View>
         {hostPressure === null ? null : (
           <ThreadHostPressureIcon
