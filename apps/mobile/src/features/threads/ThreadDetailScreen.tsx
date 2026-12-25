@@ -1353,6 +1353,15 @@ function ThreadDetailBody(
     }),
     flexGrow: 0,
   }));
+  // fork: a subagent's question sits above the composer, so it gives up the composer's height too.
+  const childQuestionMaxHeight = useDerivedValue(() =>
+    derivePendingUserInputMaxHeight({
+      windowHeight: screenAreaHeight,
+      keyboardHeight: keyboardStickyEnabled ? -keyboardTranslation.value : 0,
+      navigationHeaderHeight,
+      composerOverlapHeight,
+    }),
+  );
   // The usage panel stacks with the composer and any approval card, so it gets
   // whatever room they leave below the header. Measured only while it is open
   // so typing in the composer does not re-render the screen.
@@ -2083,7 +2092,7 @@ function ThreadDetailBody(
                     {/* fork: */}
                     <ChildThreadQuestions
                       threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
+                      maxHeight={childQuestionMaxHeight}
                     />
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
