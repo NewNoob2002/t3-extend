@@ -308,7 +308,8 @@ type ThreadSettingsSessionProps = {
   readonly restoreSelection?: (selection: ModelSelection) => ModelSelection;
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  /** fork: null hides the permission mode, for pickers that only choose a model. */
+  readonly onUpdateRuntimeMode: ((mode: RuntimeMode) => void) | null;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -327,7 +328,7 @@ type ThreadSettingsSessionValue = {
   readonly toggleFavorite: (option: ModelOption) => void;
   readonly runtimeMode: RuntimeMode;
   readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly onUpdateRuntimeMode: ((mode: RuntimeMode) => void) | null; // fork: null hides it
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -571,7 +572,7 @@ function ThreadSettingsSessionProvider(
         props.runtimeMode,
         runtimeModeChoicesForSupportedModes(selection.supportedRuntimeModes),
       );
-      if (mode !== props.runtimeMode) props.onUpdateRuntimeMode(mode);
+      if (mode !== props.runtimeMode) props.onUpdateRuntimeMode?.(mode); // fork: nullable
     }
     props.onClose();
   };
@@ -848,6 +849,9 @@ function ThreadSettingsOptionsItem(props: {
         .get(session.environmentId)
         ?.providers.find((provider) => provider.instanceId === session.providerInstanceId) ?? null)
     : null;
+  // fork: nothing to show for a model-only picker whose model has no options
+  const updateRuntimeMode = session.onUpdateRuntimeMode;
+  if (updateRuntimeMode === null && session.displayedDescriptors.length === 0) return null;
 
   return (
     <View className="px-[10px] pt-[10px] pb-[12px]">
@@ -866,7 +870,7 @@ function ThreadSettingsOptionsItem(props: {
         className="overflow-hidden rounded-2xl bg-grouped-card"
         layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
       >
-        {session.displayedDescriptors.map((descriptor) => {
+        {session.displayedDescriptors.map((descriptor, index) => {
           if (descriptor.type === "select") {
             const primary = descriptor.id === session.promptTraits.primarySelectDescriptor?.id;
             const controlled = primary && session.promptTraits.ultrathinkPromptControlled;
@@ -887,6 +891,9 @@ function ThreadSettingsOptionsItem(props: {
                 layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
               >
                 <OptionMenu
+                  isLast={
+                    updateRuntimeMode === null && index === session.displayedDescriptors.length - 1 // fork
+                  }
                   label={descriptor.label}
                   value={
                     controlled
@@ -932,26 +939,28 @@ function ThreadSettingsOptionsItem(props: {
             </Animated.View>
           );
         })}
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <OptionMenu
-            isLast
-            label={gt({ context: "agent permission mode setting" })`Runtime`}
-            value={(() => {
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            choices={session.runtimeModeChoices.map((choice) => ({
-              id: choice.mode,
-              label: m(choice.label),
-              description: choice.disabledReason ?? m(choice.description),
-              disabled: choice.disabledReason !== undefined,
-              selected: choice.mode === session.runtimeMode,
-              onPress: () => session.onUpdateRuntimeMode(choice.mode),
-            }))}
-          />
-        </Animated.View>
+        {updateRuntimeMode ? ( // fork: hidden when only a model is chosen
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <OptionMenu
+              isLast
+              label={gt({ context: "agent permission mode setting" })`Runtime`}
+              value={(() => {
+                const label = session.runtimeModeChoices.find(
+                  (choice) => choice.mode === session.runtimeMode,
+                )?.label;
+                return label === undefined ? undefined : m(label);
+              })()}
+              choices={session.runtimeModeChoices.map((choice) => ({
+                id: choice.mode,
+                label: m(choice.label),
+                description: choice.disabledReason ?? m(choice.description),
+                disabled: choice.disabledReason !== undefined,
+                selected: choice.mode === session.runtimeMode,
+                onPress: () => updateRuntimeMode(choice.mode),
+              }))}
+            />
+          </Animated.View>
+        ) : null}
       </Animated.View>
     </View>
   );

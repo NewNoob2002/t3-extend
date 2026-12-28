@@ -299,11 +299,11 @@ export function BoardCardRow(props: BoardCardRowProps) {
               quickAction.tone === "primary"
                 ? "bg-primary/15"
                 : quickAction.tone === "success"
-                  ? "bg-success/15"
+                  ? "bg-emerald-500/15"
                   : quickAction.tone === "warning"
-                    ? "bg-warning/20"
+                    ? "bg-warning"
                     : quickAction.tone === "danger"
-                      ? "bg-danger/15"
+                      ? "bg-danger"
                       : "bg-subtle",
             )}
           >
@@ -313,7 +313,7 @@ export function BoardCardRow(props: BoardCardRowProps) {
                 quickAction.tone === "primary"
                   ? "text-primary"
                   : quickAction.tone === "success"
-                    ? "text-success-foreground"
+                    ? "text-foreground"
                     : quickAction.tone === "warning"
                       ? "text-warning-foreground"
                       : quickAction.tone === "danger"

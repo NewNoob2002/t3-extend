@@ -42,13 +42,13 @@ export function boardTaskKindBadgeClasses(kind: ForkBoardTaskKind): {
 } {
   switch (kind) {
     case "bug":
-      return { container: "bg-danger/15", text: "text-danger-foreground" };
+      return { container: "bg-danger", text: "text-danger-foreground" };
     case "feature":
       return { container: "bg-primary/15", text: "text-primary" };
     case "improvement":
-      return { container: "bg-success/15", text: "text-success-foreground" };
+      return { container: "bg-emerald-500/15", text: "text-foreground" };
     case "research":
-      return { container: "bg-warning/15", text: "text-warning-foreground" };
+      return { container: "bg-warning", text: "text-warning-foreground" };
     case "chore":
       return { container: "bg-subtle-strong", text: "text-foreground-muted" };
   }
@@ -73,13 +73,13 @@ export function boardCardStatusMeta(
     case "needs_approval":
       return {
         label: t("Waiting for approval"),
-        dotClass: "bg-warning",
+        dotClass: "bg-warning-foreground",
         textClass: "text-warning-foreground font-t3-medium",
       };
     case "needs_input":
       return {
         label: t("Waiting for your answer"),
-        dotClass: "bg-warning",
+        dotClass: "bg-warning-foreground",
         textClass: "text-warning-foreground font-t3-medium",
       };
     case "plan_ready":
@@ -91,31 +91,31 @@ export function boardCardStatusMeta(
     case "needs_decision":
       return {
         label: t("Waiting for your decision"),
-        dotClass: "bg-warning",
+        dotClass: "bg-warning-foreground",
         textClass: "text-warning-foreground font-t3-medium",
       };
     case "unseen_failed":
       return {
         label: t("Unread failure"),
-        dotClass: "bg-danger",
+        dotClass: "bg-danger-foreground",
         textClass: "text-danger-foreground font-t3-medium",
       };
     case "unseen_done":
       return {
         label: t("Unread completion"),
-        dotClass: "bg-success",
-        textClass: "text-success-foreground font-t3-medium",
+        dotClass: "bg-emerald-500",
+        textClass: "text-foreground font-t3-medium",
       };
     case "ready_for_review":
       return {
         label: t("Awaiting confirmation"),
-        dotClass: "bg-success",
-        textClass: "text-success-foreground font-t3-medium",
+        dotClass: "bg-emerald-500",
+        textClass: "text-foreground font-t3-medium",
       };
     case "working":
       return {
         label: t("Working"),
-        dotClass: "bg-success",
+        dotClass: "bg-emerald-500",
         textClass: "text-foreground-muted",
       };
     case "waiting_bg":
@@ -127,7 +127,7 @@ export function boardCardStatusMeta(
     case "failed":
       return {
         label: t("Failed"),
-        dotClass: "bg-danger",
+        dotClass: "bg-danger-foreground",
         textClass: "text-danger-foreground",
       };
     case "done":

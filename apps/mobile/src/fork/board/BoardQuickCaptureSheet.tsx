@@ -14,7 +14,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
+import { AppTextInput } from "../../components/ui/AppText";
 import { Chip } from "../../components/ui/Chip";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -214,10 +214,6 @@ export function BoardQuickCaptureSheet({
             onRemove={uploads.removeItem}
             onRetry={uploads.retryItem}
           />
-
-          <Text className="text-xs text-foreground-muted">
-            {t("Added to Todo, organizing in background…")}
-          </Text>
         </SheetScrollView>
       </ScreenContent>
     </SheetPane>

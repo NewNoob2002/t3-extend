@@ -39,7 +39,10 @@ export function formatBotModelSelectionLabel(
   const model = provider?.models.find((entry) => entry.slug === selection.model) ?? null;
   const providerLabel = provider?.displayName ?? selection.instanceId;
   const modelLabel = model?.name || selection.model;
-  return `${providerLabel} · ${modelLabel}`;
+  // "Claude · Claude Haiku 5.5" would push the version out of a phone-width chip.
+  return modelLabel.startsWith(`${providerLabel} `)
+    ? modelLabel
+    : `${providerLabel} · ${modelLabel}`;
 }
 
 export function BotModelPickerScreen() {
@@ -84,7 +87,7 @@ export function BotModelPickerScreen() {
         session.onChange(next);
       }}
       runtimeMode="auto"
-      onUpdateRuntimeMode={() => undefined}
+      onUpdateRuntimeMode={null}
       onClose={() => navigation.goBack()}
     />
   );
