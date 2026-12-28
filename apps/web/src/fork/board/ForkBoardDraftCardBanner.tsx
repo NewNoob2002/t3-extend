@@ -1,7 +1,7 @@
 // fork: compact draft-composer banner displaying the attached board task card (expandable preview + one-click detach).
 import { buildBoardTaskBriefMarkdown } from "@t3tools/client-runtime/fork/board/boardTasks";
 import type { ForkCrew } from "@t3tools/contracts";
-import { buildCrewBrief, resolveCrewOwnerModel } from "@t3tools/shared/forkCrew";
+import { buildCrewBrief, resolveCrewOwnerModel, withCrewRoleModel } from "@t3tools/shared/forkCrew";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
 import {
   ChevronDownIcon,
@@ -25,6 +25,7 @@ import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
 import { useT } from "../../hooks/useT";
 import { useEnvironmentProviders } from "../../state/environments";
 import { changeCrewDraftModel } from "../crew/crewDraftModel";
+import { CrewModelField } from "../crew/CrewModelField";
 import { findCrewModel } from "../crew/crewForm.logic";
 import { BoardTaskKindBadge } from "./BoardTaskKindBadge";
 import { useBoardDraftLinkStore } from "./boardDraftLinkStore";
@@ -156,6 +157,27 @@ export function ForkBoardDraftCardBanner({ draftId }: ForkBoardDraftCardBannerPr
         <p className="mt-1 text-2xs text-muted-foreground">
           {t("The owner's model is not available on this host, so the current model stays.")}
         </p>
+      ) : null}
+
+      {crew !== null && crew.roles.length > 1 && draftEnvironmentId !== null ? (
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          {crew.roles.slice(1).map((role) => (
+            <div key={role.handle} className="flex min-w-0 items-center gap-1.5">
+              <span className="text-2xs text-muted-foreground">{role.handle}</span>
+              <CrewModelField
+                environmentId={draftEnvironmentId}
+                selection={role.modelSelection}
+                onChange={(modelSelection) =>
+                  setCrew(
+                    draftId,
+                    withCrewRoleModel(crew, role.handle, modelSelection),
+                    attached.crewModel ?? null,
+                  )
+                }
+              />
+            </div>
+          ))}
+        </div>
       ) : null}
 
       {expanded ? (

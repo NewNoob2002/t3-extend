@@ -1082,6 +1082,8 @@ export function NewTaskDraftScreen(props: {
       <ForkBoardDraftCardBanner
         requestId={props.requestId}
         draftKey={flow.draftKey}
+        environmentId={selectedProject?.environmentId ?? null}
+        selectedModel={flow.selectedModel}
         modelOptions={flow.modelOptions}
       />
       {projectClone && projectClone.phase !== "done" && selectedProject ? (

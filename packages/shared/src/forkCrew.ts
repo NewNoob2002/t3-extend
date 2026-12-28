@@ -8,6 +8,18 @@ export function resolveCrewOwnerModel(crew: Pick<ForkCrew, "roles">): ModelSelec
   return crew.roles[0]?.modelSelection ?? null;
 }
 
+/** The crew with one role on another model; the saved crew is unchanged. */
+export function withCrewRoleModel(
+  crew: ForkCrew,
+  handle: string,
+  modelSelection: ModelSelection | null,
+): ForkCrew {
+  return {
+    ...crew,
+    roles: crew.roles.map((role) => (role.handle === handle ? { ...role, modelSelection } : role)),
+  };
+}
+
 function memberTarget(selection: ModelSelection | null): string {
   if (selection === null) {
     return "a different provider than yours if `orchestrator_capabilities` shows one that can run child tasks, preferring Codex, else yours";

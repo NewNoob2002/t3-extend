@@ -19,10 +19,12 @@ import {
   type ForkBoardTask,
   type ForkBoardTaskKind,
   type ForkCrew,
+  type ModelSelection,
   type ProjectId,
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { withCrewRoleModel } from "@t3tools/shared/forkCrew";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -113,6 +115,20 @@ export function setBoardDraftCrew(
     const attached = current[requestId];
     if (!attached) return current;
     return { ...current, [requestId]: { ...attached, crew, crewModel } };
+  });
+}
+
+/** Puts one crew member on another model for this draft only; null is "Automatic". */
+export function setBoardDraftCrewMemberModel(
+  requestId: string,
+  handle: string,
+  modelSelection: ModelSelection | null,
+): void {
+  const attached = getAttachedBoardTask(requestId);
+  if (!attached?.crew) return;
+  attachBoardTaskToDraft({
+    ...attached,
+    crew: withCrewRoleModel(attached.crew, handle, modelSelection),
   });
 }
 

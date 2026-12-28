@@ -1,6 +1,6 @@
 // fork: mobile draft-chat banner displaying the attached board task card with expandable brief and detach button.
 import { buildBoardTaskBriefMarkdown } from "@t3tools/client-runtime/fork/board/boardTasks";
-import type { ForkCrew } from "@t3tools/contracts";
+import type { EnvironmentId, ForkCrew, ModelSelection } from "@t3tools/contracts";
 import { buildCrewBrief, resolveCrewOwnerModel } from "@t3tools/shared/forkCrew";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -13,6 +13,7 @@ import { useT } from "../../hooks/useT";
 import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { BoardDraftCrewRoles } from "./BoardDraftCrewRoles";
 import {
   detachBoardTaskFromDraft,
   setBoardDraftCrew,
@@ -25,6 +26,8 @@ import { changeCrewDraftModel, findCrewOwnerSelection } from "./crewDraftModel";
 export function ForkBoardDraftCardBanner(props: {
   readonly requestId: string | null | undefined;
   readonly draftKey: string | null;
+  readonly environmentId: EnvironmentId | null;
+  readonly selectedModel: ModelSelection | null;
   readonly modelOptions: ReadonlyArray<ModelOption>;
 }) {
   const t = useT();
@@ -134,6 +137,15 @@ export function ForkBoardDraftCardBanner(props: {
             }
           />
         </View>
+      ) : null}
+      {crew !== null && draftKey !== null && props.environmentId !== null ? (
+        <BoardDraftCrewRoles
+          requestId={requestId}
+          draftKey={draftKey}
+          environmentId={props.environmentId}
+          crew={crew}
+          ownerModel={props.selectedModel}
+        />
       ) : null}
       {ownerModelMissing ? (
         <Text className="mt-1 text-2xs text-foreground-muted">
