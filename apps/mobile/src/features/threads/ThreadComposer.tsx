@@ -973,7 +973,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
   const contextControlSize = usesLargeControls ? "large" : "regular";
   const contextMeterControl =
-    queuedEdit === null ? (
+    // A draft's thread does not exist yet: asking for it backs off up to 30s and delays the sent chat.
+    queuedEdit === null && !props.isDraft ? (
       <>
         <ContextMeterControl
           threadRef={contextThreadRef}
@@ -1121,7 +1122,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
-        {contextCardOpen && queuedEdit === null ? (
+        {contextCardOpen && queuedEdit === null && !props.isDraft ? (
           <ContextMeterCard
             threadRef={contextThreadRef}
             compactBlocker={

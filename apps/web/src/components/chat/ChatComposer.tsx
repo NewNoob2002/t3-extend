@@ -5083,7 +5083,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const contextMeter = (
     <ComposerContextMeter // fork: composer context meter
       environmentId={environmentId}
-      threadId={activeThreadId}
+      // A draft's thread does not exist yet: asking for it backs off up to 30s and delays the sent chat.
+      threadId={routeKind === "draft" ? null : activeThreadId}
       // fork: chat tabs. A pane keeps the percentage and drops the speed label.
       compact={tilePane === null && isComposerFooterCompact}
       hideSpeed={tilePane !== null}
