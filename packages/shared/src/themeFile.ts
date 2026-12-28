@@ -279,7 +279,7 @@ export function renameTheme(
   name: string,
   resolve: M = mSource,
 ): ThemeDefinition {
-  return parseThemeFile(
+  const renamed = parseThemeFile(
     {
       version: THEME_FILE_VERSION,
       name,
@@ -292,4 +292,10 @@ export function renameTheme(
     },
     resolve,
   );
+  // fork: theme look. The shared parser does not know these two fields.
+  return {
+    ...renamed,
+    ...(theme.look ? { look: theme.look } : {}),
+    ...(theme.basedOn ? { basedOn: theme.basedOn } : {}),
+  };
 }
