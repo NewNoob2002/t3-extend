@@ -1,3 +1,5 @@
+import { accountPlanLabel } from "@t3tools/client-runtime/fork/subscriptionPlan"; // fork:
+import { PlanBadge } from "../../fork/PlanBadge.tsx"; // fork:
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -17,7 +19,7 @@ import {
   usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { resetCreditChoices, usageWindowLabel } from "@t3tools/shared/usageLimitsCopy"; // fork:
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
@@ -184,6 +186,7 @@ export function UsageAccountScreen() {
   );
   const accounts = collectLimitAccounts(selected);
   const account = accounts.find((candidate) => candidate.key === accountKey);
+  const plan = account && accountPlanLabel(account); // fork:
   const pool = collectLimitPools(accounts, now)
     .find((candidate) => candidate.driver === account?.driver)
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
@@ -193,6 +196,7 @@ export function UsageAccountScreen() {
 
   return (
     <ScrollPage
+      lazy // fork: let the native list inset the account and plan below the navigation bar.
       gap={20}
       paddingTop={20}
       paddingBottom={20}
@@ -219,7 +223,11 @@ export function UsageAccountScreen() {
                 </Text>
               </Pressable>
             ) : null}
-            {account.plan ? (
+            {plan ? (
+              <View layout={{ flexDirection: "row" }}>
+                <PlanBadge plan={plan} />
+              </View>
+            ) : account.plan ? (
               <Text fontSize={14} color={theme.secondary}>
                 {account.plan}
               </Text>
@@ -227,7 +235,7 @@ export function UsageAccountScreen() {
           </View>
           <Card>
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-              {window.label}
+              {usageWindowLabel(window, m) /* fork: */}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
               {showUsed

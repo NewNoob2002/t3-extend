@@ -2,13 +2,35 @@ import type { AntigravityQuotaGroup } from "@t3tools/contracts";
 import { antigravityWindowQuotaGroup } from "@t3tools/shared/fork/antigravityQuotaGroups";
 import {
   displayLimitWindows,
+  usageWindowName,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 
-// fork: one row per Google account of an Antigravity pool, as the Usage screens list them.
+// fork: one row per account, with its reported windows in the same order as the pooled summary.
+
+export function usageEmailInitials(email: string): string {
+  const [local = "", domain = ""] = email.split("@");
+  return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
+}
+
+export function mobileUsageAccountName(account: LimitAccount): string | undefined {
+  return account.displayName || (account.email && usageEmailInitials(account.email)) || undefined;
+}
+
+export function usageAccountHue(email: string): number {
+  let hash = 0;
+  for (let index = 0; index < email.length; index += 1) {
+    hash = (hash * 31 + email.charCodeAt(index)) | 0;
+  }
+  return Math.abs(hash) % 360;
+}
+
+export function usageBarColor(remaining: number, accent: string) {
+  return remaining < 5 ? "#ef4444" : remaining < 20 ? "#f59e0b" : accent;
+}
 
 export interface AccountUsageColumn {
   readonly id: string;
@@ -51,7 +73,7 @@ export function paceIsMeaningful(account: LimitAccount, now: number): boolean {
   return Number.isFinite(checkedAt) && now - checkedAt <= PACE_STALE_AFTER_MS;
 }
 
-/** The compact list is for an Antigravity pool with several accounts; others keep the segment bars. */
+/** The web account list has extra controls for a saved Antigravity pool. */
 export function listsAccountUsage(pool: LimitPool): boolean {
   return pool.driver === "antigravity" && pool.accounts.length > 1;
 }
@@ -76,8 +98,12 @@ export function accountUsageRows(
   readonly sections: ReadonlyArray<AccountUsageSection>;
 } {
   const windows = displayLimitWindows(pool);
-  const columns = windows.map(({ id, kind, label }) => ({ id, kind, label }));
-  const unordered = pool.accounts.map((account): AccountUsageRow => {
+  const columns = windows.map((window) => ({
+    id: window.id,
+    kind: window.kind,
+    label: usageWindowName(window),
+  }));
+  const unordered = pool.accounts.map((account, position): AccountUsageRow => {
     const unread = account.limits.windows.length === 0;
     return {
       account,
@@ -94,9 +120,11 @@ export function accountUsageRows(
           : null,
       exhausted: spentOf(account).filter((mark) => mark.until > now),
       paceMeaningful: paceIsMeaningful(account, now),
-      cells: windows.map(
-        (window) => window.members.find((member) => member.account.key === account.key) ?? null,
-      ),
+      // Pool columns follow pool.accounts even when an account doesn't report a window.
+      cells: windows.map((window) => {
+        const member = window.columns[position];
+        return member?.window ? member : null;
+      }),
     };
   });
   const rows = [

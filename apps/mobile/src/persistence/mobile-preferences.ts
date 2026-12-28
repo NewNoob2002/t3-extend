@@ -1,5 +1,6 @@
 import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
 import { ReadAloudSettings } from "@t3tools/contracts";
+import { ProjectPicks } from "@t3tools/client-runtime/fork/projectPicks"; // fork: per-project choices
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -137,13 +138,20 @@ const ThreadProject = Schema.Struct({
   projectId: Schema.NonEmptyString,
 });
 const isThreadProject = Schema.is(ThreadProject);
+const isProjectPicks = Schema.is(ProjectPicks); // fork: per-project choices
 
 export interface Preferences {
+  readonly projectPicks?: ProjectPicks; // fork: per-project choices
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
   /** Whether pull requests or issues last held the tab bar slot they share. */
   readonly sharedSlotTab?: "pullRequests" | "issues";
+  /** fork: persisted Project Board preferences. */
+  readonly forkBoardMasterEnvironmentId?: EnvironmentId | null;
+  readonly forkBoardIncludeOrdinary?: boolean;
+  readonly forkBoardDoneWindow?: "6h" | "24h" | "3d" | "7d";
+  readonly forkBoardActiveLane?: "todo" | "doing" | "review" | "done";
   readonly pullRequestHideTestFiles?: boolean;
   readonly pullRequestHideViewedFiles?: boolean;
   /** Which hidden-by-default PR activity is shown: bot comments and resolved or dismissed ones. */
@@ -279,10 +287,15 @@ const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
+    projectPicks?: ProjectPicks; // fork: per-project choices
     readAloud?: ReadAloudSettings;
     navigationTabOrder?: readonly string[];
     hiddenNavigationTabs?: readonly string[];
     sharedSlotTab?: "pullRequests" | "issues";
+    forkBoardMasterEnvironmentId?: EnvironmentId | null; // fork: board preferences
+    forkBoardIncludeOrdinary?: boolean; // fork: board preferences
+    forkBoardDoneWindow?: "6h" | "24h" | "3d" | "7d"; // fork: board preferences
+    forkBoardActiveLane?: "todo" | "doing" | "review" | "done"; // fork: board preferences
     pullRequestHideTestFiles?: boolean;
     pullRequestHideViewedFiles?: boolean;
     pullRequestActivityVisibility?: PullRequestActivityVisibility;
@@ -359,6 +372,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     );
   }
 
+  if (isProjectPicks(parsed.projectPicks)) preferences.projectPicks = parsed.projectPicks; // fork: per-project choices
   if (Array.isArray(parsed.navigationTabOrder)) {
     preferences.navigationTabOrder = parsed.navigationTabOrder.filter(
       (tab): tab is string => typeof tab === "string",
@@ -367,6 +381,36 @@ function sanitizePreferences(parsed: Preferences): Preferences {
 
   if (parsed.sharedSlotTab === "pullRequests" || parsed.sharedSlotTab === "issues") {
     preferences.sharedSlotTab = parsed.sharedSlotTab;
+  }
+  // fork: project board preferences
+  if (
+    parsed.forkBoardMasterEnvironmentId === null ||
+    (typeof parsed.forkBoardMasterEnvironmentId === "string" &&
+      parsed.forkBoardMasterEnvironmentId.length > 0)
+  ) {
+    preferences.forkBoardMasterEnvironmentId =
+      parsed.forkBoardMasterEnvironmentId === null
+        ? null
+        : EnvironmentId.make(parsed.forkBoardMasterEnvironmentId);
+  }
+  if (typeof parsed.forkBoardIncludeOrdinary === "boolean") {
+    preferences.forkBoardIncludeOrdinary = parsed.forkBoardIncludeOrdinary;
+  }
+  if (
+    parsed.forkBoardDoneWindow === "6h" ||
+    parsed.forkBoardDoneWindow === "24h" ||
+    parsed.forkBoardDoneWindow === "3d" ||
+    parsed.forkBoardDoneWindow === "7d"
+  ) {
+    preferences.forkBoardDoneWindow = parsed.forkBoardDoneWindow;
+  }
+  if (
+    parsed.forkBoardActiveLane === "todo" ||
+    parsed.forkBoardActiveLane === "doing" ||
+    parsed.forkBoardActiveLane === "review" ||
+    parsed.forkBoardActiveLane === "done"
+  ) {
+    preferences.forkBoardActiveLane = parsed.forkBoardActiveLane;
   }
 
   if (typeof parsed.pullRequestHideTestFiles === "boolean") {

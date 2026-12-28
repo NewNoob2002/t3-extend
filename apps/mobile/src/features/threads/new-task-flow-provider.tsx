@@ -72,7 +72,7 @@ import {
 } from "../../state/use-model-option-memory";
 import { useBranches, usePaginatedBranches } from "../../state/queries";
 import { vcsEnvironment } from "../../state/vcs";
-import { type QueuedThreadMessage } from "../../state/thread-outbox";
+import { type QueuedBoardTaskLink, type QueuedThreadMessage } from "../../state/thread-outbox"; // fork: project board draft card link
 import {
   setPendingConnectionError,
   useRemoteConnectionStatus,
@@ -91,6 +91,13 @@ import {
   type HomeProjectScope,
 } from "../home/homeThreadList";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
+import { deriveLogicalProjectKeyFromSettings } from "@t3tools/client-runtime/state/project-grouping"; // fork: per-project choices
+import { rememberedProjectModel } from "@t3tools/client-runtime/fork/projectPicks"; // fork: per-project choices
+import {
+  projectPicksAtom,
+  rememberProjectMachine,
+  rememberProjectModel,
+} from "../../fork/projectPicks"; // fork: per-project choices
 import {
   resolveNewTaskDraftWorkspace,
   resolveNewTaskBranchWorktreePath,
@@ -224,6 +231,8 @@ type NewTaskFlowContextValue = {
     metadata: TurnCommandMetadata,
     options?: {
       readonly currentCheckoutBranch?: string | null;
+      readonly textOverride?: string; // fork: project board draft card
+      readonly boardTaskLink?: QueuedBoardTaskLink; // fork: project board draft card link
     },
   ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
@@ -372,6 +381,7 @@ export function NewTaskFlowProvider(
 
   const linkedEnvironments = useLinkedEnvironments(selectedProject?.environmentId ?? null);
   const storedStickyModelSelection = useStickyComposerModelSelection();
+  const projectPicks = useAtomValue(projectPicksAtom); // fork: per-project choices
   const modelSelectionNow = useNowMinuteMs();
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
   const isScratchDraft = projectDefaults.isScratch;
@@ -470,6 +480,11 @@ export function NewTaskFlowProvider(
     managedPolicy,
   );
 
+  // fork: creating this ref before the workspace hooks prevents React Compiler from caching buildModelOptions.
+  const projectRef = selectedProject && {
+    environmentId: selectedProject.environmentId,
+    projectId: selectedProject.id,
+  };
   // Antigravity keeps unavailable selections so sign-out or a catalog change
   // cannot switch the user's model.
   const draftModelSelection = resolveSelectableModelSelection(
@@ -479,7 +494,9 @@ export function NewTaskFlowProvider(
   );
   const projectDefaultModelSelection = resolveDefaultableModelSelection(
     selectedEnvironmentServerConfig,
-    projectSettings.settings.defaultModelSelection,
+    (projectRef &&
+      rememberedProjectModel(projectPicks, projectRef, selectedEnvironmentServerConfig)) ?? // fork: per-project choices
+      projectSettings.settings.defaultModelSelection,
     selectedProject?.id ?? null,
   );
   const stickyModelSelection = resolveDefaultableModelSelection(
@@ -546,6 +563,7 @@ export function NewTaskFlowProvider(
     rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
     updateComposerDraftSettings(selectedProjectDraftKey, { modelSelection: selection });
     setStickyComposerModelSelection(selection);
+    if (projectRef) rememberProjectModel(projectRef, selection); // fork: per-project choices
   };
   const setSelectedModelOptions = (options: ReadonlyArray<ProviderOptionSelection> | undefined) => {
     if (!selectedModel || !selectedProjectDraftKey) {
@@ -562,6 +580,7 @@ export function NewTaskFlowProvider(
       modelSelection: nextSelection,
     });
     setStickyComposerModelSelection(nextSelection);
+    if (projectRef) rememberProjectModel(projectRef, nextSelection); // fork: per-project choices
   };
 
   const providerGroups = groupByProvider(modelOptions);
@@ -611,6 +630,19 @@ export function NewTaskFlowProvider(
     const current = readFlow().draftKey;
     if (current !== null && isNewTaskDraftKey(current)) {
       retargetNewTaskDraft(current, target, options);
+      // fork: a pick from a different project must not mask this project's remembered model.
+      if (
+        !options &&
+        (projectRef?.environmentId !== target.environmentId ||
+          projectRef.projectId !== target.projectId)
+      ) {
+        const remembered = rememberedProjectModel(
+          projectPicks,
+          target,
+          serverConfigs.get(target.environmentId),
+        );
+        if (remembered) updateComposerDraftSettings(current, { modelSelection: remembered });
+      }
       return current;
     }
     return createNewTaskDraft(target);
@@ -629,6 +661,13 @@ export function NewTaskFlowProvider(
       projects.filter((project) => project.environmentId === environmentId),
       selectedProject,
     );
+    if (match) {
+      // fork: remember only a user-selected machine, never an automatic move
+      rememberProjectMachine(deriveLogicalProjectKeyFromSettings(match, groupingSettings), {
+        environmentId: match.environmentId,
+        projectId: match.id,
+      });
+    }
     const draftKey = match
       ? carryDraftContentTo(match, {
           // A name or title match may be another repository, which must not receive the PR checkout.
@@ -830,13 +869,17 @@ export function NewTaskFlowProvider(
 
   const buildPendingTaskMessage = (
     metadata: TurnCommandMetadata,
-    options?: { readonly currentCheckoutBranch?: string | null },
+    options?: {
+      readonly currentCheckoutBranch?: string | null;
+      readonly textOverride?: string; // fork: project board draft card
+      readonly boardTaskLink?: QueuedBoardTaskLink; // fork: project board draft card link
+    },
   ): QueuedThreadMessage | null => {
     if (!selectedProject || !selectedProjectDraftKey) {
       return null;
     }
     const draft = getComposerDraftSnapshot(selectedProjectDraftKey);
-    const text = trimMessageText(draft.text);
+    const text = trimMessageText(options?.textOverride ?? draft.text); // fork: project board draft card
     const draftModelSelection =
       resolveSelectableModelSelection(
         selectedEnvironmentServerConfig,
@@ -892,6 +935,7 @@ export function NewTaskFlowProvider(
           ? { startFromOrigin: true }
           : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection.repositories) : {}),
+        ...(options?.boardTaskLink ? { boardTaskLink: options.boardTaskLink } : {}), // fork: project board draft card link
       },
       createdAt: metadata.createdAt,
     };

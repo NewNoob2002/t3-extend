@@ -1,9 +1,16 @@
 import { msg, type Msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
+export const NAVIGATION_TAB_ORDER = [
+  "threads",
+  "pullRequests",
+  "issues",
+  "board",
+  "usage",
+] as const; // fork: project board
 /** Built, but left out of the tab bar while workflows are a soft launch on web. */
 type UnlistedTab = "workflows";
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
+export type NavigationEntry = NavigationTab | "bot"; // fork: Bot has a visibility setting but no tab.
 
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
@@ -45,6 +52,7 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>
   threads: msg({ context: "navigation tab, list of chat threads" })`Threads`,
   pullRequests: msg({ context: "navigation tab, pull requests" })`Pulls`,
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
+  board: msg({ context: "navigation tab, project board" })`Board`, // fork: board tab
   workflows: msg({ context: "navigation tab, durable workflow runs" })`Workflows`,
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
@@ -72,13 +80,15 @@ export function moveNavigationTab(
   return order;
 }
 
-export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
-  return [...new Set(saved?.filter(isNavigationTab) ?? [])];
+export function resolveHiddenNavigationTabs(
+  saved?: readonly unknown[],
+): readonly NavigationEntry[] {
+  return [...new Set(saved?.filter((entry) => entry === "bot" || isNavigationTab(entry)) ?? [])]; // fork: keep hidden Bot shortcuts
 }
 
 export function toggleNavigationTabVisibility(
   saved: readonly unknown[] | undefined,
-  tab: NavigationTab,
+  tab: NavigationEntry, // fork: Bot visibility
 ) {
   const hidden = resolveHiddenNavigationTabs(saved);
   return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];

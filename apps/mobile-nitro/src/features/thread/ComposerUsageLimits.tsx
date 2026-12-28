@@ -1,3 +1,5 @@
+import { accountPlanLabel } from "@t3tools/client-runtime/fork/subscriptionPlan"; // fork:
+import { PlanBadge } from "../../fork/PlanBadge.tsx"; // fork:
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -14,7 +16,7 @@ import {
   remainingPercent,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { limitsNotice, usageWindowLabel } from "@t3tools/shared/usageLimitsCopy"; // fork:
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
@@ -148,6 +150,7 @@ function AccountLimits(props: {
     ? account.displayName?.trim() ||
       (String(account.instanceId) !== String(account.driver) ? account.instanceId : driverLabel)
     : account.label;
+  const plan = accountPlanLabel(account); // fork:
   const notice = limitsNotice(account.limits, m);
   const resetCreditInput =
     account.resetCreditInput ??
@@ -160,7 +163,9 @@ function AccountLimits(props: {
           {driverLabel}
         </Text>
         {instanceLabel !== driverLabel ? <InstanceLabel value={instanceLabel} /> : null}
-        {account.plan ? (
+        {plan ? (
+          <PlanBadge plan={plan} />
+        ) : account.plan ? (
           <Text
             fontSize={14}
             color={theme.secondary}
@@ -238,7 +243,7 @@ function WindowRow(props: {
     <View layout={{ gap: 4 }}>
       <View layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
         <Text fontSize={14} color={theme.foreground} layout={{ flexShrink: 1 }}>
-          {window.label}
+          {usageWindowLabel(window, m) /* fork: */}
         </Text>
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
           {showUsed ? m(msg`${{ used: displayed }}% used`) : m(msg`${{ remaining }}% left`)}

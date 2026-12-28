@@ -1,3 +1,7 @@
+import {
+  accountPlanLabel,
+  subscriptionPlanLabel,
+} from "@t3tools/client-runtime/fork/subscriptionPlan"; // fork:
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts"; // fork:
 import { forecastWindowUsage } from "@t3tools/shared/fork/usageForecast"; // fork:
 import {
@@ -124,24 +128,6 @@ export function AccountChip({ email }: { readonly email: string }) {
   );
 }
 
-// fork: compact plan badge label for provider headers (e.g. "ChatGPT Pro 200 Subscription" -> "Pro 200").
-function compactPlanLabel(plan: string | undefined): string | null {
-  if (!plan) return null;
-  const trimmed = plan.trim();
-  if (
-    !trimmed ||
-    trimmed.toLowerCase() === "google account" ||
-    trimmed.toLowerCase() === "chatgpt"
-  ) {
-    return null;
-  }
-  const stripped = trimmed
-    .replace(/^ChatGPT\s+/i, "")
-    .replace(/\s+Subscription$/i, "")
-    .trim();
-  return stripped || trimmed;
-}
-
 // fork: severity-aware meter fill color matching Magpie's low-headroom cues.
 function meterFillColor(remaining: number, color: string): string {
   if (remaining < 5) return "var(--destructive)";
@@ -218,6 +204,7 @@ function SegmentPopover({
   const gt = useGT();
   const m = useMessages();
   const t = useT(); // fork:
+  const plan = accountPlanLabel(account); // fork:
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceMeaningful === false ? null : paceRemainingPercent(window, now); // fork:
@@ -257,8 +244,10 @@ function SegmentPopover({
         ) : null}
       </div>
       <dl className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
-        {account.plan ? (
-          <Row label={gt({ context: "subscription plan" })`Plan`}>{account.plan}</Row>
+        {plan || account.plan ? ( // fork:
+          <Row label={gt({ context: "subscription plan" })`Plan`}>
+            {plan ? <PlanBadge plan={plan} /> : account.plan}
+          </Row>
         ) : null}
         {where ? (
           <Row
@@ -449,7 +438,7 @@ function SingleAccountWindowMeter({
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
-  const title = label === null ? null : (label ?? usageWindowLabel(pool.label, m));
+  const title = label === null ? null : (label ?? usageWindowLabel(window, m));
   const payload: SegmentPayload = { account, window, reset, redeem };
   const toneClass =
     tone === "danger"
@@ -506,7 +495,7 @@ function SingleAccountWindowMeter({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-baseline justify-between gap-2 text-xs">
               <span className="min-w-0 truncate font-medium text-foreground">
-                {title ?? usageWindowLabel(pool.label, m)}
+                {title ?? usageWindowLabel(window, m)}
               </span>
               <SharedTooltipTrigger
                 render={
@@ -544,7 +533,7 @@ function SingleAccountWindowMeter({
   return (
     <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1">
       <span className="max-w-32 truncate text-xs text-muted-foreground">
-        {title ?? usageWindowLabel(pool.label, m)}
+        {title ?? usageWindowLabel(window, m)}
       </span>
 
       <PopoverTrigger
@@ -788,9 +777,7 @@ function MultiAccountPoolView({
             const details =
               pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
             const title =
-              details?.label === null
-                ? null
-                : (details?.label ?? usageWindowLabel(window.label, m));
+              details?.label === null ? null : (details?.label ?? usageWindowLabel(window, m));
             const nextRefill = window.resets.find(
               (reset) => reset.at > now && reset.restoresPercent > 0,
             );
@@ -813,7 +800,7 @@ function MultiAccountPoolView({
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex items-center gap-1.5 text-xs">
                       <span className="min-w-0 truncate font-medium text-foreground">
-                        {title ?? usageWindowLabel(window.label, m)}
+                        {title ?? usageWindowLabel(window, m)}
                       </span>
                       {window.pace ? <PaceIcon pace={window.pace} /> : null}
                     </div>
@@ -837,7 +824,7 @@ function MultiAccountPoolView({
                 className="col-span-full grid grid-cols-subgrid items-center"
               >
                 <span className="max-w-32 truncate text-xs text-muted-foreground">
-                  {title ?? usageWindowLabel(window.label, m)}
+                  {title ?? usageWindowLabel(window, m)}
                 </span>
                 <div className="relative h-1 w-full overflow-hidden rounded-full bg-foreground/10">
                   {displayed > 0 ? (
@@ -871,7 +858,7 @@ function MultiAccountPoolView({
 
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
         {pool.accounts.map((account) => {
-          const accountPlan = compactPlanLabel(account.tier ?? account.plan);
+          const accountPlan = accountPlanLabel(account);
           const where =
             account.environments.length > 0
               ? account.environments.map((environment) => environment.label).join(", ")
@@ -949,7 +936,7 @@ function MultiAccountPoolView({
                         className="col-span-full flex items-center justify-between gap-2 rounded-md border border-dashed border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground"
                       >
                         <span className="truncate">
-                          {details?.label ?? usageWindowLabel(window.label, m)}
+                          {details?.label ?? usageWindowLabel(window, m)}
                         </span>
                         <span className="shrink-0 font-medium">{gt`$0 cap`}</span>
                       </div>
@@ -1035,7 +1022,7 @@ function CodexCustomEndpointCard({
   readonly showEnvironment: boolean;
 }) {
   const gt = useGT();
-  const plan = compactPlanLabel(item.plan);
+  const plan = subscriptionPlanLabel(item.plan);
   const { canManage, isEnabling, enable } = useEnableCodexCustomEndpointLimits(item.environmentId);
   const enabling = isEnabling(item.environmentId, item.instanceId);
 
@@ -1119,7 +1106,7 @@ function PoolSection({
   const collapseKey = usageProviderCollapseKey(pool.driver); // fork:
   const collapsed = useUsageCollapsed(collapseKey); // fork:
   const contentId = useId(); // fork:
-  const plan = compactPlanLabel(singleAccount?.tier ?? singleAccount?.plan); // fork:
+  const plan = singleAccount && accountPlanLabel(singleAccount); // fork:
   const creditCount = singleAccount?.limits.resetCredits?.availableCount ?? 0; // fork:
 
   return (
@@ -1399,7 +1386,7 @@ export function UsageLimitsPooled({
                     const tone = meterTone(remaining);
                     const fill = meterFillColor(remaining, "var(--primary)");
                     const reset = formatResetsIn(window, now, m);
-                    const windowTitle = usageWindowLabel(window.label, m);
+                    const windowTitle = usageWindowLabel(window, m);
                     if (style === "ring") {
                       return (
                         <div

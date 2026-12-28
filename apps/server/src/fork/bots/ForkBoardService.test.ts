@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   FORK_PRIMARY_BOT_ID,
   inferForkBoardTaskKind,
+  type ModelSelection,
   ProjectId,
   ProviderInstanceId,
   TextGenerationError,
@@ -266,7 +267,11 @@ it.effect(
   "keeps getState read-only, isolates copied-DB baseDir workspaces, and clamps runtimeMode",
   () =>
     Effect.gen(function* () {
+      const hostModel = { instanceId: ProviderInstanceId.make("codex"), model: "host-model" };
+      const botModel = { ...hostModel, model: "bot-model" };
+      const topicModel = { ...hostModel, model: "topic-model" };
       const launchedInputs: Array<{
+        readonly modelSelection: ModelSelection;
         readonly projectId: string;
         readonly title: string;
         readonly runtimeMode: string;
@@ -375,6 +380,7 @@ it.effect(
 
       const stubLaunches = {
         launch: (input: {
+          readonly modelSelection: ModelSelection;
           readonly projectId: string;
           readonly title: string;
           readonly runtimeMode: string;
@@ -383,6 +389,7 @@ it.effect(
         }) =>
           Effect.sync(() => {
             launchedInputs.push({
+              modelSelection: input.modelSelection,
               projectId: input.projectId,
               title: input.title,
               runtimeMode: input.runtimeMode,
@@ -410,7 +417,10 @@ it.effect(
             installed: true,
             status: "ready",
             auth: { status: "authenticated" },
-            models: [{ slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" }],
+            models: [topicModel, botModel, hostModel].map(({ model }) => ({
+              slug: model,
+              name: model,
+            })),
             supportedRuntimeModes: [
               "approval-required",
               "auto-accept-edits",
@@ -423,7 +433,7 @@ it.effect(
 
       const stubSettings = {
         getSettings: Effect.succeed({
-          defaultModelSelection: null,
+          defaultModelSelection: hostModel,
           defaultRuntimeMode: "full-access",
         }),
         managedPolicy: {
@@ -481,6 +491,7 @@ it.effect(
 
         // Write path relocates project workspaceRoot under current baseDir and writes AGENTS.md there.
         const updated = yield* botService.updateProfile({
+          modelSelection: botModel,
           name: "总控助手",
           systemPrompt: "# Custom Bot Rules\nNever touch business repositories directly.",
         });
@@ -503,6 +514,7 @@ it.effect(
         });
         expect(launchedInputs).toEqual([
           {
+            modelSelection: botModel,
             projectId: "project:fork-bot:primary",
             title: "规划本周看板需求",
             runtimeMode: "auto-accept-edits",
@@ -515,15 +527,21 @@ it.effect(
 
         // Sending from draft mode seeds the title from the first line and enables AI title generation.
         const draftLaunch = yield* botService.newTopic({
+          modelSelection: topicModel,
           initialMessage: "帮我看看本周看板里有哪些卡住的任务\n顺便总结一下",
         });
         expect(launchedInputs.at(-1)).toEqual({
+          modelSelection: topicModel,
           projectId: "project:fork-bot:primary",
           title: "帮我看看本周看板里有哪些卡住的任务",
           runtimeMode: "auto-accept-edits",
           generateTitle: true,
         });
         expect(draftLaunch.bot.activeThreadId).not.toBe(topicState.bot.activeThreadId);
+        expect(draftLaunch.bot.modelSelection).toEqual(botModel);
+        yield* botService.updateProfile({ modelSelection: null });
+        yield* botService.newTopic();
+        expect(launchedInputs.at(-1)?.modelSelection).toEqual(hostModel);
         expect(ForkBotService.deriveBotTopicFallbackTitle({})).toBe("New topic");
       }).pipe(Effect.provide(botLayer));
     }),

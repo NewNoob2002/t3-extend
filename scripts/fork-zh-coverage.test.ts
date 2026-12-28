@@ -14,6 +14,7 @@ const FEATURES: Readonly<Record<string, ReadonlyArray<string>>> = {
   "footer ports": ["apps/web/src/fork/FooterPorts.tsx"],
   "footer resources": [
     "apps/web/src/fork/FooterResources.tsx",
+    "apps/web/src/fork/ProjectResources.tsx",
     "apps/web/src/fork/FooterEnvironmentSwitcher.tsx",
     "apps/web/src/fork/HostResourceTrendChart.tsx",
     "apps/web/src/fork/ResourceArcGauge.tsx",
@@ -72,7 +73,12 @@ const FEATURES: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/web/src/components/CommandPaletteSidebarViewItems.tsx",
     "apps/mobile/src/fork/ThreadListGroupHeader.tsx",
   ],
-  "master bot and board": ["apps/web/src/fork/board", "apps/web/src/fork/bot"],
+  "master bot and board": [
+    "apps/web/src/fork/board",
+    "apps/web/src/fork/bot",
+    "apps/mobile/src/fork/board",
+    "apps/mobile/src/fork/bot",
+  ],
   "worktree and runtime manager": [
     "apps/web/src/fork/runtime",
     "apps/web/src/fork/FooterStatusSettings.tsx",

@@ -920,6 +920,11 @@
       "types": "./src/fork/modelLimits.ts",
       "default": "./src/fork/modelLimits.ts"
     },
+    "./fork/subscriptionPlan": "./src/fork/subscriptionPlan.ts",
+    "./fork/projectPicks": {
+      "types": "./src/fork/projectPicks.ts",
+      "default": "./src/fork/projectPicks.ts"
+    },
     "./fork/threadMarkdown": {
       "types": "./src/fork/threadMarkdown.ts",
       "default": "./src/fork/threadMarkdown.ts"

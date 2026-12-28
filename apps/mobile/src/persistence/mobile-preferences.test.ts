@@ -97,4 +97,35 @@ describe("mobile preferences store", () => {
       expect(bad.usageCollapsedGroups).toBeUndefined();
     }),
   );
+
+  // fork: Project Board preferences
+  it.effect("reads board preferences, dropping invalid values", () =>
+    Effect.gen(function* () {
+      const saved = yield* loadStored({
+        forkBoardMasterEnvironmentId: "env-1",
+        forkBoardIncludeOrdinary: false,
+        forkBoardDoneWindow: "3d",
+        forkBoardActiveLane: "review",
+      });
+      expect(saved.forkBoardMasterEnvironmentId).toBe("env-1");
+      expect(saved.forkBoardIncludeOrdinary).toBe(false);
+      expect(saved.forkBoardDoneWindow).toBe("3d");
+      expect(saved.forkBoardActiveLane).toBe("review");
+
+      expect(
+        (yield* loadStored({ forkBoardMasterEnvironmentId: null })).forkBoardMasterEnvironmentId,
+      ).toBeNull();
+
+      const bad = yield* loadStored({
+        forkBoardMasterEnvironmentId: "",
+        forkBoardIncludeOrdinary: "yes",
+        forkBoardDoneWindow: "1h",
+        forkBoardActiveLane: "backlog",
+      });
+      expect(bad.forkBoardMasterEnvironmentId).toBeUndefined();
+      expect(bad.forkBoardIncludeOrdinary).toBeUndefined();
+      expect(bad.forkBoardDoneWindow).toBeUndefined();
+      expect(bad.forkBoardActiveLane).toBeUndefined();
+    }),
+  );
 });

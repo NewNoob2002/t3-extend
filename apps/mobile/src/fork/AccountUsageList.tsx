@@ -1,6 +1,5 @@
-// fork: Usage > Limits for an Antigravity pool of several Google accounts, one compact block each.
-// Keeps what the segment card has: the pooled share with its pace and next refill, a pace tick on
-// every bar, the refill shading, reset credits, and a tap through to the account's details.
+// fork: keep all of an account's windows together below the provider totals.
+import { accountPlanLabel } from "@t3tools/client-runtime/fork/subscriptionPlan";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
 import { usageLimitsShowUsedAtom } from "../state/preferences";
@@ -10,6 +9,8 @@ import {
   accountUsageFamilySpent,
   accountUsageGroups,
   accountUsageRows,
+  mobileUsageAccountName,
+  usageBarColor,
   type AccountUsageColumn,
   type AccountUsageGroup,
   type AccountUsageRow,
@@ -26,6 +27,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import {
   antigravityQuotaGroupLabel,
+  cursorUsageWindowDetails,
   formatReadAgo,
   usageWindowLabel,
 } from "@t3tools/shared/usageLimitsCopy";
@@ -54,7 +56,7 @@ import {
   type AccountUsageRefresh,
 } from "./RefreshAccountUsage";
 
-function Bar({
+export function UsageBar({
   remaining,
   showUsed,
   color,
@@ -69,13 +71,13 @@ function Bar({
   readonly paceLeft: number | null;
 }) {
   return (
-    <View className="relative h-1.5 min-w-14 flex-1 rounded-full bg-subtle-strong">
+    <View className="relative h-[4px] min-w-12 flex-1 rounded-full bg-foreground/10">
       <View className="absolute inset-0 overflow-hidden rounded-full">
         <View
           className="absolute inset-y-0 left-0 rounded-full"
           style={{
             width: `${usageLimitDisplayPercent(remaining, showUsed)}%`,
-            backgroundColor: remaining < 5 ? "#ef4444" : remaining < 20 ? "#f59e0b" : color,
+            backgroundColor: usageBarColor(remaining, color),
           }}
         />
         {remaining < 100 && refillPercent > 0 ? (
@@ -85,7 +87,7 @@ function Bar({
               right: `${showUsed ? remaining : 0}%`,
               width: `${Math.min(100 - remaining, refillPercent)}%`,
               backgroundColor: color,
-              opacity: 0.35,
+              opacity: 0.2,
             }}
           />
         ) : null}
@@ -115,7 +117,7 @@ function FamilyGroup({
   readonly children: ReactNode;
 }) {
   return (
-    <View className={cn("gap-1", muted && "opacity-50")}>
+    <View className={muted ? "opacity-50" : undefined}>
       {family ? (
         <Text numberOfLines={1} className="text-xs text-foreground-muted">
           {family}
@@ -135,7 +137,11 @@ function AccountCell({
   color,
   now,
   onOpen,
+  heading,
+  accountLabel,
 }: {
+  readonly accountLabel: string;
+  readonly heading: ReactNode;
   readonly row: AccountUsageRow;
   readonly window: NonNullable<AccountUsageRow["cells"][number]>["window"];
   readonly refillPercent: number;
@@ -147,20 +153,19 @@ function AccountCell({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { account } = row;
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = row.paceMeaningful ? paceRemainingPercent(window, now) : null;
   const resets = resetLabels(window, now, m);
-  const credits = account.limits.resetCredits?.availableCount ?? 0;
+  const identity = [accountLabel, label].join(", ");
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
         showUsed
-          ? gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ used: displayed }}% used`
-          : gt`${{ name: `${account.email ?? account.driver} ${label}` }}: ${{ remaining }}% left`,
+          ? gt`${{ name: identity }}: ${{ used: displayed }}% used`
+          : gt`${{ name: identity }}: ${{ remaining }}% left`,
         resets?.full ?? null,
         timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
       ]
@@ -168,38 +173,42 @@ function AccountCell({
         .join(", ")}
       accessibilityHint={gt`Show account details`}
       onPress={onOpen}
-      className="min-h-6 flex-row items-center gap-2 active:opacity-60"
+      className={cn(
+        "min-h-[44px] justify-center active:opacity-60",
+        heading ? "gap-0.5 pt-1.5" : "pb-1",
+      )}
     >
-      <Text numberOfLines={1} className="w-16 text-xs text-foreground-muted">
-        {name}
-      </Text>
-      <Bar
-        remaining={remaining}
-        showUsed={showUsed}
-        color={color}
-        refillPercent={refillPercent}
-        paceLeft={timeLeft}
-      />
-      <Text
-        numberOfLines={1}
-        className="w-11 text-right text-xs font-t3-medium tabular-nums text-foreground"
-      >
-        {displayed}%
-      </Text>
-      {resets ? (
+      {heading}
+      <View className="flex-row items-center gap-2">
+        <Text numberOfLines={1} className="w-16 text-xs text-foreground-muted">
+          {name}
+        </Text>
+        <UsageBar
+          remaining={remaining}
+          showUsed={showUsed}
+          color={color}
+          refillPercent={refillPercent}
+          paceLeft={timeLeft}
+        />
         <Text
           numberOfLines={1}
-          className="min-w-0 shrink text-xs tabular-nums text-foreground-muted"
+          className="w-11 text-right text-xs font-t3-medium tabular-nums text-foreground"
         >
-          {resets.full}
+          {displayed}%
         </Text>
-      ) : null}
-      {credits ? (
-        <View className="flex-row items-center gap-0.5">
-          <SymbolView name="ticket" size={12} tintColorClassName="accent-icon" />
-          <Text className="text-xs font-t3-medium tabular-nums text-foreground">{credits}</Text>
-        </View>
-      ) : null}
+        {resets ? (
+          <View className="w-[118px] min-w-0 shrink flex-row items-center justify-end gap-1">
+            <SymbolView
+              name="arrow.clockwise"
+              size={11}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <Text className="shrink text-right text-xs tabular-nums text-foreground-muted">
+              {resets.compact}
+            </Text>
+          </View>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -211,7 +220,9 @@ function PooledBlock({
   color,
   now,
   refresh,
+  columns,
 }: {
+  readonly columns: readonly { readonly description: string | undefined }[];
   readonly windows: ReadonlyArray<LimitPoolWindow>;
   readonly groups: ReadonlyArray<AccountUsageGroup>;
   readonly accounts: ReadonlyArray<LimitAccount>;
@@ -223,19 +234,17 @@ function PooledBlock({
   const t = useT();
   const m = useMessages();
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
-  const count = accounts.length;
   return (
-    <View className="gap-2 bg-subtle px-4 py-3">
+    <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
       <View className="gap-0.5">
         <View className="flex-row items-center gap-1.5">
           <Text className="text-sm font-t3-medium text-foreground">
             {gt({ context: "usage pooled over every saved account" })`All accounts`}
           </Text>
-          <RefreshAllAccountsButton accounts={accounts} controller={refresh} />
+          {accounts.some((account) => account.refresh) ? (
+            <RefreshAllAccountsButton accounts={accounts} controller={refresh} />
+          ) : null}
         </View>
-        <Text className="text-xs text-foreground-muted">
-          {gt`${plural({ count }, { one: part`${{ count }} account`, other: part`${{ count }} accounts` })}`}
-        </Text>
         {refresh.failed ? (
           <Text accessibilityRole="alert" className="text-xs text-danger-foreground">
             {t("Could not start the refresh. Try again.")}
@@ -248,34 +257,52 @@ function PooledBlock({
             {group.windows.map(({ index, name }) => {
               const window = windows[index];
               if (!window) return null;
-              const nextRefill = window.resets.find((reset) => reset.restoresPercent > 0);
+              const nextRefill = window.resets.find(
+                (reset) => reset.at > now && reset.restoresPercent > 0,
+              );
+              const displayed = usageLimitDisplayPercent(window.remainingPercent, showUsed);
               return (
-                <View key={index} className="min-h-6 flex-row flex-wrap items-center gap-x-2">
-                  <Text numberOfLines={1} className="w-16 text-xs text-foreground-muted">
-                    {name}
-                  </Text>
-                  <Bar
-                    remaining={window.remainingPercent}
-                    showUsed={showUsed}
-                    color={color}
-                    refillPercent={0}
-                    paceLeft={null}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    className="w-11 text-right text-xs font-t3-bold tabular-nums text-foreground"
-                  >
-                    {usageLimitDisplayPercent(window.remainingPercent, showUsed)}%
-                  </Text>
-                  {window.pace ? (
-                    <Text className="text-xs text-foreground-tertiary">
-                      {m(PACE_LABEL[window.pace])}
+                <View key={index} className="gap-0.5 py-0.5">
+                  <View className="flex-row items-center gap-2">
+                    <Text numberOfLines={1} className="w-16 text-xs text-foreground-muted">
+                      {name}
+                    </Text>
+                    <UsageBar
+                      remaining={window.remainingPercent}
+                      showUsed={showUsed}
+                      color={color}
+                      refillPercent={0}
+                      paceLeft={null}
+                    />
+                    <Text className="w-20 text-right text-xs font-t3-medium tabular-nums text-foreground">
+                      {showUsed
+                        ? gt`${{ used: displayed }}% used`
+                        : gt`${{ remaining: displayed }}% left`}
+                    </Text>
+                  </View>
+                  {columns[index]?.description ? (
+                    <Text className="text-xs text-foreground-muted">
+                      {columns[index]?.description}
                     </Text>
                   ) : null}
-                  {nextRefill ? (
-                    <Text className="text-xs tabular-nums text-foreground-muted">
-                      {refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)}
-                    </Text>
+                  {nextRefill || window.pace ? (
+                    <View className="flex-row flex-wrap items-center justify-between gap-x-2">
+                      {nextRefill ? (
+                        <Text className="text-xs tabular-nums text-foreground-muted">
+                          {refillLabel(
+                            nextRefill.member.window,
+                            now,
+                            nextRefill.restoresPercent,
+                            m,
+                          )}
+                        </Text>
+                      ) : null}
+                      {window.pace ? (
+                        <Text className="text-xs text-foreground-muted">
+                          {m(PACE_LABEL[window.pace])}
+                        </Text>
+                      ) : null}
+                    </View>
                   ) : null}
                 </View>
               );
@@ -321,19 +348,25 @@ function AccountBlock({
       : formatReadAgo(row.readAgoMs, m);
   const accent = normalizeProviderAccentColor(account.accentColor) ?? color;
   const refreshTarget = accountRefreshTarget(account);
-  return (
-    <View className="gap-2 px-4 py-3">
-      <View className="gap-0.5">
-        <View className="flex-row items-center gap-1.5">
-          {account.email ? <AccountChip email={account.email} /> : null}
+  const credits = account.limits.resetCredits?.availableCount ?? 0;
+  const accountName =
+    (account.driver === "antigravity" ? account.email : mobileUsageAccountName(account)) ??
+    t("Account {number}", { number: row.position });
+  const plan = accountPlanLabel(account);
+  const accountLabel = [accountName, plan].filter(Boolean).join(", ");
+  const heading = (
+    <View className="gap-0.5">
+      <View className="flex-row items-center gap-1.5">
+        {account.email ? <AccountChip email={account.email} /> : null}
+        <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
           <Text
             numberOfLines={1}
             className={cn(
-              "min-w-0 shrink text-sm font-t3-medium",
+              "max-w-full text-sm font-t3-medium",
               spent ? "text-foreground-muted" : "text-foreground",
             )}
           >
-            {account.email ?? t("Account {number}", { number: row.position })}
+            {accountName}
           </Text>
           {row.current ? (
             <View className="rounded bg-subtle-strong px-1.5 py-0.5">
@@ -342,62 +375,87 @@ function AccountBlock({
               </Text>
             </View>
           ) : null}
-          <PlanBadge plan={account.tier} />
-          {refreshTarget === null ? null : (
-            <RefreshAccountButton target={refreshTarget} controller={refresh} />
-          )}
+          <PlanBadge plan={plan} />
         </View>
-        {note ? <Text className="text-xs text-foreground-muted">{note}</Text> : null}
-        {row.exhausted.map(({ group, until }) => {
-          const time = formatAntigravityReset(until, locale);
-          return (
-            <Text key={group ?? ""} className="text-xs tabular-nums text-foreground-muted">
-              {group === null
-                ? t("Out of quota until {time}", { time })
-                : t("{group} out of quota until {time}", {
-                    group: antigravityQuotaGroupLabel(group, m),
-                    time,
-                  })}
-            </Text>
-          );
-        })}
-        <ProbeFailureNote account={account} />
+        {credits > 0 ? (
+          <View className="flex-row items-center gap-0.5">
+            <SymbolView name="ticket" size={12} tintColorClassName="accent-icon" />
+            <Text className="text-xs font-t3-medium tabular-nums text-foreground">{credits}</Text>
+          </View>
+        ) : null}
+        {refreshTarget === null ? null : (
+          <RefreshAccountButton target={refreshTarget} controller={refresh} />
+        )}
       </View>
+      {note ? <Text className="text-xs text-foreground-muted">{note}</Text> : null}
+      {row.exhausted.map(({ group, until }) => {
+        const time = formatAntigravityReset(until, locale);
+        return (
+          <Text key={group ?? ""} className="text-xs tabular-nums text-foreground-muted">
+            {group === null
+              ? t("Out of quota until {time}", { time })
+              : t("{group} out of quota until {time}", {
+                  group: antigravityQuotaGroupLabel(group, m),
+                  time,
+                })}
+          </Text>
+        );
+      })}
+      <ProbeFailureNote account={account} />
+    </View>
+  );
+  // Share the heading with the first tap target, except when it has its own controls or status.
+  const first =
+    groups.length === 1 && groups[0]?.family === null && account.driver !== "antigravity"
+      ? row.cells.findIndex((cell) => cell !== null)
+      : -1;
+  const only = first >= 0 && !row.cells.some((cell, index) => index !== first && cell !== null);
+  return (
+    <View className={cn(first < 0 && "pt-2", (only || row.unread) && "pb-2")}>
+      {first < 0 ? heading : null}
       {row.unread ? null : (
         <View className={cn("gap-2", dimmed && "opacity-70")}>
-          {groups.map((group) => (
-            <FamilyGroup
-              key={group.family ?? ""}
-              family={group.family}
-              muted={accountUsageFamilySpent(row, columns, group)}
-            >
-              {group.windows.map(({ index, name }) => {
-                const member = row.cells[index];
-                const poolWindow = windows[index];
-                if (!member || !poolWindow) return null;
-                return (
-                  <AccountCell
-                    key={index}
-                    row={row}
-                    window={member.window}
-                    refillPercent={member.window.resetsAt ? member.refillPercent : 0}
-                    label={columns[index]?.label ?? name}
-                    name={name}
-                    color={accent}
-                    now={now}
-                    onOpen={() =>
-                      navigation.navigate("SettingsUsageAccount", {
-                        accountKey: account.key,
-                        windowId: poolWindow.id,
-                        windowKind: poolWindow.kind,
-                        environmentIds,
-                      })
-                    }
-                  />
-                );
-              })}
-            </FamilyGroup>
-          ))}
+          {groups
+            .filter((group) => group.windows.some(({ index }) => row.cells[index]))
+            .map((group) => (
+              <FamilyGroup
+                key={group.family ?? ""}
+                family={group.family}
+                muted={accountUsageFamilySpent(row, columns, group)}
+              >
+                {group.windows.map(({ index, name }) => {
+                  const member = row.cells[index];
+                  const poolWindow = windows[index];
+                  if (!member || !poolWindow) return null;
+                  const ownLabel =
+                    group.family === null && member.window.kind === "session"
+                      ? usageWindowLabel(member.window, m)
+                      : undefined;
+                  return (
+                    <AccountCell
+                      accountLabel={accountLabel}
+                      heading={index === first ? heading : null}
+                      key={index}
+                      row={row}
+                      window={member.window}
+                      refillPercent={member.window.resetsAt ? member.refillPercent : 0}
+                      label={ownLabel ?? columns[index]?.label ?? name}
+                      name={ownLabel ?? name}
+                      color={accent}
+                      now={now}
+                      onOpen={() =>
+                        navigation.navigate("SettingsUsageAccount", {
+                          accountKey: account.key,
+                          windowId: poolWindow.id,
+                          windowKind: poolWindow.kind,
+                          environmentIds,
+                        })
+                      }
+                    />
+                  );
+                })}
+              </FamilyGroup>
+            ))}
         </View>
       )}
     </View>
@@ -453,13 +511,22 @@ export function AccountUsageList({
   const { columns: sent, windows, sections } = accountUsageRows(pool, now);
   const m = useMessages();
   // The family headings, window names and screen reader labels all come from these.
-  const columns = sent.map((column) => ({ ...column, label: usageWindowLabel(column.label, m) }));
+  const columns = sent.map((column) => {
+    const details =
+      pool.driver === "cursor" ? cursorUsageWindowDetails(column.id, pool, m) : undefined;
+    return {
+      ...column,
+      label: details?.label ?? usageWindowLabel(column.label, m),
+      description: details?.description,
+    };
+  });
   const groups = accountUsageGroups(columns);
   const refresh = useAccountUsageRefresh();
   const { collapsed, toggle } = useUsageCollapse();
   return (
-    <View className="overflow-hidden rounded-[24px] border-continuous bg-grouped-card">
+    <View>
       <PooledBlock
+        columns={columns}
         windows={windows}
         groups={groups}
         accounts={pool.accounts}

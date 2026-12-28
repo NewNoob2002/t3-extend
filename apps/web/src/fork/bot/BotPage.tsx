@@ -439,8 +439,9 @@ export function BotPage() {
             />
           ) : (
             <BotDraftPane
+              key={topics.masterEnvironmentId}
+              environmentId={topics.masterEnvironmentId}
               botDisplayName={topics.botDisplayName}
-              botDescription={topics.bot?.description}
               canOperate={topics.canOperate}
               hostOffline={topics.masterEnvironmentId === null || !topics.masterEnv?.connected}
               sending={topics.sendingDraft}
@@ -452,9 +453,6 @@ export function BotPage() {
 
       <BotSettingsDialog
         open={settingsOpen}
-        bot={topics.bot}
-        masterEnvironmentId={topics.masterEnvironmentId}
-        environments={topics.environments}
         onSelectMasterHost={topics.selectMasterHost}
         onOpenChange={setSettingsOpen}
       />

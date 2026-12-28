@@ -65,6 +65,7 @@ import {
 import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useProjects } from "../../state/entities";
+import { preferredNewThreadProject } from "@t3tools/client-runtime/fork/projectPicks"; // fork: per-project choices
 import { environmentThreadShells } from "../../state/threads";
 import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
 import { mobilePreferencesAtom } from "../../state/preferences";
@@ -564,7 +565,11 @@ function AdaptiveWorkspaceLayoutContent(
    */
   const openWorkspaceTab = (
     tab: WorkspaceTab | "settings",
-    options?: { readonly columns?: boolean; readonly keepPages?: boolean },
+    options?: {
+      readonly columns?: boolean;
+      readonly keepPages?: boolean;
+      readonly restoreThread?: boolean;
+    }, // fork: board toggle
   ) => {
     const state = rootStackState(navigation);
     if (!state) return;
@@ -577,7 +582,9 @@ function AdaptiveWorkspaceLayoutContent(
       tab,
       currentWorkspaceSelections(),
       {
-        columns: workspaceTabColumns(Platform.OS, tab, options?.columns ?? layout.usesSplitView),
+        columns:
+          options?.restoreThread === true || // fork: board toggle
+          workspaceTabColumns(Platform.OS, tab, options?.columns ?? layout.usesSplitView),
         check: workspaceSelectionCheck,
         overlays,
         seedPullRequest: withKnownPullRequestSummary,
@@ -673,7 +680,27 @@ function AdaptiveWorkspaceLayoutContent(
       navigation.dispatch(CommonActions.navigate("NewTaskProject"));
       return;
     }
-    handleSelectThreadRoute(destination);
+    // fork: an explicit environment filter still wins when opening a project from that list.
+    const preferred =
+      !listEnvironmentId &&
+      preferredNewThreadProject(
+        saved?.projectPicks,
+        destination.draft,
+        projects,
+        { sidebarProjectGroupingMode: projectGroupingMode, sidebarProjectGroupingOverrides: {} },
+        (id) => connectedEnvironmentIds.has(id),
+      );
+    handleSelectThreadRoute(
+      preferred
+        ? {
+            draft: {
+              ...destination.draft,
+              environmentId: preferred.environmentId,
+              projectId: preferred.id,
+            },
+          }
+        : destination,
+    );
   };
 
   useHardwareKeyboardCommand("newTask", () => {

@@ -1,13 +1,9 @@
-// fork: a small badge naming the subscription tier Google reports for an Antigravity account.
+// fork: show subscription tiers in account lists and usage reports.
+import { planColors } from "@t3tools/client-runtime/fork/subscriptionPlan";
 import { View } from "react-native";
 
 import { AppText as Text } from "../components/ui/AppText";
-
-const planColors = {
-  "Ultra Lite": { background: "bg-blue-100", text: "text-blue-800" },
-  Ultra: { background: "bg-amber-200", text: "text-amber-950" },
-  default: { background: "bg-subtle", text: "text-foreground-muted" },
-};
+import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 
 /** Same size and shape as the "In use" / "Current" pill beside it; no badge for an unnamed tier. */
 export function PlanBadge({
@@ -18,17 +14,40 @@ export function PlanBadge({
   /** The text role the neighbouring pill uses, so both read at one size. */
   readonly textRole?: "footnote";
 }) {
+  const { themeAppearance } = useAppearancePreferences();
   if (!plan) return null;
-  const colors = planColors[plan === "Ultra Lite" || plan === "Ultra" ? plan : "default"];
+  const { light, dark } = planColors(plan);
+  const isDark = themeAppearance === "dark";
   return (
-    <View className={`max-w-24 shrink rounded px-1.5 py-0.5 ${colors.background}`}>
+    <View
+      className="max-w-36 shrink rounded px-1.5 py-0.5"
+      style={{ backgroundColor: isDark ? dark : light }}
+    >
       <Text
         numberOfLines={1}
         {...(textRole === undefined ? {} : { textRole })}
-        className={textRole === undefined ? `text-xs font-t3-medium ${colors.text}` : colors.text}
+        style={{ color: isDark ? light : dark }}
+        className={textRole === undefined ? "text-xs font-t3-medium" : undefined}
       >
         {plan}
       </Text>
+    </View>
+  );
+}
+
+export function ProviderNameWithPlan({
+  name,
+  plan,
+}: {
+  readonly name: string;
+  readonly plan: string | undefined;
+}) {
+  return (
+    <View className="min-w-0 flex-row flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <Text textRole="body" className="max-w-full text-foreground" numberOfLines={1}>
+        {name}
+      </Text>
+      <PlanBadge plan={plan} textRole="footnote" />
     </View>
   );
 }

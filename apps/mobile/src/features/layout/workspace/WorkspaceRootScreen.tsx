@@ -14,6 +14,7 @@ import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppText } from "../../../components/ui/AppText"; // fork: board title
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -73,11 +74,18 @@ function WorkspaceRootTitle(props: {
       ? m(TAB_TITLES[state.selectedTab])
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
-    <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
+    <View
+      pointerEvents="box-none" // fork: keep empty header width from intercepting right toolbar taps
+      style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}
+    >
       <WorkspaceConnectionTitle
         brand={
           !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
             <SharedSlotTitle tab={state.selectedTab} />
+          ) : !settingsOpen && state.selectedTab === "board" ? ( // fork: keep connection status beside the plain title
+            <AppText textRole="title" numberOfLines={1}>
+              {tabTitle}
+            </AppText>
           ) : (
             <CompactBrandTitle
               accessibilityLabel={gt`${{ product: FORK.appBaseName }}, ${{ title: tabTitle }}`} // fork: brand
@@ -189,7 +197,9 @@ function WorkspaceRootContent() {
             // Beside a detail column the tab bar names the tab and the detail header the page,
             // so the sidebar keeps the brand.
             headerTitle:
-              sidebarNavigation || (!settingsOpen && workspaceUsesColumns(state.selectedTab))
+              sidebarNavigation ||
+              (!settingsOpen &&
+                (workspaceUsesColumns(state.selectedTab) || state.selectedTab === "board"))
                 ? renderHeaderTitle
                 : undefined,
           }}
@@ -220,7 +230,9 @@ function WorkspaceRootContent() {
           workspaceUsesColumns(state.selectedTab) ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (
-          <WorkspaceSectionToolbar showCompose={state.selectedTab !== "usage"} />
+          <WorkspaceSectionToolbar
+            showCompose={state.selectedTab !== "usage" && state.selectedTab !== "board"} // fork: board renders its own native toolbar buttons
+          />
         )}
       </View>
     </WorkspaceTabsContext>

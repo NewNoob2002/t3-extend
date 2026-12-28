@@ -1,11 +1,14 @@
-import type {
-  DiscoveredLocalServer,
-  EnvironmentId,
+import {
+  type DiscoveredLocalServer,
+  type EnvironmentId,
+  ForkRuntimeCleanSafeResult,
   ForkRuntimeSnapshot,
-  IsoDateTime,
-  ProjectId,
-  ThreadId,
+  type IsoDateTime,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
+import { diskProjects, runningProjects } from "../hostResources/projects.ts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -13,6 +16,7 @@ import {
   collectRuntimeProjects,
   formatCompactDuration,
   groupWorktreesByProject,
+  groupWorkspaceCachesByProject,
   selectScopedRuntimePorts,
   shortenHomePath,
   summarizeRuntimeOverview,
@@ -20,6 +24,8 @@ import {
 
 const ENV_LOCAL = "env:local" as EnvironmentId;
 const ENV_VPS = "env:vps" as EnvironmentId;
+const decodeSnapshot = Schema.decodeUnknownSync(ForkRuntimeSnapshot);
+const decodeCleanSafeResult = Schema.decodeUnknownSync(ForkRuntimeCleanSafeResult);
 
 const makeSnapshot = (): ForkRuntimeSnapshot => ({
   scannedAt: "2026-12-24T06:00:00.000Z" as IsoDateTime,
@@ -111,9 +117,131 @@ const makeSnapshot = (): ForkRuntimeSnapshot => ({
       command: "chromium --headless",
     },
   ],
+  caches: [
+    {
+      id: "ws:/repo/t3-extend:vite-cache",
+      scope: "workspace",
+      kind: "vite-cache",
+      projectId: "proj-1" as ProjectId,
+      projectName: "t3-extend",
+      repositoryPath: "/repo/t3-extend",
+      workspacePath: "/repo/t3-extend",
+      displayPath: "node_modules/.vite",
+      paths: ["/repo/t3-extend/node_modules/.vite"],
+      itemCount: 12,
+      bytes: 250_000,
+      lastModifiedAt: "2026-12-24T05:00:00.000Z" as IsoDateTime,
+      safety: "safe",
+      status: "safe",
+      lockReason: null,
+    },
+    {
+      id: "runtime:t3-rotated-logs",
+      scope: "t3-runtime",
+      kind: "t3-rotated-logs",
+      projectId: null,
+      projectName: null,
+      repositoryPath: null,
+      workspacePath: null,
+      displayPath: "/Users/alice/.t3extend/userdata/logs",
+      paths: ["/Users/alice/.t3extend/userdata/logs/server.trace.ndjson.1"],
+      itemCount: 3,
+      bytes: 500_000,
+      lastModifiedAt: "2026-12-23T05:00:00.000Z" as IsoDateTime,
+      safety: "safe",
+      status: "safe",
+      lockReason: null,
+    },
+    {
+      id: "toolchain:xcode-derived-data",
+      scope: "toolchain",
+      kind: "xcode-derived-data",
+      projectId: null,
+      projectName: null,
+      repositoryPath: null,
+      workspacePath: null,
+      displayPath: "/Users/alice/Library/Developer/Xcode/DerivedData",
+      paths: ["/Users/alice/Library/Developer/Xcode/DerivedData"],
+      itemCount: 40,
+      bytes: 2_500_000,
+      lastModifiedAt: "2026-12-22T05:00:00.000Z" as IsoDateTime,
+      safety: "caution",
+      status: "caution",
+      lockReason: null,
+    },
+  ],
 });
 
 describe("fork runtime summary", () => {
+  it("charges each process once to the closest known owner, never to another environment or a shared parent", () => {
+    const proc = (pid: number, ppid: number, bytes: number, cpu = 0) => ({
+      identity: { pid, startTimeMs: 1000 },
+      ppid,
+      name: "node",
+      residentBytes: bytes,
+      cpuPercent: cpu,
+      category: "server-child" as const,
+    });
+    const threadId = "th-1" as ThreadId;
+    const runtime = makeSnapshot();
+    const rows = runningProjects({
+      environmentId: ENV_LOCAL,
+      cpuCount: 4,
+      providers: [],
+      sort: "cpu",
+      descending: true,
+      projects: [
+        { environmentId: ENV_LOCAL, id: "p1", title: "Site" },
+        { environmentId: ENV_LOCAL, id: "p2", title: "API" },
+      ],
+      threads: [
+        { environmentId: ENV_LOCAL, id: threadId, projectId: "p1", title: "UI" },
+        { environmentId: ENV_LOCAL, id: "th-2", projectId: "p2", title: "Tests" },
+        { environmentId: ENV_VPS, id: threadId, projectId: "p2", title: "Foreign" },
+      ],
+      processes: [
+        { ...proc(1, 0, 200), category: "server" },
+        { ...proc(2, 1, 100), agentRoot: { agent: "codex", threadId: null } },
+        proc(4, 3, 50),
+        proc(3, 2, 90, 20),
+        proc(5, 1, 80),
+        { ...proc(6, 1, 45, 60), agentRoot: { agent: "claude", threadId: "th-2" as ThreadId } },
+        proc(7, 6, 50),
+        proc(8, 5, 10),
+        proc(9, 10, 10),
+        proc(10, 9, 20),
+      ],
+      terminals: [{ threadId, pid: 5, status: "running", label: "dev" }],
+      servers: [
+        {
+          pid: 3,
+          processName: "vite",
+          host: "localhost",
+          port: 5173,
+          url: "http://localhost:5173",
+          agent: { threadId },
+          terminal: null,
+        },
+      ],
+      runtime: {
+        scannedAt: runtime.scannedAt,
+        headlessBrowsers: [
+          { ...runtime.headlessBrowsers[0]!, pid: 8, threadId, engine: "playwright" },
+        ],
+      },
+    });
+    expect(rows.map((p) => [p.title, p.cpu, p.bytes, p.count])).toEqual([
+      ["API", 15, 95, 2],
+      ["Site", 5, 230, 4],
+      [null, 0, 330, 4],
+    ]);
+    expect(rows[1]?.details.map((d) => [d.source, d.bytes, d.context])).toEqual([
+      ["service", 140, "UI"],
+      ["browser", 10, "UI"],
+      ["terminal", 80, "UI"],
+    ]);
+  });
+
   it("collects, sorts, groups, and summarizes worktrees, branches, browsers, and orphan ports", () => {
     const envs = [
       { environmentId: ENV_LOCAL, label: "MacBook Pro", isLocal: true },
@@ -127,6 +255,16 @@ describe("fork runtime summary", () => {
 
     expect(items.worktrees.map((wt) => wt.branch)).toEqual(["feat/done", "feat/wip"]);
     expect(items.headlessBrowsers.map((b) => b.status)).toEqual(["orphan", "active-test"]);
+    expect(items.caches.map((c) => c.kind)).toEqual([
+      "vite-cache",
+      "t3-rotated-logs",
+      "xcode-derived-data",
+    ]);
+
+    const cacheGroups = groupWorkspaceCachesByProject(items.caches);
+    expect(cacheGroups).toHaveLength(1);
+    expect(cacheGroups[0]?.projectName).toBe("t3-extend");
+    expect(cacheGroups[0]?.safeBytes).toBe(250_000);
 
     const safeGroups = groupWorktreesByProject(items.worktrees, "safe");
     expect(safeGroups).toHaveLength(1);
@@ -205,15 +343,18 @@ describe("fork runtime summary", () => {
       worktrees: items.worktrees,
       orphanBranches: items.orphanBranches,
       ports,
+      caches: items.caches,
     });
     expect(projects).toHaveLength(1);
     expect(projects[0]?.name).toBe("t3-extend");
     expect(projects[0]?.worktreeCount).toBe(2);
     expect(projects[0]?.safeWorktreeCount).toBe(1);
     expect(projects[0]?.orphanBranchCount).toBe(1);
-    expect(projects[0]?.reclaimableCount).toBe(2);
+    expect(projects[0]?.cacheCount).toBe(1);
+    expect(projects[0]?.safeCacheCount).toBe(1);
+    expect(projects[0]?.reclaimableCount).toBe(3);
     expect(projects[0]?.portCount).toBe(2);
-    expect(projects[0]?.totalBytes).toBe(3_000_000);
+    expect(projects[0]?.totalBytes).toBe(3_250_000);
     expect(shortenHomePath("/Users/alice/projects/t3-extend")).toBe("~/projects/t3-extend");
 
     const overview = summarizeRuntimeOverview({
@@ -221,15 +362,93 @@ describe("fork runtime summary", () => {
       orphanBranches: items.orphanBranches,
       headlessBrowsers: items.headlessBrowsers,
       ports,
+      caches: items.caches,
     });
 
     expect(overview.safeWorktreeCount).toBe(1);
     expect(overview.activeWorktreeCount).toBe(1);
-    expect(overview.reclaimableDiskBytes).toBe(1_000_000);
+    expect(overview.safeCacheCount).toBe(2);
+    expect(overview.cautionCacheCount).toBe(1);
+    expect(overview.reclaimableCacheBytes).toBe(750_000);
+    expect(overview.cautionCacheBytes).toBe(2_500_000);
+    expect(overview.reclaimableDiskBytes).toBe(1_750_000);
     expect(overview.orphanBrowserCount).toBe(1);
     expect(overview.orphanBrowserBytes).toBe(700_000_000);
     expect(overview.orphanPortCount).toBe(1);
     expect(overview.hasAnySafeCleanup).toBe(true);
+
+    // Safe caches alone also enable one-click safe cleanup.
+    const cachesOnlyOverview = summarizeRuntimeOverview({
+      worktrees: [],
+      orphanBranches: [],
+      headlessBrowsers: [],
+      ports: [],
+      caches: items.caches.filter((c) => c.status === "safe"),
+    });
+    expect(cachesOnlyOverview.hasAnySafeCleanup).toBe(true);
+
+    // Caches inside a retained worktree must not be double-counted in project or total disk bytes.
+    const nestedWtCache = {
+      ...items.caches[0]!,
+      id: "ws:/wt/active:vite-cache",
+      workspacePath: "/wt/active",
+      bytes: 300_000,
+      status: "protected" as const,
+      lockReason: "active-workspace" as const,
+      selectionKey: `cache:${ENV_LOCAL}:ws:/wt/active:vite-cache`,
+    };
+    const withNested = [...items.caches, nestedWtCache];
+    const projectsWithNested = collectRuntimeProjects({
+      worktrees: items.worktrees,
+      orphanBranches: items.orphanBranches,
+      ports,
+      caches: withNested,
+    });
+    expect(projectsWithNested[0]?.totalBytes).toBe(3_250_000);
+    const disk = diskProjects({
+      environmentId: ENV_LOCAL,
+      projects: [],
+      runtime: { worktrees: items.worktrees, caches: withNested },
+    });
+    expect(disk.map((p) => [p.title, p.bytes])).toEqual([
+      ["t3-extend", 3_250_000],
+      [null, 3_000_000],
+    ]);
+    expect(disk[0]?.details.map((d) => [d.source, d.bytes])).toEqual([
+      ["worktree", 3_000_000],
+      ["workspace", 250_000],
+    ]);
+    const overviewWithNested = summarizeRuntimeOverview({
+      worktrees: items.worktrees,
+      orphanBranches: items.orphanBranches,
+      headlessBrowsers: items.headlessBrowsers,
+      ports,
+      caches: withNested,
+    });
+    expect(overviewWithNested.totalDiskBytes).toBe(overview.totalDiskBytes);
+    expect(overviewWithNested.totalCacheBytes).toBe(overview.totalCacheBytes + 300_000);
+
+    // Backward-compatible decoding for older servers omitting `caches` and `cleanedCaches`.
+    const legacySnapshot = decodeSnapshot({
+      scannedAt: "2026-12-24T06:00:00.000Z",
+      idleBrowserReclaimEnabled: true,
+      idleBrowserTimeoutMinutes: 10,
+      worktrees: [],
+      orphanBranches: [],
+      headlessBrowsers: [],
+    });
+    expect(legacySnapshot.caches).toEqual([]);
+
+    const legacyCleanResult = decodeCleanSafeResult({
+      removedWorktrees: 1,
+      deletedBranches: 0,
+      killedBrowsers: 0,
+      stoppedPorts: 0,
+      diskBytesFreed: 1024,
+      memoryBytesFreed: 0,
+      failures: [],
+    });
+    expect(legacyCleanResult.cleanedCaches).toBe(0);
 
     // Ports alone never enable one-click safe cleanup.
     const portsOnlyOverview = summarizeRuntimeOverview({

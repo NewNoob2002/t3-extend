@@ -1,3 +1,5 @@
+import { subscriptionPlanLabel } from "@t3tools/client-runtime/fork/subscriptionPlan"; // fork:
+import { PlanBadge } from "../../fork/PlanBadge"; // fork:
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { environmentIdsKey, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
@@ -106,9 +108,7 @@ function WindowRow(props: {
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="text-sm text-foreground">
-          {usageWindowLabel(window.label, m) /* fork: */}
-        </Text>
+        <Text className="text-sm text-foreground">{usageWindowLabel(window, m) /* fork: */}</Text>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
           {showUsed ? (
             <T>
@@ -209,6 +209,7 @@ export function AccountLimits(props: {
   if (!limits) return null;
   const notice = limitsNotice(limits, m);
   const externalUsage = limits.externalUsage;
+  const plan = subscriptionPlanLabel(props.detail, props.driver, limits.windows); // fork:
   const padding = dense ? "px-4 py-3" : "p-4";
   return (
     <View
@@ -223,7 +224,9 @@ export function AccountLimits(props: {
           {props.instanceLabel !== props.label ? (
             <AccountInstanceLabel key={props.instanceLabel} value={props.instanceLabel} />
           ) : null}
-          {props.detail ? (
+          {plan ? (
+            <PlanBadge plan={plan} />
+          ) : props.detail ? (
             <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
               · {props.detail}
             </Text>

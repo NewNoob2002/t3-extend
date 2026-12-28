@@ -56,8 +56,6 @@ import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { ThreadOutputsRouteScreen } from "./features/outputs/ThreadOutputsRouteScreen"; // fork: outputs
 import { ThreadFindRouteScreen } from "./fork/ThreadFindRouteScreen"; // fork: tool search
-import { BoardRouteScreen } from "./fork/board/BoardRouteScreen"; // fork: project board
-import { BoardTaskRouteScreen } from "./fork/board/BoardTaskRouteScreen"; // fork: project board
 import { ThreadBookmarksRouteScreen } from "./features/bookmarks/ThreadBookmarksRouteScreen"; // fork: message bookmarks
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
 import {
@@ -162,6 +160,7 @@ import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
 import { serverDevicesScreen } from "./fork/deviceKeys/serverDevicesRoute"; // fork: self-hosted devices
+import { botSettingsScreen, forkBoardAndBotScreens } from "./fork/board/forkBoardRoutes"; // fork: project board & Master Bot
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
@@ -320,6 +319,7 @@ const SETTINGS_SCREENS = {
     options: settingsPage(),
   }),
   SettingsServerDevices: serverDevicesScreen(pageRoute({ itemStyle: "standard" })), // fork: self-hosted devices
+  SettingsBot: botSettingsScreen(pageRoute({ itemStyle: "standard" })), // fork: Master Bot
   SettingsNotifications: createNativeStackScreen({
     screen: SettingsNotificationsRouteScreen,
     linking: "settings/notifications",
@@ -810,15 +810,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: `${THREAD_LINKING_PREFIX}/outputs`,
       options: pageRoute({ header: "solid" }),
     }),
-    // fork: project board
-    Board: createNativeStackScreen({
-      screen: BoardRouteScreen,
-      options: pageRoute({ header: "solid" }),
-    }),
-    BoardTask: createNativeStackScreen({
-      screen: BoardTaskRouteScreen,
-      options: pageRoute({ header: "solid" }),
-    }),
     // fork: tool search
     ThreadFind: createNativeStackScreen({
       screen: ThreadFindRouteScreen,
@@ -924,6 +915,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: sheetRoute({ detent: 0.55, maxDetent: 0.7, androidFit: true }),
     }),
     ...SETTINGS_SCREENS,
+    ...forkBoardAndBotScreens(THREAD_SETTINGS_ROUTE), // fork: project board & Master Bot
     Welcome: createNativeStackScreen({
       screen: WelcomeRouteScreen,
       options: {
