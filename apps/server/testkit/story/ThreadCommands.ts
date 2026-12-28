@@ -651,10 +651,13 @@ export const Thread = {
         commandId: ctx.nextCommandId("unwatch-pr"),
         threadId: tid,
         host: "github.com",
-        repository: "pingdotgg/t3code",
+        repository: FORK.releaseRepository,
         number,
         watching: false,
-        link: { url: `https://github.com/pingdotgg/t3code/pull/${number}`, source: "agent" },
+        link: {
+          url: `https://github.com/${FORK.releaseRepository}/pull/${number}`,
+          source: "agent",
+        },
       }),
   }),
 

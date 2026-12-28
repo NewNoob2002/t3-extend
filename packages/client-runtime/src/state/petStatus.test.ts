@@ -203,7 +203,7 @@ describe("aggregatePetStatus matches the sidebar", () => {
     }
   });
 
-  it("agrees with the sidebar folder dot for every priority", () => {
+  it("agrees with the sidebar folder dot except that a finish outranks running work", () => {
     const dotToResident = {
       attention: "waiting",
       failed: "failed",
@@ -212,7 +212,7 @@ describe("aggregatePetStatus matches the sidebar", () => {
     } as const;
     const cases = [
       [working("a")],
-      [working("a"), unseenDone("b")],
+      [unseenDone("a")],
       [working("a"), unseenDone("b"), failed("c")],
       [working("a"), unseenDone("b"), failed("c"), asking("d")],
       [seenDone("a")],
@@ -222,6 +222,9 @@ describe("aggregatePetStatus matches the sidebar", () => {
       const dot = resolveSidebarFolderDot(threads);
       expect(status(threads).resident).toBe(dot === null ? "idle" : dotToResident[dot]);
     }
+    const finishedBesideWork = [working("a"), unseenDone("b")];
+    expect(resolveSidebarFolderDot(finishedBesideWork)).toBe("working");
+    expect(status(finishedBesideWork).resident).toBe("review");
   });
 });
 

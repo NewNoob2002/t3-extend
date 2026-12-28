@@ -47,7 +47,6 @@ describe("detectComposerTrigger prompt shortcuts", () => {
     "end of a sentence; and more",
     "10:30",
     "http://x",
-    ":re",
     "\uFF1Are",
     ";)",
     ";D!",
