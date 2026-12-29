@@ -1,6 +1,6 @@
 # 发布自己的版本
 
-本仓库（`NewNoob2002/t3-extend`）是 `SimpleEve/t3-extend` 的 fork，用 `.github/workflows/own-release.yml` 发布 Linux x64 的 AppImage、deb、`t3x` 命令行，以及 Android arm64 的 APK。SimpleEve 的 `fork-release.yml` 保持原样：它的每个 job 只在他的仓库里运行，不改它，同步时就不会冲突。
+本仓库（`NewNoob2002/t3-extend`）是 `SimpleEve/t3-extend` 的 fork，用 `.github/workflows/own-release.yml` 发布 Linux x64 的 AppImage、deb、`t3x` 命令行，macOS x64（Intel）的 DMG，以及 Android arm64 的 APK。SimpleEve 的 `fork-release.yml` 保持原样：它的每个 job 只在他的仓库里运行，不改它，同步时就不会冲突。
 
 ## 和两个上游的边界
 
@@ -41,7 +41,16 @@ git push origin main
 2. 写更新说明：`vp run fork:changelog --version 0.1.17-2.0`，补完中英文后提交到 `main`。
 3. 推送标签：`git tag v0.1.17-2.0 && git push origin v0.1.17-2.0`。只推这一个标签，不要用 `git push --tags`。
 
-macOS、Windows 和 iOS 不在这条流程里：它们需要各自的签名证书和密钥。
+macOS arm64、Windows 和 iOS 不在这条流程里。
+
+## macOS 签名
+
+`mac` 任务在 Apple 芯片的 runner 上交叉编译 Intel 版，`mac-launch` 再到 Intel runner 上从 DMG 装出来启动一次。没有 Intel 版的 `t3x` 命令行：Node 单文件程序在 Intel Mac 上启动就崩溃。
+
+- 身份是本仓库自己的自签名证书 `T3 Extend Code Signing`，没有苹果公证，首次打开要到"系统设置 → 隐私与安全性"里允许。
+- 证书的 SHA-1 写在 `own-release.yml` 的 `EXPECTED_MAC_CERT_SHA1`。换证书后，已安装的 Mac 应用不能再自动更新，所以 p12 和密码要离线备份。
+- CI 用两个仓库 Secrets：`T3EXTEND_MAC_CERT_P12_BASE64` 和 `T3EXTEND_MAC_CERT_P12_PASSWORD`。
+- p12 要用旧的 PBE-SHA1-3DES 加密导出，`security import` 读不了 OpenSSL 的默认格式。
 
 ## Android 签名
 

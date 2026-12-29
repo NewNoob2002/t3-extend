@@ -7,7 +7,8 @@ name: Own release
 #   v0.0.0-ci.N tag, or a manual run -> a draft prerelease for testing, never offered to updaters
 #
 # Builds for Linux x64: the desktop AppImage and .deb with latest-linux.yml, and the t3x CLI archive
-# with SHA256SUMS. The Android APK is arm64 and signed with this repository's own keystore.
+# with SHA256SUMS. The Android APK is arm64 and signed with this repository's own keystore. The macOS
+# app is Intel (x64) only, signed with this repository's own self-signed identity, not notarized.
 # The release stays a draft until every asset is attached.
 
 on:
@@ -33,6 +34,9 @@ env:
   T3CODE_TELEMETRY_CHANNEL: dev
   # Baked into app-update.yml, so an installed AppImage or .deb updates from this repository.
   T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+  # SHA-1 of this repository's macOS signing certificate, public by nature. An installed Mac app only
+  # accepts updates signed with the same certificate.
+  EXPECTED_MAC_CERT_SHA1: e74970024b5414064befa7123af6bb15cd20cde7
 
 jobs:
   plan:
@@ -278,9 +282,170 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  mac:
+    name: macOS x64 desktop
+    needs: plan
+    # Cross-builds the Intel app; the Apple Speech helper needs the macOS 26 SDK (Xcode 26).
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      # fork-dist-mac.ts compiles the resource monitor with this toolchain (sysinfo needs rustc 1.95).
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --target x86_64-apple-darwin
+
+      # The build runs its bundled Intel frpc under Rosetta to read its version.
+      - name: Check Rosetta
+        run: arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+
+      # The identity goes into a throwaway keychain on the search list, where fork-dist-mac.ts looks for
+      # "T3 Extend Code Signing". Only codesign may use the key.
+      - name: Import the signing identity
+        env:
+          P12_BASE64: ${{ secrets.T3EXTEND_MAC_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.T3EXTEND_MAC_CERT_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$P12_BASE64" || -z "$P12_PASSWORD" ]]; then
+            echo "::error::T3EXTEND_MAC_CERT_P12_BASE64 / T3EXTEND_MAC_CERT_P12_PASSWORD are not set."
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/t3x-signing.keychain-db"
+          p12="$RUNNER_TEMP/t3x-identity.p12"
+          # The final cleanup step deletes the keychain even if a later line here fails.
+          echo "T3EXTEND_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          trap 'rm -f "$p12"' EXIT
+          keychain_secret="$(openssl rand -hex 16)"
+          echo "::add-mask::$keychain_secret"
+          (umask 077 && printf '%s' "$P12_BASE64" | base64 --decode > "$p12")
+          security create-keychain -p "$keychain_secret" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_secret" "$keychain"
+          security import "$p12" -k "$keychain" -P "$P12_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_secret" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$keychain"
+
+      - name: Align package versions to the release version
+        run: node scripts/update-release-package-versions.ts "$VERSION"
+
+      - name: Build, sign and verify the DMG
+        run: vp run fork:dist:mac --arch x64
+
+      # A different certificate would stop installed apps from updating.
+      - name: Check the signing identity of the DMG
+        run: |
+          set -euo pipefail
+          dmg="$(ls release/fork-mac/*.dmg)"
+          codesign -dv --verbose=4 "$dmg" 2>&1 | grep -E '^(Identifier|Authority|Format)' || true
+          mount_point="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$dmg" >/dev/null
+          trap 'hdiutil detach "$mount_point" >/dev/null || true' EXIT
+          app="$(ls -d "$mount_point"/*.app)"
+          requirement="$(codesign -d -r- "$app" 2>&1)"
+          echo "$requirement"
+          expected="certificate root = H\"$EXPECTED_MAC_CERT_SHA1\""
+          if [[ "$requirement" != *"$expected"* ]]; then
+            echo "::error::The app's designated requirement does not name the expected certificate."
+            exit 1
+          fi
+
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          if [[ -n "${T3EXTEND_SIGNING_KEYCHAIN:-}" ]]; then
+            security delete-keychain "$T3EXTEND_SIGNING_KEYCHAIN" || true
+          fi
+
+      # The x64 manifest is named for a merge with arm64; with one arch it is the feed itself.
+      - name: Collect and check the assets
+        run: |
+          set -euo pipefail
+          mkdir mac-assets
+          cp release/fork-mac/*.dmg release/fork-mac/*.dmg.sha256 release/fork-mac/*.zip mac-assets/
+          cp release/fork-mac/latest-mac-x64.yml mac-assets/latest-mac.yml
+          node --input-type=module -e '
+            const { checkUpdateFeeds } = await import(process.cwd() + "/scripts/fork-check-update-feeds.ts");
+            const problems = checkUpdateFeeds({ directory: "mac-assets", version: process.env.VERSION, manifests: ["latest-mac.yml"] });
+            for (const problem of problems) console.error("::error::" + problem);
+            process.exit(problems.length > 0 ? 1 : 0);
+          '
+          ls -l mac-assets
+
+      - name: Upload the assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: mac-assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  mac-launch:
+    name: Launch check on an Intel Mac
+    needs: mac
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      - name: Download the app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: mac-assets
+
+      # From the DMG a user downloads, copied out of it as the install guide says.
+      - name: Install and launch the app
+        run: |
+          set -euo pipefail
+          (cd mac-assets && shasum -a 256 -c ./*.dmg.sha256)
+          mount_point="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" mac-assets/*.dmg >/dev/null
+          app="$RUNNER_TEMP/$(basename "$mount_point"/*.app)"
+          ditto "$mount_point"/*.app "$app"
+          hdiutil detach "$mount_point" >/dev/null
+          codesign --verify --deep --strict "$app"
+          executable="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
+          file "$executable"
+          node scripts/smoke-desktop-app.ts --executable "$executable" --artifacts-dir launch-check
+
+      - name: Upload the failed launch's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-launch-check
+          path: launch-check
+          if-no-files-found: ignore
+          retention-days: 7
+
   release:
     name: Publish GitHub Release
-    needs: [plan, linux, apk]
+    needs: [plan, linux, apk, mac, mac-launch]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -308,6 +473,12 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: apk
+          path: release-assets
+
+      - name: Download the macOS app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
           path: release-assets
 
       # A rerun replaces its own unfinished draft; a published release is never touched.
