@@ -45,9 +45,10 @@ macOS arm64、Windows 和 iOS 不在这条流程里。
 
 ## macOS 签名
 
-`mac` 任务在 Apple 芯片的 runner 上交叉编译 Intel 版，`mac-launch` 再到 Intel runner 上从 DMG 装出来启动一次。没有 Intel 版的 `t3x` 命令行：Node 单文件程序在 Intel Mac 上启动就崩溃。
+`mac` 任务在 Intel runner（`macos-26-intel`）上构建，再从 DMG 装出来启动一次。不用 arm64 runner 交叉编译：它们排队久，等不到机器时 GitHub 会取消任务（"not acquired by Runner"）。遇到这种取消，用 `gh run rerun <run-id> --failed` 重跑。没有 Intel 版的 `t3x` 命令行：Node 单文件程序在 Intel Mac 上启动就崩溃。
 
 - 身份是本仓库自己的自签名证书 `T3 Extend Code Signing`，没有苹果公证，首次打开要到"系统设置 → 隐私与安全性"里允许。
+- 证书和密码：`~/Desktop/workspace/MyKey/T3-Extend/macos/` 的 `identity.p12` 和 `password.txt`。
 - 证书的 SHA-1 写在 `own-release.yml` 的 `EXPECTED_MAC_CERT_SHA1`。换证书后，已安装的 Mac 应用不能再自动更新，所以 p12 和密码要离线备份。
 - CI 用两个仓库 Secrets：`T3EXTEND_MAC_CERT_P12_BASE64` 和 `T3EXTEND_MAC_CERT_P12_PASSWORD`。
 - p12 要用旧的 PBE-SHA1-3DES 加密导出，`security import` 读不了 OpenSSL 的默认格式。
@@ -56,8 +57,8 @@ macOS arm64、Windows 和 iOS 不在这条流程里。
 
 APK 用本仓库自己的密钥签名，和 SimpleEve 的 APK 不能互相覆盖安装。
 
-- 密钥：`~/.config/t3extend-signing/android-release.jks`（alias `t3extend`）。不要放进 `~/.config/t3extend`，那是桌面应用的数据目录。
-- 密码：系统密钥环里 `service=t3extend-android-release` 的条目，`secret-tool lookup service t3extend-android-release` 会把它打印出来。
+- 密钥：`~/Desktop/workspace/MyKey/T3-Extend/android/android-release.jks`（alias `t3extend`）。不要放进 `~/.config/t3extend`，那是桌面应用的数据目录。
+- 密码：同一目录的 `password.txt`。
 - **两样都要离线备份。** 丢了任何一样，以后的 APK 都不能覆盖安装，用户只能卸载重装。
 - CI 用两个仓库 Secrets：`T3EXTEND_ANDROID_KEYSTORE_BASE64` 和 `T3EXTEND_ANDROID_KEYSTORE_PASSWORD`。
 
@@ -65,6 +66,8 @@ APK 用本仓库自己的密钥签名，和 SimpleEve 的 APK 不能互相覆盖
 
 ```sh
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=~/Android/Sdk T3_NATIVE_CLIENT_CACHE=off
+keys=~/Desktop/workspace/MyKey/T3-Extend/android
+export T3EXTEND_ANDROID_KEYSTORE=$keys/android-release.jks T3EXTEND_ANDROID_KEYSTORE_PASSWORD="$(cat $keys/password.txt)"
 T3EXTEND_RELEASE_FORK=2.2 T3EXTEND_ANDROID_VERSION_CODE=2002 vp run fork:dist:android
 ```
 
