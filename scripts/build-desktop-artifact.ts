@@ -369,6 +369,7 @@ export const LINUX_DESKTOP_BUILD_PREREQUISITES = [
     packages: ["libsecret-1-dev", "pkg-config"],
   },
   { id: "imagemagick", description: "ImageMagick", packages: ["imagemagick"] },
+  { id: "rpmbuild", description: "rpmbuild", packages: ["rpm"] }, // fork: rpm
 ] as const;
 
 export class LinuxDesktopBuildPrerequisitesMissingError extends Schema.TaggedError<LinuxDesktopBuildPrerequisitesMissingError>()(
@@ -2087,6 +2088,7 @@ export const preflightLinuxDesktopBuild = Effect.fn("preflightLinuxDesktopBuild"
         desktopBuildProbeSucceeds(ChildProcess.make("magick", ["-version"]), "magick"),
         desktopBuildProbeSucceeds(ChildProcess.make("convert", ["-version"]), "convert"),
       ]).pipe(Effect.map(([magick, convert]) => magick || convert)),
+      rpmbuild: desktopBuildProbeSucceeds(ChildProcess.make("rpmbuild", ["--version"]), "rpmbuild"), // fork: rpm
     },
     { concurrency: "unbounded" },
   );
@@ -3124,7 +3126,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
-      target: target === "AppImage" ? [target, "deb"] : [target],
+      target: target === "AppImage" ? [target, "deb", "rpm"] : [target], // fork: rpm
       executableName: FORK.linuxExecutableName, // fork: own Linux package identity
       icon: "icons",
       category: "Development",
@@ -3168,6 +3170,29 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         "libuuid1",
         "libxss1",
         "libxtst6",
+        "xdg-utils",
+      ],
+    };
+    // fork: rpm. Sonames, because Fedora and openSUSE name the packages differently.
+    buildConfig.rpm = {
+      afterRemove: path.join(repoRoot, "apps/desktop/resources/linux/rpm-after-remove.tpl"),
+      fpm: [
+        // Electron's binaries carry the same build ids in every app, so these links would conflict.
+        "--rpm-rpmbuild-define=_build_id_links none",
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.simpleeve.t3extend.metainfo.xml")}=/usr/share/metainfo/com.simpleeve.t3extend.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/${FORK.userDataDir}/LICENSE`,
+      ],
+      depends: [
+        "libasound.so.2()(64bit)",
+        "libatspi.so.0()(64bit)",
+        "libgbm.so.1()(64bit)",
+        "libgtk-3.so.0()(64bit)",
+        "libnotify.so.4()(64bit)",
+        "libnss3.so()(64bit)",
+        "libsecret-1.so.0()(64bit)",
+        "libuuid.so.1()(64bit)",
+        "libXss.so.1()(64bit)",
+        "libXtst.so.6()(64bit)",
         "xdg-utils",
       ],
     };

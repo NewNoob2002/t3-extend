@@ -1,6 +1,6 @@
 # 发布自己的版本
 
-本仓库（`NewNoob2002/t3-extend`）是 `SimpleEve/t3-extend` 的 fork，用 `.github/workflows/own-release.yml` 发布 Linux x64 的 AppImage、deb、`t3x` 命令行，macOS x64（Intel）的 DMG，以及 Android arm64 的 APK。SimpleEve 的 `fork-release.yml` 保持原样：它的每个 job 只在他的仓库里运行，不改它，同步时就不会冲突。
+本仓库（`NewNoob2002/t3-extend`）是 `SimpleEve/t3-extend` 的 fork，用 `.github/workflows/own-release.yml` 发布 Linux x64 的 AppImage、deb、rpm、`t3x` 命令行，macOS x64（Intel）的 DMG，以及 Android arm64 的 APK。SimpleEve 的 `fork-release.yml` 保持原样：它的每个 job 只在他的仓库里运行，不改它，同步时就不会冲突。
 
 ## 和两个上游的边界
 

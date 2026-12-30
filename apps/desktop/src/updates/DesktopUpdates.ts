@@ -404,7 +404,7 @@ function getAutoUpdateDisabledReason(args: {
   isPackaged: boolean;
   platform: NodeJS.Platform;
   appImage?: string | undefined;
-  isDebPackage: boolean;
+  isSystemPackage: boolean;
   manualInstall: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
@@ -422,7 +422,7 @@ function getAutoUpdateDisabledReason(args: {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.manualInstall) return null;
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
+  if (args.platform === "linux" && !args.appImage && !args.isSystemPackage) {
     return m(
       msg(
         "If you extracted an AppImage, point your shortcut to the original AppImage or install the .deb on Ubuntu or Debian. If you used a package manager, update through it.",
@@ -520,13 +520,14 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // electron-updater uses this marker to install .deb updates with dpkg.
-  const isDebPackage =
+  // electron-updater uses this marker to install .deb and .rpm updates with the package manager.
+  const isSystemPackage =
     environment.platform === "linux" && environment.isPackaged
       ? yield* fileSystem
           .readFileString(environment.path.join(environment.resourcesPath, "package-type"))
           .pipe(
-            Effect.map((packageType) => packageType.trim() === "deb"),
+            // fork: rpm
+            Effect.map((packageType) => ["deb", "rpm"].includes(packageType.trim())),
             Effect.orElseSucceed(() => false),
           )
       : false;
@@ -541,7 +542,7 @@ export const make = Effect.gen(function* () {
     (mockUpdates || officialFeed) &&
     environment.platform === "linux" &&
     environment.isPackaged &&
-    !isDebPackage &&
+    !isSystemPackage &&
     Option.isNone(config.appImagePath) &&
     policy.message === null &&
     policy.feedUrl === undefined &&
@@ -560,7 +561,7 @@ export const make = Effect.gen(function* () {
         isPackaged: environment.isPackaged,
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),
-        isDebPackage,
+        isSystemPackage,
         manualInstall,
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig:

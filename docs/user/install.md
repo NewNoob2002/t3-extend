@@ -133,12 +133,17 @@ versions update themselves.
 <!-- fork: T3 Extend only. Not part of upstream T3 Code. -->
 
 The [releases page](https://github.com/NewNoob2002/t3-extend/releases) has an x64
-AppImage and `.deb`. The app is named `t3extend` and has its own launcher, icon,
+AppImage, `.deb` and `.rpm`. The app is named `t3extend` and has its own launcher, icon,
 `t3extend://` links and SnapShots helper, so it installs beside official T3 Code.
 
 - **AppImage** (any distribution, including Arch): run
   `chmod +x T3-Extend-*.AppImage`, then start it. It updates itself.
 - **Debian and Ubuntu**: `sudo apt install ./T3-Extend-*.deb`.
+- **Fedora**: `sudo dnf install --nogpgcheck ./T3-Extend-*.rpm`. The package is not
+  signed, so the option is needed.
+- **openSUSE**: `sudo zypper install --allow-unsigned-rpm ./T3-Extend-*.rpm`.
+
+The `.deb` and `.rpm` update from inside the app, which asks for your password.
 
 ### T3 Extend command line
 

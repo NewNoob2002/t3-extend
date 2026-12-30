@@ -15,6 +15,7 @@ import {
   CancellationToken,
   DebUpdater,
   MacUpdater,
+  RpmUpdater,
 } from "electron-updater";
 
 type AutoUpdater = typeof autoUpdater;
@@ -103,19 +104,34 @@ const installDebInBackground = async (
   if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
     throw new Error("No update filepath provided, can't quit and install");
   }
-  if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
-    throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
-  }
   // Only the first command is recorded: the runner never throws, so upstream's fallback never runs.
   let install: Array<string> | undefined;
-  DebUpdater.installWithCommandRunner(
-    updater.detectPackageManager(["dpkg", "apt"]) as "dpkg" | "apt",
-    installerPath,
-    (commandWithArgs) => {
-      install ??= commandWithArgs;
-    },
-    updater._logger,
-  );
+  const record = (commandWithArgs: Array<string>) => {
+    install ??= commandWithArgs;
+  };
+  // fork: rpm installs the same way, with RpmUpdater's own choice of package manager.
+  if (updater instanceof RpmUpdater) {
+    RpmUpdater.installWithCommandRunner(
+      updater.detectPackageManager(["zypper", "dnf", "yum", "rpm"]) as
+        | "zypper"
+        | "dnf"
+        | "yum"
+        | "rpm",
+      installerPath,
+      record,
+      updater._logger,
+    );
+  } else {
+    if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
+      throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
+    }
+    DebUpdater.installWithCommandRunner(
+      updater.detectPackageManager(["dpkg", "apt"]) as "dpkg" | "apt",
+      installerPath,
+      record,
+      updater._logger,
+    );
+  }
   updater.quitAndInstallCalled = true;
   try {
     await runWithSudoInBackground(updater, install!).catch((error) => {
@@ -373,7 +389,8 @@ export const make = ElectronUpdater.of({
     return Effect.suspend(() => {
       const channel = autoUpdater.channel;
       if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
-      if (autoUpdater instanceof DebUpdater) {
+      // fork: rpm
+      if (autoUpdater instanceof DebUpdater || autoUpdater instanceof RpmUpdater) {
         const updater = autoUpdater as unknown as DebUpdaterInternals;
         return Effect.tryPromise({
           try: () => installDebInBackground(updater, isSilent, isForceRunAfter),

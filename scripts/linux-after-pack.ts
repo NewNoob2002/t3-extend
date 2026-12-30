@@ -24,15 +24,22 @@ export default async function afterPack(context: AfterPackContext): Promise<void
   await removeSharedWriteAccess(context.appOutDir);
   const { minimum } = await scanGlibcNeeds(context.appOutDir);
   for (const target of context.targets) {
-    if (target.name !== "deb") continue;
+    if (target.name !== "deb" && target.name !== "rpm") continue; // fork: rpm
     if (!target.options || !Array.isArray(target.options.depends)) {
-      throw new Error("Linux deb target must configure its dependencies before afterPack");
+      throw new Error(
+        `Linux ${target.name} target must configure its dependencies before afterPack`,
+      );
     }
+    // fork: rpm
+    const [libc, dependency] =
+      target.name === "rpm"
+        ? ["libc.so.6(", `libc.so.6(GLIBC_${minimum})(64bit)`]
+        : ["libc6 ", `libc6 (>= ${minimum})`];
     // FPM snapshots config when targets are created; update the target's resolved options.
     // Targets are shared across arches, so replace any entry an earlier arch added.
     target.options.depends = [
-      ...target.options.depends.filter((dependency) => !dependency.startsWith("libc6 ")),
-      `libc6 (>= ${minimum})`,
+      ...target.options.depends.filter((entry) => !entry.startsWith(libc)),
+      dependency,
     ];
   }
 }
