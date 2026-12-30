@@ -13,4 +13,19 @@ fi
 if [ -L '/usr/bin/${executable}' ] && [ ! -e '/usr/bin/${executable}' ]; then
     rm -f '/usr/bin/${executable}'
 fi
+
+APPARMOR_PROFILE_DEST='/etc/apparmor.d/${executable}'
+if [ -f "$APPARMOR_PROFILE_DEST" ]; then
+    if apparmor_status --enabled >/dev/null 2>&1 && hash apparmor_parser 2>/dev/null; then
+        apparmor_parser --remove "$APPARMOR_PROFILE_DEST" || true
+    fi
+    rm -f "$APPARMOR_PROFILE_DEST"
+fi
+
+# The package lists only files, so RPM leaves its empty directories behind.
+for dir in '/opt/${sanitizedProductName}' '/usr/share/licenses/${executable}'; do
+    if [ -d "$dir" ]; then
+        find "$dir" -depth -type d -empty -delete
+    fi
+done
 exit 0

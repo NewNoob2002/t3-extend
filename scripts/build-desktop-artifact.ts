@@ -3183,6 +3183,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/${FORK.userDataDir}/LICENSE`,
       ],
       depends: [
+        "findutils",
         "libasound.so.2()(64bit)",
         "libatspi.so.0()(64bit)",
         "libgbm.so.1()(64bit)",
